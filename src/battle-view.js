@@ -1,0 +1,2548 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SHAPE_POLYGONS } from './masters.js';
+import {
+  playSE,
+  playSound,
+  playSelectSound,
+  playClickSound,
+  playDestroySound,
+  playErrorSound,
+  playHoleInSound,
+  stopMoveBassSound,
+} from './audio.js';
+import {
+  getEffectiveCost,
+  getRarityLabel,
+  hideKwTooltip,
+  show3dKwTooltip,
+  update3dKwTooltipPosition,
+  KEYWORD_DEFS,
+  KEYWORD_META_MAP,
+  getCardThemeStyle,
+} from './ui-overlays.js';
+import {
+  hypot2D,
+  getPanelVertices,
+  clampMeshToGrid,
+  strictSnap,
+  isPointStrictlyInsidePolygon,
+  distToSegment2D,
+  isNearPanel,
+  checkRotateDirectionValid,
+} from './geometry.js';
+import {
+  getEffectiveTranslateLimit,
+  isValidTranslateVector,
+  canPlayCardNow,
+} from './battle-rules.js';
+import {
+  PHASE,
+  gameState,
+} from './state.js';
+
+const $ = id => document.getElementById(id);
+const M = Math, PI = M.PI, rnd = M.random, round = M.round, abs = M.abs, min = M.min, max = M.max;
+const V2 = (x, y) => new THREE.Vector2(x, y);
+export const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const setDisp = (id, val) => {
+  const el = $(id);
+  if (el) el.style.display = val;
+};
+
+const SC_10 = V3(1, 1, 1);
+const SC_105 = V3(1.05, 1.05, 1.05);
+const SC_112 = V3(1.12, 1.12, 1.12);
+const SC_125 = V3(1.25, 1.25, 1.25);
+
+export const TOP_DOWN_POLAR = 0.0001;
+export const CARD_SCALE_BASE = 1.2;
+export const CARD_WIDTH = 3.6 * CARD_SCALE_BASE;
+export const CARD_HEIGHT = 5.4 * CARD_SCALE_BASE;
+export const CARD_DEPTH = 0.15 * CARD_SCALE_BASE;
+export const CARD_BRIGHTNESS = 1.0;
+
+const viewHooks = {
+  showMessage: () => {},
+  handleCardClick: () => {},
+  confirmGridCenterSelection: () => {},
+  cancelCardSelection: () => {},
+  updateCardPositions: () => {},
+  refreshAllHandCardVisuals: () => {},
+};
+
+export function bindBattleViewHooks(hooks = {}) {
+  Object.assign(viewHooks, hooks);
+}
+
+export const getShapePoints = key => (SHAPE_POLYGONS[key] || SHAPE_POLYGONS.P_ISO).map(([x, y]) => V2(x, y));
+
+export const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050510, 0.015);
+
+export const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.up.set(0, 1, 0);
+camera.position.set(0, 36, 3.601);
+camera.lookAt(0, 0, 3.6);
+
+export const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.autoClear = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ReinhardToneMapping;
+renderer.toneMappingExposure = 1.2;
+$('canvas-container').appendChild(renderer.domElement);
+
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.8, 0.2, 0.85);
+bloomPass.threshold = 0.4;
+bloomPass.strength = 0.6;
+bloomPass.radius = 0.15;
+
+export const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+export const controls = new OrbitControls(camera, renderer.domElement);
+Object.assign(controls, {
+  enableRotate: false,
+  minAzimuthAngle: 0,
+  maxAzimuthAngle: 0,
+  minPolarAngle: TOP_DOWN_POLAR,
+  maxPolarAngle: TOP_DOWN_POLAR,
+  enablePan: true,
+  enableZoom: true,
+  screenSpacePanning: true,
+  minDistance: 10,
+  maxDistance: 70
+});
+controls.target.set(0, 0, 3.6);
+
+export const boardGroup = new THREE.Group();
+scene.add(boardGroup);
+
+export function enforceTopDownHorizontalBoard() {
+  if (gameState.isLockingCamera || gameState.currentPhase === PHASE.TITLE) return;
+  gameState.isLockingCamera = true;
+  try {
+    boardGroup.rotation.set(0, 0, 0);
+    controls.target.x = THREE.MathUtils.clamp(controls.target.x, -12, 12);
+    controls.target.y = 0;
+    controls.target.z = THREE.MathUtils.clamp(controls.target.z, -10, 16);
+    const dist = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target), controls.minDistance, controls.maxDistance);
+    camera.up.set(0, 1, 0);
+    camera.position.set(controls.target.x, dist * M.cos(TOP_DOWN_POLAR), controls.target.z + dist * M.sin(TOP_DOWN_POLAR));
+    camera.lookAt(controls.target);
+  } finally {
+    gameState.isLockingCamera = false;
+  }
+}
+
+controls.addEventListener('change', enforceTopDownHorizontalBoard);
+controls.update();
+
+const starsCount = 2500;
+const bgStarsGeo = new THREE.BufferGeometry();
+const bgPositions = new Float32Array(starsCount * 3);
+const bgSizes = new Float32Array(starsCount);
+for (let i = 0; i < starsCount; i++) {
+  bgPositions[i * 3] = (rnd() - 0.5) * 200;
+  bgPositions[i * 3 + 1] = (rnd() - 0.5) * 150;
+  bgPositions[i * 3 + 2] = (rnd() - 0.5) * 200;
+  bgSizes[i] = rnd() * 1.5 + 0.5;
+}
+bgStarsGeo.setAttribute('position', new THREE.BufferAttribute(bgPositions, 3));
+bgStarsGeo.setAttribute('size', new THREE.BufferAttribute(bgSizes, 1));
+export const bgStars = new THREE.Points(bgStarsGeo, new THREE.PointsMaterial({
+  color: 0xffffff,
+  size: 0.2,
+  transparent: true,
+  opacity: 0.6,
+  blending: THREE.AdditiveBlending,
+  sizeAttenuation: true
+}));
+scene.add(bgStars);
+
+export const uiScene = new THREE.Scene();
+export const frustumSize = 20;
+const aspect = window.innerWidth / window.innerHeight;
+export const uiCamera = new THREE.OrthographicCamera(
+  frustumSize * aspect / -2,
+  frustumSize * aspect / 2,
+  frustumSize / 2,
+  frustumSize / -2,
+  0.1,
+  100
+);
+uiCamera.position.z = 15;
+uiScene.add(new THREE.AmbientLight(0xffffff, 1.5));
+
+export const cardGeo = new THREE.BoxGeometry(CARD_WIDTH, CARD_HEIGHT, CARD_DEPTH);
+export const cardHighlightGeo = new THREE.PlaneGeometry(3.9 * CARD_SCALE_BASE, 5.7 * CARD_SCALE_BASE);
+export const cardInnerGlowGeo = new THREE.PlaneGeometry(3.7 * CARD_SCALE_BASE, 5.5 * CARD_SCALE_BASE);
+
+export function spawnParticles(pos, colorHex, count, size, speed, targetScene = scene, maxOpacity = 1.0, maxAgeBase = 80) {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const velocities = [];
+  const lifetimes = new Float32Array(count);
+  const spread = targetScene === scene ? 1.5 : 1.8;
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = pos.x + (rnd() - 0.5) * spread;
+    positions[i * 3 + 1] = pos.y + (rnd() - 0.5) * spread;
+    positions[i * 3 + 2] = pos.z + (rnd() - 0.5) * 0.5;
+    velocities.push(V3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize().multiplyScalar(rnd() * speed + speed * 0.2));
+    lifetimes[i] = 1.0;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aLife', new THREE.BufferAttribute(lifetimes, 1));
+  const c = new THREE.Color(colorHex);
+  if (targetScene === scene) c.multiplyScalar(2.5);
+  const mesh = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: c,
+    size: size * 1.5,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    opacity: maxOpacity,
+    depthWrite: false
+  }));
+  mesh.renderOrder = 999;
+  targetScene.add(mesh);
+  gameState.activeParticles.push({
+    mesh,
+    velocities,
+    age: 0,
+    maxAge: maxAgeBase + rnd() * (maxAgeBase * 0.5),
+    targetScene,
+    maxOpacity
+  });
+}
+
+export function updateParticles() {
+  for (let i = gameState.activeParticles.length - 1; i >= 0; i--) {
+    const p = gameState.activeParticles[i];
+    const pos = p.mesh.geometry.attributes.position.array;
+    const lift = p.targetScene === scene ? 0.005 : 0.003;
+    p.age++;
+    for (let j = 0; j < p.velocities.length; j++) {
+      const v = p.velocities[j];
+      pos[j * 3] += v.x;
+      pos[j * 3 + 1] += v.y;
+      pos[j * 3 + 2] += v.z;
+      v.multiplyScalar(0.96);
+      v.y += lift;
+    }
+    p.mesh.geometry.attributes.position.needsUpdate = true;
+    p.mesh.material.opacity = p.maxOpacity * (1 - p.age / p.maxAge);
+    if (p.age >= p.maxAge) {
+      p.targetScene.remove(p.mesh);
+      p.mesh.geometry.dispose();
+      p.mesh.material.dispose();
+      gameState.activeParticles.splice(i, 1);
+    }
+  }
+}
+
+export function updateAnimations() {
+  for (let i = gameState.animations.length - 1; i >= 0; i--) {
+    const a = gameState.animations[i];
+    const p = min(++a.age / a.duration, 1.0);
+    a.update(p);
+    if (p >= 1.0) {
+      a.onComplete?.();
+      gameState.animations.splice(i, 1);
+    }
+  }
+}
+
+export function registerTempEffect(obj, parentScene, disposeFn = null) {
+  const entry = { obj, parentScene, disposeFn };
+  gameState.tempEffectObjects.push(entry);
+  return entry;
+}
+
+export function cleanupTempEffect(obj) {
+  const idx = gameState.tempEffectObjects.findIndex(e => e.obj === obj);
+  if (idx === -1) return;
+  const [entry] = gameState.tempEffectObjects.splice(idx, 1);
+  entry.parentScene?.remove(entry.obj);
+  entry.disposeFn?.();
+}
+
+export function clearAllTempEffects() {
+  while (gameState.tempEffectObjects.length > 0) {
+    const entry = gameState.tempEffectObjects.pop();
+    entry.parentScene?.remove(entry.obj);
+    entry.disposeFn?.();
+  }
+  if (typeof gameState.activeParticles !== 'undefined') {
+    while (gameState.activeParticles.length > 0) {
+      const p = gameState.activeParticles.pop();
+      p.targetScene?.remove(p.mesh);
+      p.mesh?.geometry?.dispose();
+      p.mesh?.material?.dispose();
+    }
+  }
+}
+
+export function animateShake(mesh, onComplete) {
+  const orig = mesh.position.clone();
+  gameState.animations.push({
+    age: 0,
+    duration: 15,
+    update: p => {
+      const d = 1 - p;
+      mesh.position.x = orig.x + (rnd() - 0.5) * 0.4 * d;
+      mesh.position.z = orig.z + (rnd() - 0.5) * 0.4 * d;
+    },
+    onComplete: () => {
+      mesh.position.copy(orig);
+      onComplete?.();
+    }
+  });
+}
+
+export function disposeCardResources(cardMesh) {
+  cardMesh.userData.cardMat?.map?.dispose();
+  cardMesh.userData.cardMat?.dispose();
+  cardMesh.userData.highlight?.material?.dispose();
+  cardMesh.userData.innerGlow?.material?.dispose();
+}
+
+export function animateCardConsume(cardMesh, onComplete) {
+  playSound();
+  if (gameState.active3dKw?.mesh === cardMesh) hideKwTooltip();
+  cardMesh.userData.highlight.material.color.setHex(0xffffff);
+  cardMesh.userData.highlight.material.opacity = 1.0;
+  cardMesh.material.transparent = true;
+  cardMesh.renderOrder = 500;
+  registerTempEffect(cardMesh, uiScene, () => disposeCardResources(cardMesh));
+  const startPos = cardMesh.position.clone();
+  const endPos = V3(0, 0, 5);
+  spawnParticles(startPos, 0xffffff, 28, 0.16, 0.11, uiScene, 0.55, 45);
+  let midParticleSpawned = false;
+  gameState.animations.push({
+    age: 0,
+    duration: 26,
+    update: p => {
+      const ease = 1 - M.pow(1 - p, 3);
+      const fade = 1 - M.pow(p, 1.5);
+      cardMesh.position.lerpVectors(startPos, endPos, ease);
+      cardMesh.rotation.x += 0.2;
+      cardMesh.rotation.y += 0.3;
+      cardMesh.rotation.z += 0.1;
+      cardMesh.material.color.setScalar(CARD_BRIGHTNESS + p * 2.5);
+      cardMesh.material.opacity = fade;
+      cardMesh.userData.highlight.material.opacity = fade * 0.9;
+      cardMesh.userData.innerGlow.material.opacity = fade * 0.4;
+      if (!midParticleSpawned && p >= 0.35) {
+        midParticleSpawned = true;
+        spawnParticles(cardMesh.position, 0xffffff, 14, 0.12, 0.08, uiScene, 0.4, 35);
+      }
+    },
+    onComplete: () => {
+      cleanupTempEffect(cardMesh);
+      onComplete?.();
+    }
+  });
+}
+
+export function animateCardDestroy(cardMesh, onComplete = null) {
+  playDestroySound();
+  uiScene.remove(cardMesh);
+  if (gameState.active3dKw?.mesh === cardMesh) hideKwTooltip();
+  const pos = cardMesh.position.clone();
+  const rot = cardMesh.rotation.clone();
+  const scl = cardMesh.scale.clone();
+  const srcCanvas = cardMesh.userData.cardMat?.map?.image;
+  const w = 160, h = 240;
+  const erodeCanvas = document.createElement('canvas');
+  erodeCanvas.width = w;
+  erodeCanvas.height = h;
+  const eCtx = erodeCanvas.getContext('2d', { willReadFrequently: true });
+  if (srcCanvas) {
+    eCtx.drawImage(srcCanvas, 0, 0, w, h);
+  } else {
+    eCtx.fillStyle = '#38bdf8';
+    eCtx.fillRect(0, 0, w, h);
+  }
+  const imgData = eCtx.getImageData(0, 0, w, h);
+  const pixels = imgData.data;
+  const thresholds = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const ny = y / h;
+    for (let x = 0; x < w; x++) {
+      const nx = Math.abs(x / w - 0.5) * 2;
+      thresholds[y * w + x] = ny * 0.65 + (1 - nx) * 0.1 + Math.random() * 0.25;
+    }
+  }
+  const erodeTex = new THREE.CanvasTexture(erodeCanvas);
+  erodeTex.colorSpace = THREE.SRGBColorSpace;
+  const dummyMat = new THREE.MeshBasicMaterial({ map: erodeTex, transparent: true, depthWrite: false });
+  const dummy = new THREE.Mesh(cardGeo, dummyMat);
+  dummy.position.copy(pos);
+  dummy.rotation.copy(rot);
+  dummy.scale.copy(scl);
+  dummy.renderOrder = 600;
+  uiScene.add(dummy);
+  const cols = 18, rows = 27;
+  const pCount = cols * rows;
+  const pPos = new Float32Array(pCount * 3);
+  const pCol = new Float32Array(pCount * 3);
+  const pVel = [];
+  const pDelay = new Float32Array(pCount);
+  let idx = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const u = (c + 0.5) / cols;
+      const v = (r + 0.5) / rows;
+      const px = Math.floor(u * (w - 1));
+      const py = Math.floor(v * (h - 1));
+      const pIdx = (py * w + px) * 4;
+      const cr = pixels[pIdx] / 255;
+      const cg = pixels[pIdx + 1] / 255;
+      const cb = pixels[pIdx + 2] / 255;
+      pCol[idx * 3] = cr * 0.75 + 0.25;
+      pCol[idx * 3 + 1] = cg * 0.75 + 0.22;
+      pCol[idx * 3 + 2] = cb * 0.75 + 0.25;
+      const localPt = V3((u - 0.5) * CARD_WIDTH * scl.x, (0.5 - v) * CARD_HEIGHT * scl.y, 0.05).applyEuler(rot).add(pos);
+      pPos[idx * 3] = localPt.x;
+      pPos[idx * 3 + 1] = localPt.y;
+      pPos[idx * 3 + 2] = localPt.z;
+      pVel.push(V3(0.025 + Math.random() * 0.055, 0.015 + Math.random() * 0.045, (Math.random() - 0.5) * 0.02));
+      pDelay[idx] = thresholds[py * w + px] * 0.65;
+      idx++;
+    }
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  const pMat = new THREE.PointsMaterial({
+    size: 0.22,
+    vertexColors: true,
+    transparent: true,
+    opacity: 1.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const dustPoints = new THREE.Points(pGeo, pMat);
+  dustPoints.renderOrder = 601;
+  uiScene.add(dustPoints);
+  registerTempEffect(dummy, uiScene, () => {
+    dummy.material.dispose();
+    erodeTex.dispose();
+  });
+  registerTempEffect(dustPoints, uiScene, () => {
+    pGeo.dispose();
+    pMat.dispose();
+  });
+  disposeCardResources(cardMesh);
+  const totalDuration = 32;
+  gameState.animations.push({
+    age: 0,
+    duration: totalDuration,
+    update: p => {
+      const erodeProgress = p * 1.35;
+      for (let i = 0; i < w * h; i++) {
+        if (thresholds[i] < erodeProgress) {
+          const alphaIdx = i * 4 + 3;
+          pixels[alphaIdx] = Math.max(0, pixels[alphaIdx] - 48);
+        }
+      }
+      eCtx.putImageData(imgData, 0, 0);
+      erodeTex.needsUpdate = true;
+      dummy.position.x = pos.x + (Math.random() - 0.5) * 0.05 * (1 - p);
+      dummy.position.y = pos.y + p * 0.35;
+      const posArr = pGeo.attributes.position.array;
+      for (let i = 0; i < pCount; i++) {
+        if (p >= pDelay[i]) {
+          const v = pVel[i];
+          const swirl = Math.sin(p * 14 + i * 0.7) * 0.012;
+          posArr[i * 3] += v.x;
+          posArr[i * 3 + 1] += v.y + swirl;
+          posArr[i * 3 + 2] += v.z;
+          v.x *= 1.015;
+        }
+      }
+      pGeo.attributes.position.needsUpdate = true;
+      pMat.opacity = p < 0.55 ? 0.95 : Math.max(0, 1 - (p - 0.55) / 0.45);
+    },
+    onComplete: () => {
+      cleanupTempEffect(dummy);
+      cleanupTempEffect(dustPoints);
+      onComplete?.();
+    }
+  });
+}
+
+export function animateDiscard(cardMesh) {
+  playSound();
+  spawnFlyToDiscardEffect(cardMesh.position);
+  uiScene.remove(cardMesh);
+  if (gameState.active3dKw?.mesh === cardMesh) hideKwTooltip();
+  const dummy = cardMesh.clone();
+  dummy.material = cardMesh.material.clone();
+  dummy.material.transparent = true;
+  uiScene.add(dummy);
+  registerTempEffect(dummy, uiScene, () => {
+    dummy.material.dispose();
+    disposeCardResources(cardMesh);
+  });
+  gameState.animations.push({
+    age: 0,
+    duration: 30,
+    update: p => {
+      dummy.position.y -= 0.8 * p;
+      dummy.rotation.z += 0.2;
+      dummy.rotation.x += 0.15;
+      dummy.material.opacity = 1 - p;
+    },
+    onComplete: () => {
+      cleanupTempEffect(dummy);
+    }
+  });
+}
+
+export function getElementUiWorldPos(el, z = 8) {
+  const rect = el.getBoundingClientRect();
+  const ndcX = ((rect.left + rect.width * 0.5) / window.innerWidth) * 2 - 1;
+  const ndcY = - ((rect.top + rect.height * 0.5) / window.innerHeight) * 2 + 1;
+  return V3(ndcX * (uiCamera.right - uiCamera.left) * 0.5, ndcY * (uiCamera.top - uiCamera.bottom) * 0.5, z);
+}
+
+export function triggerPillFlash(btn, className) {
+  btn.classList.remove(className);
+  void btn.offsetWidth;
+  btn.classList.add(className);
+}
+
+export function launchBezierOrbEffect({
+  startPos,
+  getEndPos,
+  ctrlOffsetX = 0,
+  ctrlOffsetY = 1.0,
+  colorHex = 0x00ffff,
+  duration = 28,
+  startScale = 1.0,
+  scaleDelta = -0.45,
+  trailCount = 4,
+  trailSize = 0.11,
+  trailSpeed = 0.03,
+  shouldAbort = null,
+  onArrive = null
+}) {
+  const orbMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 1.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), orbMat);
+  orb.position.copy(startPos);
+  orb.renderOrder = 700;
+  uiScene.add(orb);
+  registerTempEffect(orb, uiScene, () => {
+    orb.geometry.dispose();
+    orbMat.dispose();
+  });
+  let trailTick = 0;
+  gameState.animations.push({
+    age: 0,
+    duration,
+    update: p => {
+      if (shouldAbort?.()) return;
+      const endPos = getEndPos();
+      const ctrlX = (startPos.x + endPos.x) * 0.5 + ctrlOffsetX;
+      const ctrlY = (startPos.y + endPos.y) * 0.5 + ctrlOffsetY;
+      const t = p * p * (3 - 2 * p);
+      const inv = 1 - t;
+      orb.position.set(
+        inv * inv * startPos.x + 2 * inv * t * ctrlX + t * t * endPos.x,
+        inv * inv * startPos.y + 2 * inv * t * ctrlY + t * t * endPos.y,
+        8
+      );
+      orb.scale.setScalar(startScale + p * scaleDelta);
+      if (++trailTick % 2 === 0) {
+        spawnParticles(orb.position, colorHex, trailCount, trailSize, trailSpeed, uiScene, 0.78, 22);
+      }
+    },
+    onComplete: () => {
+      cleanupTempEffect(orb);
+      if (!shouldAbort?.()) onArrive?.();
+    }
+  });
+}
+
+export function spawnFlyToDiscardEffect(startUiPos = null, colorHex = 0xff9ff3) {
+  const btn = $('discard-view-btn');
+  if (!btn || gameState.currentPhase === PHASE.TITLE) return;
+  const endPos = getElementUiWorldPos(btn, 8);
+  const startPos = startUiPos ? startUiPos.clone().setZ(8) : V3(0, -frustumSize * 0.15, 8);
+  launchBezierOrbEffect({
+    startPos,
+    getEndPos: () => endPos,
+    ctrlOffsetX: endPos.x >= startPos.x ? 2.2 : -2.2,
+    ctrlOffsetY: 1.0,
+    colorHex,
+    duration: 32,
+    startScale: 1.0,
+    scaleDelta: -0.45,
+    trailCount: 4,
+    trailSize: 0.11,
+    trailSpeed: 0.03,
+    onArrive: () => {
+      spawnParticles(endPos, 0xffffff, 14, 0.14, 0.07, uiScene, 0.9, 26);
+      triggerPillFlash(btn, 'discard-receive-flash');
+    }
+  });
+}
+
+export function spawnDrawFromDeckEffect(cardMesh, delayFrames = 0) {
+  const btn = $('deck-view-btn');
+  if (!btn || gameState.currentPhase === PHASE.TITLE) {
+    cardMesh.userData.isDrawing = false;
+    cardMesh.visible = true;
+    return;
+  }
+  cardMesh.userData.isDrawing = true;
+  cardMesh.visible = false;
+  cardMesh.scale.set(0.05, 0.05, 0.05);
+  const startPos = getElementUiWorldPos(btn, 8);
+  const themeHex = new THREE.Color(cardMesh.userData.themeColor || '#00ffff').getHex();
+  const launchOrb = () => {
+    if (!gameState.handCards.includes(cardMesh)) return;
+    triggerPillFlash(btn, 'deck-draw-flash');
+    spawnParticles(startPos, 0x00ffff, 10, 0.13, 0.06, uiScene, 0.85, 22);
+    launchBezierOrbEffect({
+      startPos,
+      getEndPos: () => V3(cardMesh.userData.basePos.x, cardMesh.userData.basePos.y, 8),
+      ctrlOffsetX: (rnd() - 0.5) * 4.5,
+      ctrlOffsetY: 1.8,
+      colorHex: themeHex,
+      duration: 24,
+      startScale: 1.1,
+      scaleDelta: -0.3,
+      trailCount: 5,
+      trailSize: 0.12,
+      trailSpeed: 0.035,
+      shouldAbort: () => !gameState.handCards.includes(cardMesh),
+      onArrive: () => {
+        const bp = cardMesh.userData.basePos;
+        const landPos = V3(bp.x, bp.y, bp.z + 0.5);
+        spawnParticles(landPos, themeHex, 26, 0.16, 0.11, uiScene, 0.9, 32);
+        spawnParticles(landPos, 0xffffff, 12, 0.12, 0.08, uiScene, 0.85, 24);
+        playSound();
+        cardMesh.position.set(bp.x, bp.y - 0.6, bp.z);
+        cardMesh.rotation.set(0.25, 0.35, 0);
+        cardMesh.visible = true;
+        cardMesh.userData.isDrawing = false;
+        cardMesh.userData.innerGlow.material.color.setHex(themeHex);
+        cardMesh.userData.innerGlow.material.opacity = 0.85;
+      }
+    });
+  };
+  if (delayFrames <= 0) launchOrb();
+  else gameState.animations.push({
+    age: 0,
+    duration: delayFrames,
+    update: () => {},
+    onComplete: launchOrb
+  });
+}
+
+export function spawnLinkParticles(cardMesh) {
+  if (!cardMesh) return;
+  const pos = V3(cardMesh.position.x, cardMesh.position.y, cardMesh.position.z + 1.0);
+  spawnParticles(pos, 0x00ff88, 32, 0.18, 0.14, uiScene, 0.95, 42);
+  spawnParticles(pos, 0x00ffff, 20, 0.14, 0.10, uiScene, 0.9, 34);
+  if (cardMesh.userData?.innerGlow) {
+    cardMesh.userData.innerGlow.material.color.setHex(0x00ff88);
+    cardMesh.userData.innerGlow.material.opacity = 0.85;
+  }
+}
+
+export function spawnEdgeParticles(worldVertices, colorHex, countPerEdge, speed, size, maxAgeBase = 52, upwardBias = 0.06) {
+  const totalCount = worldVertices.length * countPerEdge;
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(totalCount * 3);
+  const velocities = [];
+  const cx = worldVertices.reduce((s, v) => s + v.x, 0) / worldVertices.length;
+  const cz = worldVertices.reduce((s, v) => s + v.z, 0) / worldVertices.length;
+  let idx = 0;
+  for (let e = 0; e < worldVertices.length; e++) {
+    const v0 = worldVertices[e];
+    const v1 = worldVertices[(e + 1) % worldVertices.length];
+    const ex = v1.x - v0.x;
+    const ez = v1.z - v0.z;
+    const len = hypot2D(ex, ez) || 1;
+    let nx = -ez / len;
+    let nz = ex / len;
+    const mx = (v0.x + v1.x) * 0.5;
+    const mz = (v0.z + v1.z) * 0.5;
+    if (nx * (mx - cx) + nz * (mz - cz) < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    for (let k = 0; k < countPerEdge; k++) {
+      const t = rnd();
+      positions[idx * 3] = v0.x + ex * t + (rnd() - 0.5) * 0.12;
+      positions[idx * 3 + 1] = 0.12 + rnd() * 0.25;
+      positions[idx * 3 + 2] = v0.z + ez * t + (rnd() - 0.5) * 0.12;
+      const outSpd = (0.3 + rnd() * 0.9) * speed;
+      const upSpd = upwardBias + rnd() * speed * 1.1;
+      velocities.push(V3(nx * outSpd + (rnd() - 0.5) * 0.03, upSpd, nz * outSpd + (rnd() - 0.5) * 0.03));
+      idx++;
+    }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const c = new THREE.Color(colorHex).multiplyScalar(2.6);
+  const mat = new THREE.PointsMaterial({
+    color: c,
+    size,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    opacity: 1.0,
+    depthWrite: false
+  });
+  const mesh = new THREE.Points(geo, mat);
+  mesh.renderOrder = 999;
+  scene.add(mesh);
+  gameState.activeParticles.push({
+    mesh,
+    velocities,
+    age: 0,
+    maxAge: maxAgeBase + rnd() * 18,
+    targetScene: scene,
+    maxOpacity: 1.0
+  });
+}
+
+// --- 盤面ライト・グリッド・座標ラベル ---
+scene.add(new THREE.AmbientLight(0x222233, 1.5));
+const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
+dirLight.position.set(10, 25, 10);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.near = 0.5;
+dirLight.shadow.camera.far = 50;
+Object.assign(dirLight.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15 });
+scene.add(dirLight);
+
+export const pointLight1 = new THREE.PointLight(0x00d2d3, 50, 50);
+pointLight1.position.set(-10, 5, -10);
+scene.add(pointLight1);
+
+export const pointLight2 = new THREE.PointLight(0xe84393, 50, 50);
+pointLight2.position.set(10, 5, 10);
+scene.add(pointLight2);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.ShadowMaterial({ opacity: 0.5 }));
+floor.rotation.x = -PI / 2;
+floor.position.y = -0.01;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const gridHelper = new THREE.GridHelper(20, 20, 0x00d2d3, 0x334455);
+gridHelper.material.opacity = 0.3;
+gridHelper.material.transparent = true;
+boardGroup.add(gridHelper);
+
+const majorLineMat = new THREE.LineBasicMaterial({ color: 0x00d2d3, transparent: true, opacity: 0.42 });
+[-10, -5, 5, 10].forEach(v => {
+  boardGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V3(-10, 0.004, v), V3(10, 0.004, v)]), majorLineMat));
+  boardGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V3(v, 0.004, -10), V3(v, 0.004, 10)]), majorLineMat));
+});
+
+const axisMeshMat = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.72,
+  side: THREE.DoubleSide,
+  depthWrite: false
+});
+const xAxisBar = new THREE.Mesh(new THREE.PlaneGeometry(20, 0.08), axisMeshMat);
+xAxisBar.rotation.x = -PI / 2;
+xAxisBar.position.y = 0.008;
+boardGroup.add(xAxisBar);
+
+const zAxisBar = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 20), axisMeshMat);
+zAxisBar.rotation.x = -PI / 2;
+zAxisBar.position.y = 0.008;
+boardGroup.add(zAxisBar);
+
+const originRing = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.28, 32), new THREE.MeshBasicMaterial({
+  color: 0x00ffff,
+  transparent: true,
+  opacity: 0.85,
+  side: THREE.DoubleSide,
+  depthWrite: false
+}));
+originRing.rotation.x = -PI / 2;
+originRing.position.y = 0.012;
+boardGroup.add(originRing);
+
+const latticePositions = [];
+for (let gx = -10; gx <= 10; gx++) {
+  for (let gz = -10; gz <= 10; gz++) {
+    latticePositions.push(gx, 0.01, gz);
+  }
+}
+const latticeGeo = new THREE.BufferGeometry();
+latticeGeo.setAttribute('position', new THREE.Float32BufferAttribute(latticePositions, 3));
+boardGroup.add(new THREE.Points(latticeGeo, new THREE.PointsMaterial({
+  color: 0x7dd3fc,
+  size: 0.14,
+  transparent: true,
+  opacity: 0.55,
+  depthWrite: false
+})));
+
+function addBoardCoordLabel(text, x, z) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.font = '900 34px "Orbitron", monospace, sans-serif';
+  ctx.fillStyle = '#7dd3fc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.65), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.82, depthWrite: false }));
+  mesh.rotation.x = -PI / 2;
+  mesh.position.set(x, 0.015, z);
+  boardGroup.add(mesh);
+}
+
+[-10, -5, 5, 10].forEach(v => {
+  addBoardCoordLabel(String(v), v, 10.65);
+  addBoardCoordLabel(String(-v), -10.75, v);
+});
+
+export const pivot = new THREE.Group();
+scene.add(pivot);
+
+export const extrudeSettings = {
+  depth: 0.3,
+  bevelEnabled: true,
+  bevelThickness: 0.08,
+  bevelSize: 0.08,
+  bevelSegments: 4
+};
+
+export function createNeonFrameRibbon(points2D, halfWidth, yHeight, colorHex, opacity = 0.95) {
+  const n = points2D.length;
+  const cx = points2D.reduce((s, p) => s + p.x, 0) / n;
+  const cy = points2D.reduce((s, p) => s + p.y, 0) / n;
+  const edgeNormals = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = points2D[i];
+    const p1 = points2D[(i + 1) % n];
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const len = hypot2D(dx, dy) || 1;
+    let nx = -dy / len;
+    let ny = dx / len;
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5;
+    if (nx * (mx - cx) + ny * (my - cy) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    edgeNormals.push({ x: nx, y: ny });
+  }
+  const outerPts = [];
+  const innerPts = [];
+  for (let i = 0; i < n; i++) {
+    const p = points2D[i];
+    const nPrev = edgeNormals[(i - 1 + n) % n];
+    const nCurr = edgeNormals[i];
+    let bx = nPrev.x + nCurr.x;
+    let by = nPrev.y + nCurr.y;
+    const bLen = hypot2D(bx, by) || 1;
+    bx /= bLen;
+    by /= bLen;
+    const dot = max(0.35, bx * nCurr.x + by * nCurr.y);
+    const miter = halfWidth / dot;
+    outerPts.push(V2(p.x + bx * miter, p.y + by * miter));
+    innerPts.push(V2(p.x - bx * miter * 0.45, p.y - by * miter * 0.45));
+  }
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i < n; i++) {
+    positions.push(outerPts[i].x, outerPts[i].y, 0);
+    positions.push(innerPts[i].x, innerPts[i].y, 0);
+  }
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n;
+    const a = i * 2, b = i * 2 + 1, c = next * 2, d = next * 2 + 1;
+    indices.push(a, b, c, b, d, c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(colorHex),
+    transparent: true,
+    opacity,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.z = -yHeight;
+  return mesh;
+}
+
+export function clearBoardMeshes() {
+  gameState.panelMeshes.forEach(m => {
+    scene.remove(m);
+    m.geometry?.dispose();
+    m.material?.dispose();
+    m.children.forEach(c => {
+      c.geometry?.dispose();
+      c.material?.dispose();
+    });
+  });
+  gameState.holeMeshes.forEach(m => {
+    scene.remove(m);
+    m.geometry?.dispose();
+    m.material?.dispose();
+    m.children.forEach(c => {
+      c.geometry?.dispose();
+      c.material?.dispose();
+    });
+  });
+  gameState.panelMeshes = [];
+  gameState.holeMeshes = [];
+}
+
+export const sharedDotGeo = new THREE.RingGeometry(0.08, 0.17, 20);
+
+export function createGoalFrameGroup(points, x, z, rot, isFlipped) {
+  const group = new THREE.Group();
+  group.rotation.set(PI / 2, 0, rot);
+  if (isFlipped) group.scale.x = -1;
+  group.position.set(x, 0.02, z);
+  const cx = points.reduce((s, v) => s + v.x, 0) / points.length;
+  const cy = points.reduce((s, v) => s + v.y, 0) / points.length;
+  const outerRibbon = createNeonFrameRibbon(points, 0.11, 0.02, 0x00ffaa, 0.9);
+  const innerPoints = points.map(p => V2(cx + (p.x - cx) * 0.84, cy + (p.y - cy) * 0.84));
+  const innerRibbon = createNeonFrameRibbon(innerPoints, 0.045, 0.015, 0x00d2d3, 0.55);
+  const cornerDots = points.map(p => {
+    const dot = new THREE.Mesh(sharedDotGeo, new THREE.MeshBasicMaterial({
+      color: 0x00ffaa,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    dot.position.set(p.x, p.y, -0.025);
+    group.add(dot);
+    return dot;
+  });
+  group.add(outerRibbon, innerRibbon);
+  group.userData = { localPoints: points, outerRibbon, innerRibbon, cornerDots };
+  return group;
+}
+
+export function createPanelAndHole(points, initPos, rotP, holePos, rotH, isFlipped, id) {
+  const hMesh = createGoalFrameGroup(points, holePos.x, holePos.z, rotH, isFlipped);
+  hMesh.userData.pairId = id;
+  clampMeshToGrid(hMesh);
+  scene.add(hMesh);
+  gameState.holeMeshes.push(hMesh);
+  const shape = new THREE.Shape(points);
+  const pMat = new THREE.MeshPhysicalMaterial({
+    color: 0x00d2d3,
+    metalness: 0.6,
+    roughness: 0.1,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.1,
+    side: THREE.DoubleSide,
+    emissive: 0x00d2d3,
+    emissiveIntensity: 0.2,
+    transparent: true,
+    opacity: 1.0
+  });
+  const pGeo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+  pGeo.computeBoundingBox();
+  pGeo.computeBoundingSphere();
+  const pMesh = new THREE.Mesh(pGeo, pMat);
+  pMesh.castShadow = pMesh.receiveShadow = true;
+  pMesh.rotation.set(PI / 2, 0, rotP);
+  pMesh.position.set(initPos.x, 0, initPos.z);
+  const pEdgeLines = new THREE.LineSegments(new THREE.EdgesGeometry(pMesh.geometry), new THREE.LineBasicMaterial({ color: 0xffa500, linewidth: 2, transparent: true, opacity: 0 }));
+  const rimRibbon = createNeonFrameRibbon(points, 0.12, 0.34, 0x00ffff, 0.0);
+  pMesh.add(pEdgeLines, rimRibbon);
+  pMesh.userData = {
+    id,
+    pairId: id,
+    localPoints: points,
+    initialMatColor: 0x00d2d3,
+    edgeLines: pEdgeLines,
+    rimRibbon
+  };
+  clampMeshToGrid(pMesh);
+  strictSnap(pMesh);
+  scene.add(pMesh);
+  gameState.panelMeshes.push(pMesh);
+  return { pMesh, hMesh };
+}
+
+export const titleDemoGroup = new THREE.Group();
+boardGroup.add(titleDemoGroup);
+[
+  { key: 'P_ISO', x: -6, z: 5, rot: 0, isFlipped: false, isPanel: true },
+  { key: 'P_ISO', x: 2, z: -2, rot: PI / 2, isFlipped: false, isPanel: false },
+  { key: 'P_CON', x: 6, z: 5, rot: PI, isFlipped: false, isPanel: true },
+  { key: 'P_CON', x: -2, z: -3, rot: 0, isFlipped: true, isPanel: false }
+].forEach(item => {
+  const pts = getShapePoints(item.key);
+  if (item.isPanel) {
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(pts), extrudeSettings), new THREE.MeshPhysicalMaterial({
+      color: 0x00d2d3,
+      metalness: 0.6,
+      roughness: 0.1,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.1,
+      side: THREE.DoubleSide,
+      emissive: 0x00d2d3,
+      emissiveIntensity: 0.25,
+      transparent: true,
+      opacity: 0.9
+    }));
+    mesh.rotation.set(PI / 2, 0, item.rot);
+    if (item.isFlipped) mesh.scale.x = -1;
+    mesh.position.set(item.x, 0, item.z);
+    mesh.add(createNeonFrameRibbon(pts, 0.11, 0.34, 0x00ffff, 0.75));
+    titleDemoGroup.add(mesh);
+  } else {
+    titleDemoGroup.add(createGoalFrameGroup(pts, item.x, item.z, item.rot, item.isFlipped));
+  }
+});
+
+export function setupTitleBackdrop() {
+  boardGroup.rotation.set(0, 0, 0);
+  titleDemoGroup.visible = true;
+  controls.enabled = false;
+  camera.up.set(0, 1, 0);
+  camera.position.set(0, 21, 23);
+  controls.target.set(0, 0, 0);
+  camera.lookAt(0, 0, 0);
+}
+
+setupTitleBackdrop();
+
+export function playHoleInAnimation(pMesh, hMesh, onComplete = null) {
+  pMesh.visible = false;
+  hMesh.visible = false;
+  const worldVerts = getPanelVertices(pMesh);
+  const dPanel = new THREE.Mesh(pMesh.geometry, pMesh.material.clone());
+  dPanel.position.copy(pMesh.position);
+  dPanel.quaternion.copy(pMesh.quaternion);
+  dPanel.scale.copy(pMesh.scale);
+  dPanel.material.transparent = true;
+  dPanel.material.opacity = 1.0;
+  const dEdge = new THREE.LineSegments(new THREE.EdgesGeometry(pMesh.geometry), new THREE.LineBasicMaterial({
+    color: 0x00ffff,
+    transparent: true,
+    opacity: 0.35,
+    blending: THREE.AdditiveBlending
+  }));
+  const dRim = createNeonFrameRibbon(pMesh.userData.localPoints, 0.12, 0.34, 0x00ffff, 0.0);
+  dPanel.add(dEdge, dRim);
+  scene.add(dPanel);
+  const dHole = new THREE.Group();
+  dHole.position.copy(hMesh.position);
+  dHole.quaternion.copy(hMesh.quaternion);
+  dHole.scale.copy(hMesh.scale);
+  const hPts = hMesh.userData.localPoints;
+  const dOuter = createNeonFrameRibbon(hPts, 0.11, 0.02, 0x00ffaa, 0.9);
+  const cx = hPts.reduce((s, v) => s + v.x, 0) / hPts.length;
+  const cy = hPts.reduce((s, v) => s + v.y, 0) / hPts.length;
+  const dInner = createNeonFrameRibbon(hPts.map(p => V2(cx + (p.x - cx) * 0.84, cy + (p.y - cy) * 0.84)), 0.045, 0.015, 0x00d2d3, 0.55);
+  const dotGeo = new THREE.RingGeometry(0.08, 0.17, 20);
+  const dDots = hPts.map(p => {
+    const dot = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({
+      color: 0x00ffaa,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    dot.position.set(p.x, p.y, -0.025);
+    dHole.add(dot);
+    return dot;
+  });
+  dHole.add(dOuter, dInner);
+  scene.add(dHole);
+  registerTempEffect(dPanel, scene, () => {
+    dPanel.material.dispose();
+    dRim.geometry.dispose();
+    dRim.material.dispose();
+    dEdge.geometry.dispose();
+    dEdge.material.dispose();
+  });
+  registerTempEffect(dHole, scene, () => {
+    dotGeo.dispose();
+    dDots.forEach(d => d.material.dispose());
+    dOuter.geometry.dispose();
+    dOuter.material.dispose();
+    dInner.geometry.dispose();
+    dInner.material.dispose();
+  });
+  playHoleInSound();
+  spawnEdgeParticles(worldVerts, 0x00ffaa, 28, 0.11, 0.26, 48, 0.055);
+  gameState.animations.push({
+    age: 0,
+    duration: 33,
+    update: p => {
+      const easeOut = 1 - M.pow(1 - p, 3);
+      const holeGlowCol = new THREE.Color(0x00ffaa).lerp(new THREE.Color(0x88ffff), easeOut).multiplyScalar(1.0 + easeOut * 3.4);
+      dOuter.material.color.copy(holeGlowCol);
+      dOuter.material.opacity = 1.0;
+      dInner.material.color.copy(holeGlowCol);
+      dInner.material.opacity = 0.75 + easeOut * 0.25;
+      dDots.forEach(d => {
+        d.material.color.copy(holeGlowCol);
+        d.scale.setScalar(1.0 + easeOut * 0.45);
+      });
+      const rimCol = new THREE.Color(0x00ffff).multiplyScalar(1.2 + easeOut * 3.4);
+      dRim.material.color.copy(rimCol);
+      dRim.material.opacity = easeOut;
+      dEdge.material.color.copy(rimCol);
+      dEdge.material.opacity = 0.4 + easeOut * 0.6;
+      dPanel.material.emissiveIntensity = 0.22 + easeOut * 0.45;
+    },
+    onComplete: () => {
+      if (!dPanel.parent || !dHole.parent) return;
+      playSE('sonar_start');
+      spawnEdgeParticles(worldVerts, 0xffffff, 20, 0.14, 0.22, 42, 0.075);
+      const basePanelScale = dPanel.scale.clone();
+      const baseHoleScale = dHole.scale.clone();
+      const baseY = dPanel.position.y;
+      gameState.animations.push({
+        age: 0,
+        duration: 48,
+        update: p => {
+          const flashIn = min(1, p / 0.32);
+          const fadeOut = p < 0.28 ? 1.0 : 1.0 - M.pow((p - 0.28) / 0.72, 1.5);
+          const intensity = (1.0 + M.sin(flashIn * PI * 0.5) * 5.2) * fadeOut;
+          const pureWhiteGlow = new THREE.Color(0xffffff).multiplyScalar(max(0.01, intensity));
+          dPanel.material.color.lerpColors(new THREE.Color(0x00d2d3), new THREE.Color(0xffffff), flashIn);
+          dPanel.material.emissive.setHex(0xffffff);
+          dPanel.material.emissiveIntensity = 0.65 + flashIn * (5.2 * 0.65);
+          dPanel.material.opacity = fadeOut;
+          dRim.material.color.copy(pureWhiteGlow);
+          dRim.material.opacity = fadeOut;
+          dEdge.material.color.copy(pureWhiteGlow);
+          dEdge.material.opacity = fadeOut;
+          dOuter.material.color.copy(pureWhiteGlow);
+          dOuter.material.opacity = fadeOut;
+          dInner.material.color.copy(pureWhiteGlow);
+          dInner.material.opacity = fadeOut * 0.85;
+          dDots.forEach(d => {
+            d.material.color.copy(pureWhiteGlow);
+            d.material.opacity = fadeOut;
+          });
+          const scaleFactor = 1.0 - 0.08 * M.pow(p, 1.6);
+          dPanel.scale.set(basePanelScale.x * scaleFactor, basePanelScale.y * scaleFactor, basePanelScale.z * scaleFactor);
+          dPanel.position.y = baseY + p * 0.25;
+          dHole.scale.set(baseHoleScale.x * scaleFactor, baseHoleScale.y * scaleFactor, baseHoleScale.z);
+        },
+        onComplete: () => {
+          cleanupTempEffect(dPanel);
+          cleanupTempEffect(dHole);
+          onComplete?.();
+        }
+      });
+    }
+  });
+}
+
+// --- 盤面視覚補助（矢印・マーカー・対称軸・回転軸・同心円） ---
+export const arrowHelper = new THREE.ArrowHelper(V3(1, 0, 0), V3(0, 0, 0), 0, 0x00ffff, 0.4, 0.3);
+arrowHelper.visible = false;
+scene.add(arrowHelper);
+
+export const markerMesh = new THREE.Mesh(new THREE.CircleGeometry(0.4, 32), new THREE.MeshBasicMaterial({
+  color: 0xff4757,
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.8,
+  depthTest: false,
+  depthWrite: false
+}));
+markerMesh.rotation.x = -PI / 2;
+markerMesh.position.y = 0.45;
+markerMesh.renderOrder = 20;
+markerMesh.visible = false;
+scene.add(markerMesh);
+
+export const centerMarkerMesh = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.6, 32), new THREE.MeshBasicMaterial({
+  color: 0xff64c8,
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.9,
+  depthTest: false,
+  depthWrite: false
+}));
+centerMarkerMesh.rotation.x = -PI / 2;
+centerMarkerMesh.position.y = 0.45;
+centerMarkerMesh.renderOrder = 20;
+centerMarkerMesh.visible = false;
+scene.add(centerMarkerMesh);
+
+export const vertexMarkersGroup = new THREE.Group();
+scene.add(vertexMarkersGroup);
+const vMarkerGeo = new THREE.CircleGeometry(0.3, 16);
+const vMarkerMat = new THREE.MeshBasicMaterial({ color: 0x00ffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+
+export function updateVertexMarkers(mesh) {
+  vertexMarkersGroup.clear();
+  if (!mesh) return;
+  getPanelVertices(mesh).forEach(v => {
+    const m = new THREE.Mesh(vMarkerGeo, vMarkerMat);
+    m.rotation.x = -PI / 2;
+    m.position.set(v.x, 0.06, v.z);
+    vertexMarkersGroup.add(m);
+  });
+  vertexMarkersGroup.visible = true;
+}
+
+const axisHighlightGeo = new THREE.PlaneGeometry(40, 0.10);
+axisHighlightGeo.rotateX(-PI / 2);
+const axisHighlight = new THREE.Mesh(axisHighlightGeo, new THREE.MeshBasicMaterial({
+  color: 0xffe066,
+  transparent: true,
+  opacity: 0.95,
+  side: THREE.DoubleSide,
+  depthTest: false,
+  depthWrite: false
+}));
+axisHighlight.renderOrder = 15;
+axisHighlight.visible = false;
+axisHighlight.position.y = 0.25;
+scene.add(axisHighlight);
+
+const axisPerpGeo = new THREE.BufferGeometry().setFromPoints([V3(-20, 0, 0), V3(20, 0, 0)]);
+const axisPerpHighlight = new THREE.Line(axisPerpGeo, new THREE.LineDashedMaterial({
+  color: 0xffe066,
+  dashSize: 0.3,
+  gapSize: 0.22,
+  transparent: true,
+  opacity: 0.8,
+  depthTest: false,
+  depthWrite: false
+}));
+axisPerpHighlight.computeLineDistances();
+axisPerpHighlight.renderOrder = 16;
+axisPerpHighlight.visible = false;
+axisPerpHighlight.position.y = 0.42;
+scene.add(axisPerpHighlight);
+
+const perpTickPositions = [];
+for (let i = -7; i <= 7; i++) {
+  if (i !== 0) perpTickPositions.push(i, 0, 0);
+}
+const perpTickGeo = new THREE.BufferGeometry();
+perpTickGeo.setAttribute('position', new THREE.Float32BufferAttribute(perpTickPositions, 3));
+const axisPerpTicks = new THREE.Points(perpTickGeo, new THREE.PointsMaterial({
+  color: 0xfff3a8,
+  size: 0.3,
+  transparent: true,
+  opacity: 0.95,
+  depthTest: false,
+  depthWrite: false
+}));
+axisPerpTicks.renderOrder = 17;
+axisPerpTicks.visible = false;
+axisPerpTicks.position.y = 0.43;
+scene.add(axisPerpTicks);
+
+export function updateReflectAxes(x, z, axisType, isConfirmed = false) {
+const isDiag = axisType === '/' || axisType === '\\';
+  const rotY = axisType === '-' ? 0 : axisType === '|' ? PI / 2 : axisType === '/' ? PI / 4 : -PI / 4;
+  axisHighlight.position.set(x, 0.42, z);
+  axisHighlight.rotation.y = rotY;
+  axisHighlight.visible = true;
+  axisPerpHighlight.position.set(x, 0.42, z);
+  axisPerpHighlight.rotation.y = rotY + PI / 2;
+  axisPerpHighlight.visible = true;
+  axisPerpTicks.position.set(x, 0.43, z);
+  axisPerpTicks.rotation.y = rotY + PI / 2;
+  axisPerpTicks.scale.set(isDiag ? M.SQRT2 : 1, 1, 1);
+  axisPerpTicks.visible = isConfirmed;
+}
+
+const rotAxesGroup = new THREE.Group();
+rotAxesGroup.position.y = 0.25;
+rotAxesGroup.visible = false;
+scene.add(rotAxesGroup);
+
+const rotAxisMeshSolidMat = new THREE.MeshBasicMaterial({
+  color: 0xff64c8,
+  transparent: true,
+  opacity: 0.92,
+  side: THREE.DoubleSide,
+  depthTest: false,
+  depthWrite: false
+});
+const rotAxisMeshPreviewMat = new THREE.MeshBasicMaterial({
+  color: 0xff64c8,
+  transparent: true,
+  opacity: 0.55,
+  side: THREE.DoubleSide,
+  depthTest: false,
+  depthWrite: false
+});
+const rotAxisXGeo = new THREE.PlaneGeometry(14, 0.06);
+rotAxisXGeo.rotateX(-PI / 2);
+const rotAxisZGeo = new THREE.PlaneGeometry(0.06, 14);
+rotAxisZGeo.rotateX(-PI / 2);
+const rotAxisXLine = new THREE.Mesh(rotAxisXGeo, rotAxisMeshPreviewMat);
+const rotAxisZLine = new THREE.Mesh(rotAxisZGeo, rotAxisMeshPreviewMat);
+rotAxisXLine.renderOrder = rotAxisZLine.renderOrder = 15;
+rotAxesGroup.add(rotAxisXLine, rotAxisZLine);
+
+const rotTickPositions = [];
+for (let i = -7; i <= 7; i++) {
+  if (i !== 0) rotTickPositions.push(i, 0, 0, 0, 0, i);
+}
+const rotTickGeo = new THREE.BufferGeometry();
+rotTickGeo.setAttribute('position', new THREE.Float32BufferAttribute(rotTickPositions, 3));
+const rotTickMat = new THREE.PointsMaterial({
+  color: 0xffa8e2,
+  size: 0.26,
+  transparent: true,
+  opacity: 0.9,
+  depthTest: false,
+  depthWrite: false
+});
+const rotTickPoints = new THREE.Points(rotTickGeo, rotTickMat);
+rotTickPoints.renderOrder = 16;
+rotAxesGroup.add(rotTickPoints);
+
+export function updateRotAxes(x, z, isConfirmed) {
+  rotAxesGroup.position.set(x, 0.25, z);
+  rotAxisXLine.material = rotAxisZLine.material = isConfirmed ? rotAxisMeshSolidMat : rotAxisMeshPreviewMat;
+  rotTickPoints.visible = isConfirmed;
+  rotAxesGroup.visible = true;
+}
+
+const rotConcentricGroup = new THREE.Group();
+rotConcentricGroup.position.y = 0.24;
+rotConcentricGroup.visible = false;
+scene.add(rotConcentricGroup);
+const rotCircles = [];
+[1, 2, 3, 4, 5, 6].forEach(radius => {
+  const pts = [];
+  for (let i = 0; i <= 64; i++) {
+    const theta = (i / 64) * PI * 2;
+    pts.push(V3(M.cos(theta) * radius, 0, M.sin(theta) * radius));
+  }
+  const mat = new THREE.LineBasicMaterial({
+    color: 0xff64c8,
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false
+  });
+  const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), mat);
+  line.renderOrder = 14;
+  rotConcentricGroup.add(line);
+  rotCircles.push({ line, mat, baseRadius: radius });
+});
+
+export function triggerRotConcentricCircles(x, z) {
+  rotConcentricGroup.position.set(x, 0.24, z);
+  rotConcentricGroup.visible = true;
+  rotCircles.forEach((c, idx) => {
+    c.line.scale.setScalar(0.01);
+    c.mat.opacity = 0;
+    const delay = idx * 3;
+    gameState.animations.push({
+      age: -delay,
+      duration: 24,
+      update: p => {
+        if (p <= 0 || !rotConcentricGroup.visible) return;
+        const ease = 1 - M.pow(1 - p, 3);
+        c.line.scale.setScalar(max(0.01, ease));
+        c.mat.opacity = ease * 0.42;
+      },
+      onComplete: () => {
+        if (!rotConcentricGroup.visible) return;
+        c.line.scale.setScalar(1);
+        c.mat.opacity = 0.42;
+      }
+    });
+  });
+}
+
+// --- 動的カードテクスチャ生成 ---
+function drawPolygonPath3D(ctx, cx, cy, r, sides, startAngle = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = startAngle + (i * PI * 2) / sides;
+    const x = cx + M.cos(a) * r;
+    const y = cy + M.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawPolygonVertices3D(ctx, cx, cy, r, sides, startAngle, dotR, color) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < sides; i++) {
+    const a = startAngle + (i * PI * 2) / sides;
+    ctx.beginPath();
+    ctx.arc(cx + M.cos(a) * r, cy + M.sin(a) * r, dotR, 0, PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCornerBrackets3D(ctx, x, y, w, h, len) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + len);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + len, y);
+  ctx.moveTo(x + w - len, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + len);
+  ctx.moveTo(x, y + h - len);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x + len, y + h);
+  ctx.moveTo(x + w - len, y + h);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w, y + h - len);
+  ctx.stroke();
+}
+
+function hexToRgba3D(hex, alpha) {
+  const clean = hex.replace('#', '');
+  const num = parseInt(clean, 16);
+  return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
+}
+
+function drawConfirmedCardFrame3D(ctx, rar, themeColor) {
+  ctx.save();
+  if (rar === 'common' || rar === 'status') {
+    ctx.strokeStyle = themeColor;
+    ctx.lineWidth = rar === 'status' ? 6 : 4;
+    ctx.shadowColor = themeColor;
+    ctx.shadowBlur = rar === 'status' ? 14 : 6;
+    ctx.beginPath();
+    ctx.roundRect(12, 12, 376, 576, 20);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = themeColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(22, 22, 356, 556, 14);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (rar === 'strange') {
+    ctx.strokeStyle = themeColor;
+    ctx.lineWidth = 5;
+    ctx.shadowColor = themeColor;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.roundRect(11, 11, 378, 578, 20);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = themeColor;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(20, 20, 360, 560, 14);
+    ctx.stroke();
+    ctx.lineWidth = 3.2;
+    drawCornerBrackets3D(ctx, 15, 15, 370, 570, 26);
+    ctx.fillStyle = themeColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(11, 184);
+    ctx.lineTo(25, 198);
+    ctx.lineTo(25, 224);
+    ctx.moveTo(11, 288);
+    ctx.lineTo(25, 274);
+    ctx.lineTo(25, 248);
+    ctx.moveTo(389, 184);
+    ctx.lineTo(375, 198);
+    ctx.lineTo(375, 224);
+    ctx.moveTo(389, 288);
+    ctx.lineTo(375, 274);
+    ctx.lineTo(375, 248);
+    ctx.stroke();
+    [
+      [25, 224],
+      [25, 248],
+      [375, 224],
+      [375, 248]
+    ].forEach(([x, y]) => {
+      ctx.beginPath();
+      ctx.arc(x, y, 3.2, 0, PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+    return;
+  }
+  ctx.strokeStyle = themeColor;
+  ctx.lineWidth = 6.5;
+  ctx.shadowColor = themeColor;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.roundRect(10, 10, 380, 580, 22);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = themeColor;
+  ctx.lineWidth = 2.2;
+  ctx.setLineDash([34, 10, 8, 10]);
+  ctx.beginPath();
+  ctx.roundRect(18, 18, 364, 564, 17);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = themeColor;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.roundRect(24, 24, 352, 552, 13);
+  ctx.stroke();
+  ctx.lineWidth = 3.6;
+  drawCornerBrackets3D(ctx, 14, 14, 372, 572, 32);
+  ctx.fillStyle = themeColor;
+  [
+    [21, 21],
+    [379, 21],
+    [21, 579],
+    [379, 579]
+  ].forEach(([nx, ny]) => {
+    ctx.beginPath();
+    ctx.arc(nx, ny, 4.2, 0, PI * 2);
+    ctx.fill();
+  });
+  ctx.lineWidth = 2;
+  ctx.shadowColor = themeColor;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(10, 168);
+  ctx.lineTo(24, 182);
+  ctx.lineTo(24, 214);
+  ctx.lineTo(34, 224);
+  ctx.moveTo(10, 304);
+  ctx.lineTo(24, 290);
+  ctx.lineTo(24, 258);
+  ctx.lineTo(34, 248);
+  ctx.moveTo(390, 168);
+  ctx.lineTo(376, 182);
+  ctx.lineTo(376, 214);
+  ctx.lineTo(366, 224);
+  ctx.moveTo(390, 304);
+  ctx.lineTo(376, 290);
+  ctx.lineTo(376, 258);
+  ctx.lineTo(366, 248);
+  ctx.moveTo(116, 10);
+  ctx.lineTo(128, 22);
+  ctx.lineTo(152, 22);
+  ctx.moveTo(284, 10);
+  ctx.lineTo(272, 22);
+  ctx.lineTo(248, 22);
+  ctx.moveTo(116, 590);
+  ctx.lineTo(128, 578);
+  ctx.lineTo(164, 578);
+  ctx.moveTo(284, 590);
+  ctx.lineTo(272, 578);
+  ctx.lineTo(236, 578);
+  ctx.stroke();
+  [
+    [34, 224],
+    [34, 248],
+    [366, 224],
+    [366, 248],
+    [152, 22],
+    [248, 22],
+    [164, 578],
+    [236, 578],
+    [24, 182],
+    [24, 290],
+    [376, 182],
+    [376, 290]
+  ].forEach(([x, y]) => {
+    ctx.beginPath();
+    ctx.arc(x, y, 3.4, 0, PI * 2);
+    ctx.fill();
+  });
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function drawConfirmedCardCenterCircle3D(ctx, rar, themeColor, symbol) {
+  const cx = 200, cy = 236;
+  ctx.save();
+  if (rar === 'common' || rar === 'status') {
+    ctx.strokeStyle = themeColor;
+    ctx.shadowColor = themeColor;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2.5;
+    [
+      [44, []],
+      [58, [6, 10]],
+      [72, [22, 14, 6, 14]]
+    ].forEach(([r, dash]) => {
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, PI * 2);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+  } else if (rar === 'strange') {
+    ctx.strokeStyle = themeColor;
+    ctx.shadowColor = themeColor;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 42, 0, PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 8]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 58, 0, PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([24, 12, 6, 12]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 72, 0, PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2.2;
+    drawPolygonPath3D(ctx, cx, cy, 58, 6, 0);
+    ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = 0.65;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + M.cos(a) * 42, cy + M.sin(a) * 42);
+      ctx.lineTo(cx + M.cos(a) * 72, cy + M.sin(a) * 72);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    drawPolygonVertices3D(ctx, cx, cy, 58, 6, 0, 3.6, themeColor);
+    ctx.shadowBlur = 0;
+  } else {
+    const haloGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, 78);
+    haloGrad.addColorStop(0, hexToRgba3D(themeColor, 0.24));
+    haloGrad.addColorStop(0.65, hexToRgba3D(themeColor, 0.08));
+    haloGrad.addColorStop(1, hexToRgba3D(themeColor, 0));
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 78, 0, PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = themeColor;
+    ctx.shadowColor = themeColor;
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 40, 0, PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 2.4;
+    drawPolygonPath3D(ctx, cx, cy, 64, 8, PI / 8);
+    ctx.stroke();
+    ctx.lineWidth = 1.6;
+    drawPolygonPath3D(ctx, cx, cy, 64, 4, 0);
+    ctx.stroke();
+    drawPolygonPath3D(ctx, cx, cy, 64, 4, PI / 4);
+    ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = 0.7;
+    for (let i = 0; i < 8; i++) {
+      const a = PI / 8 + (i * PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(cx + M.cos(a) * 40, cy + M.sin(a) * 40);
+      ctx.lineTo(cx + M.cos(a) * 77, cy + M.sin(a) * 77);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([28, 8, 6, 8]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 77, 0, PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([4, 8]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 83, 0, PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawPolygonVertices3D(ctx, cx, cy, 64, 8, PI / 8, 4.2, themeColor);
+    ctx.shadowBlur = 0;
+  }
+  ctx.fillStyle = themeColor;
+  ctx.font = '900 30px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(symbol, cx, cy + 1);
+  ctx.restore();
+}
+
+export function createCyberCardTexture(card, options = {}) {
+  const { useEffectiveCost = true } = options;
+  const canvas = document.createElement('canvas');
+  const texScale = 2;
+  canvas.width = 400 * texScale;
+  canvas.height = 600 * texScale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(texScale, texScale);
+  const rar = card['レアリティ'];
+  const isStatus = card['種類'] === '状態異常' || rar === 'status';
+  const {
+    themeColor,
+    rarColor: rarityColor,
+    bgTop,
+    bgMid,
+    bgBot,
+    symbol: centerSymbol
+  } = getCardThemeStyle(card);
+  const isUnplayable = Boolean(card.isUnplayable) || card['コスト'] === '-';
+  const isAllEnergy = Boolean(card.isAllEnergy) || card['コスト'] === '全エナジー';
+  const baseCost = (isAllEnergy || isUnplayable) ? null : (card.baseCost !== undefined && card.baseCost !== null ? card.baseCost : (parseInt(card['コスト'], 10) || 0));
+  const effCost = (isAllEnergy || isUnplayable) ? null : (useEffectiveCost ? getEffectiveCost(card) : baseCost);
+  const isDiscounted = !isAllEnergy && !isUnplayable && effCost !== null && baseCost !== null && effCost < baseCost;
+  const isIncreased = !isAllEnergy && !isUnplayable && effCost !== null && baseCost !== null && effCost > baseCost;
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, 600);
+  bgGrad.addColorStop(0, bgTop);
+  bgGrad.addColorStop(0.5, bgMid);
+  bgGrad.addColorStop(1, bgBot);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, 400, 600);
+  ctx.strokeStyle = isStatus ? 'rgba(255, 107, 129, 0.18)' : 'rgba(148, 197, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i <= 400; i += 20) {
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 600);
+  }
+  for (let i = 0; i <= 600; i += 20) {
+    ctx.moveTo(0, i);
+    ctx.lineTo(400, i);
+  }
+  ctx.stroke();
+  drawConfirmedCardFrame3D(ctx, isStatus ? 'status' : rar, themeColor);
+  ctx.fillStyle = rarityColor;
+  ctx.font = '900 17px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(getRarityLabel(isStatus ? 'status' : rar), 38, 48);
+  ctx.fillStyle = themeColor;
+  ctx.font = 'bold 17px "Noto Sans JP", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`◆ ${card['種類'] || ''} ◆`, 200, 48);
+  const costRingColor = isDiscounted ? '#00ff88' : isIncreased ? '#ff4757' : themeColor;
+  ctx.fillStyle = '#091428';
+  ctx.strokeStyle = costRingColor;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(348, 48, 28, 0, PI * 2);
+  ctx.fill();
+  ctx.shadowColor = costRingColor;
+  ctx.shadowBlur = 12;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  const dispCost = isUnplayable ? '-' : isAllEnergy ? 'X' : String(effCost);
+  ctx.fillStyle = isDiscounted ? '#00ff88' : isIncreased ? '#ff6b81' : '#ffffff';
+  ctx.font = '900 32px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(dispCost, 348, 50);
+  ctx.fillStyle = 'rgba(7, 15, 30, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(30, 84, 340, 62, 12);
+  ctx.fill();
+  ctx.strokeStyle = themeColor;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  const cardName = card['カード名'] || 'UNKNOWN';
+  let titleFontSize = 27;
+  ctx.font = `900 ${titleFontSize}px "Noto Sans JP", sans-serif`;
+  while (ctx.measureText(cardName).width > 316 && titleFontSize > 17) {
+    titleFontSize -= 1;
+    ctx.font = `900 ${titleFontSize}px "Noto Sans JP", sans-serif`;
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = 4;
+  ctx.fillText(cardName, 200, 116);
+  ctx.shadowBlur = 0;
+  drawConfirmedCardCenterCircle3D(ctx, isStatus ? 'status' : rar, themeColor, centerSymbol);
+  ctx.fillStyle = 'rgba(8, 16, 32, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(30, 328, 340, 236, 14);
+  ctx.fill();
+  ctx.strokeStyle = themeColor;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = themeColor;
+  ctx.beginPath();
+  ctx.roundRect(140, 325, 120, 6, 3);
+  ctx.fill();
+  const effText = card['効果'] || '';
+  const maxLineWidth = 304;
+  let effFontSize = effText.length > 42 ? 20 : 24;
+  const lineHeight = effFontSize + 10;
+  ctx.font = `bold ${effFontSize}px "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif`;
+  const tokens = effText.split(/(【[^】]+】)/g).filter(Boolean).map(text => ({ text, isKw: /^【[^】]+】$/.test(text) }));
+  const lines = [];
+  let curLine = [], curWidth = 0;
+  const pushPart = (text, isKw) => {
+    const w = ctx.measureText(text).width;
+    if (curWidth > 0 && curWidth + w > maxLineWidth) {
+      lines.push({ parts: curLine, width: curWidth });
+      curLine = [];
+      curWidth = 0;
+    }
+    if (!isKw && curLine.length && !curLine[curLine.length - 1].isKw) {
+      curLine[curLine.length - 1].text += text;
+    } else {
+      curLine.push({ text, isKw });
+    }
+    curWidth += w;
+  };
+  for (const tok of tokens) {
+    if (tok.isKw && ctx.measureText(tok.text).width <= maxLineWidth) {
+      pushPart(tok.text, true);
+    } else {
+      for (const ch of tok.text) pushPart(ch, tok.isKw);
+    }
+  }
+  if (curLine.length) lines.push({ parts: curLine, width: curWidth });
+  const totalTextHeight = lines.length * lineHeight;
+  let startY = 328 + (236 - totalTextHeight) / 2 + lineHeight * 0.5;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const keywordRects = [];
+  lines.forEach((ln, idx) => {
+    const y = startY + idx * lineHeight;
+    let drawX = 200 - ln.width / 2;
+    ln.parts.forEach(part => {
+      const w = ctx.measureText(part.text).width;
+      if (part.isKw && KEYWORD_DEFS[part.text]) {
+        keywordRects.push({
+          kw: part.text,
+          x: drawX - 6,
+          y: y - lineHeight * 0.5,
+          w: w + 12,
+          h: lineHeight
+        });
+      }
+      ctx.fillStyle = part.isKw ? (KEYWORD_META_MAP[part.text]?.['配色'] || '#00ffff') : '#ffffff';
+      ctx.fillText(part.text, drawX, y);
+      drawX += w;
+    });
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return { tex, themeColor, keywordRects };
+}
+
+export function refreshCardVisual(cardMesh) {
+  const { tex, keywordRects } = createCyberCardTexture(cardMesh.userData);
+  cardMesh.userData.keywordRects = keywordRects;
+  cardMesh.userData._lastRenderedEffCost = getEffectiveCost(cardMesh.userData);
+  if (cardMesh.userData.cardMat?.map) cardMesh.userData.cardMat.map.dispose();
+  cardMesh.userData.cardMat.map = tex;
+  cardMesh.userData.cardMat.needsUpdate = true;
+}
+
+// --- パネル強調・UIリセット ---
+export function highlightTargetPanel(mesh) {
+  gameState.panelMeshes.forEach(p => {
+    if (p.visible) {
+      p.material.emissiveIntensity = 0.2;
+      p.userData.edgeLines.material.opacity = 0;
+      if (p.userData.rimRibbon) p.userData.rimRibbon.material.opacity = 0;
+    }
+  });
+  if (mesh?.visible) {
+    mesh.material.emissiveIntensity = 0.8;
+    mesh.userData.edgeLines.material.opacity = 1.0;
+    if (mesh.userData.rimRibbon) mesh.userData.rimRibbon.material.opacity = 0.15;
+  }
+}
+
+export function highlightSelectablePanels(panels) {
+  panels.forEach(p => {
+    if (p.visible) {
+      p.material.emissiveIntensity = 0.35;
+      p.userData.edgeLines.material.opacity = 0.35;
+    }
+  });
+}
+
+export function syncActionUiPosition() {
+  const actUi = $('action-ui');
+  if (!actUi) return;
+  const hud = $('translate-dist-hud');
+  const hudVisible = hud && hud.style.display !== 'none';
+  if (hudVisible) {
+    const rect = hud.getBoundingClientRect();
+    actUi.style.top = `${Math.round(rect.bottom + 8)}px`;
+  } else {
+    actUi.style.top = '104px';
+  }
+}
+
+export function updateTranslateDistanceHUD(cardData, vec) {
+  const hud = $('translate-dist-hud');
+  if (!hud) return;
+  if (!cardData || cardData.type !== 'translate') {
+    hud.style.display = 'none';
+    return;
+  }
+  const limit = getEffectiveTranslateLimit(cardData);
+  const dx = vec ? round(vec.x) : 0;
+  const dz = vec ? round(vec.z) : 0;
+  const dist = abs(dx) + abs(dz);
+  let targetStr = `${limit}マス`;
+  if (cardData.dirMode === 'horizontal') targetStr = `横 ${limit}マス`;
+  else if (cardData.dirMode === 'vertical') targetStr = `縦 ${limit}マス`;
+  else if (cardData.distMode === 'lte' || cardData.distMode === 'x_max') targetStr = `${limit}マス以下`;
+  const valid = vec && isValidTranslateVector(cardData, vec);
+  hud.innerHTML = `<div class="hud-label">TRANSLATE DISTANCE</div><div class="hud-val">${dist} <span>/ ${targetStr}</span></div>`;
+  hud.classList.toggle('is-valid', !!valid);
+  hud.classList.toggle('is-invalid', !valid && dist > 0);
+  hud.style.display = 'block';
+  syncActionUiPosition();
+}
+
+export function showCancelOnlyActionUI() {
+  setDisp('action-ui', 'flex');
+  setDisp('rotate-buttons', 'none');
+  setDisp('confirm-btn', 'none');
+  syncActionUiPosition();
+}
+
+export function showConfirmCardActionUI(label = 'このカードを使用する') {
+  setDisp('action-ui', 'flex');
+  setDisp('rotate-buttons', 'none');
+  $('confirm-btn').innerText = label;
+  setDisp('confirm-btn', 'inline-block');
+  syncActionUiPosition();
+}
+
+export function resetTargetingUI() {
+  arrowHelper.visible =
+  markerMesh.visible =
+  centerMarkerMesh.visible =
+  axisHighlight.visible =
+  axisPerpHighlight.visible =
+  axisPerpTicks.visible =
+  rotAxesGroup.visible =
+  rotConcentricGroup.visible =
+  vertexMarkersGroup.visible = false;
+  setDisp('action-ui', 'none');
+  setDisp('rotate-buttons', 'none');
+  setDisp('translate-dist-hud', 'none');
+  setDisp('confirm-btn', 'inline-block');
+  $('confirm-btn').innerText = 'この移動で確定する';
+  $('cw-btn').classList.remove('selected');
+  $('ccw-btn').classList.remove('selected');
+  $('cw-btn').querySelector('span').innerText = '-90°';
+  $('ccw-btn').querySelector('span').innerText = '90°';
+  gameState.selectedCard =
+  gameState.selectedPanel =
+  gameState.rotCenter =
+  gameState.selectedRotDir =
+  gameState.pendingVec =
+  gameState.selectedHandAction =
+  gameState.pendingSpecialExec =
+  gameState.pendingGridSelect = null;
+  gameState.isDraggingPanel = false;
+  gameState.activeDragPointerId = null;
+  gameState.dragStartGrid = null;
+  controls.enabled = true;
+  highlightTargetPanel(null);
+  gameState.handCards.forEach(c => {
+    c.userData.highlight.material.opacity = 0;
+    c.userData.innerGlow.material.opacity = 0;
+  });
+}
+
+// --- Raycaster & ポインター入力制御 ---
+const raycaster = new THREE.Raycaster();
+const mouse = V2(0, 0);
+const groundPlane = new THREE.Plane(V3(0, 1, 0), 0);
+
+export function getMouseGrid(e, snap = true) {
+  mouse.set((e.clientX / window.innerWidth) * 2 - 1, - (e.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(mouse, camera);
+  const pt = V3(0, 0, 0);
+  return raycaster.ray.intersectPlane(groundPlane, pt) ? (snap ? V3(round(pt.x), 0, round(pt.z)) : pt) : null;
+}
+
+export function findPanelAtPointer(e) {
+  const visiblePanels = gameState.panelMeshes.filter(p => p.visible);
+  if (!visiblePanels.length) return null;
+  mouse.set((e.clientX / window.innerWidth) * 2 - 1, - (e.clientY / window.innerHeight) * 2 + 1);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(visiblePanels, true);
+  if (hits.length > 0) {
+    let obj = hits[0].object;
+    while (obj) {
+      if (visiblePanels.includes(obj)) return obj;
+      obj = obj.parent;
+    }
+  }
+  const rawPt = getMouseGrid(e, false);
+  if (rawPt) {
+    const nearHit = visiblePanels.find(p => isNearPanel(rawPt, p, 0.65));
+    if (nearHit) return nearHit;
+  }
+  const px = e.clientX, py = e.clientY;
+  for (const p of visiblePanels) {
+    const screenVerts = getPanelVertices(p).map(v => {
+      const proj = v.clone().project(camera);
+      return V2((proj.x + 1) * 0.5 * window.innerWidth, (1 - proj.y) * 0.5 * window.innerHeight);
+    });
+    if (isPointStrictlyInsidePolygon(V2(px, py), screenVerts)) return p;
+    const hitEdge = screenVerts.some((sv, i) => {
+      const nv = screenVerts[(i + 1) % screenVerts.length];
+      return distToSegment2D({ x: px, z: py }, { x: sv.x, z: sv.y }, { x: nv.x, z: nv.y }) <= 26;
+    });
+    if (hitEdge) return p;
+  }
+  return null;
+}
+
+function getHoveredCardKeyword(cardMesh, uv) {
+  if (!uv || !cardMesh?.userData?.keywordRects?.length) return null;
+  const cx = uv.x * 400;
+  const cy = (1 - uv.y) * 600;
+  return cardMesh.userData.keywordRects.find(r => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) || null;
+}
+
+export function initBattlePointerListeners() {
+  window.addEventListener('contextmenu', e => {
+    if (gameState.currentPhase !== PHASE.TITLE) e.preventDefault();
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch' && gameState.pendingTouchCard && e.pointerId === gameState.pendingTouchCard.pointerId && Math.hypot(e.clientX - gameState.pendingTouchCard.startX, e.clientY - gameState.pendingTouchCard.startY) > 10) {
+      clearTimeout(gameState.pendingTouchCard.timer);
+      gameState.pendingTouchCard = null;
+    }
+    if (gameState.currentPhase === PHASE.TITLE || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
+    if ($('pile-modal')?.style.display === 'flex' || $('card-select-modal')?.style.display === 'flex' || $('skill-select-modal')?.style.display === 'flex') return;
+    mouse.set((e.clientX / window.innerWidth) * 2 - 1, - (e.clientY / window.innerHeight) * 2 + 1);
+    uiCamera.updateMatrixWorld();
+    raycaster.setFromCamera(mouse, uiCamera);
+    const cardHits = raycaster.intersectObjects(gameState.handCards, false);
+    if (cardHits.length > 0) {
+      const hit = cardHits[0];
+      const topCard = hit.object;
+      if (gameState.hoveredCard !== topCard) {
+        if (gameState.hoveredCard?.userData?.innerGlow) gameState.hoveredCard.userData.innerGlow.material.opacity = 0;
+        gameState.hoveredCard = topCard;
+        if (gameState.hoveredCard?.userData?.innerGlow) gameState.hoveredCard.userData.innerGlow.material.opacity = 0.25;
+      }
+      if (e.pointerType === 'mouse') {
+        const kwRect = getHoveredCardKeyword(topCard, hit.uv);
+        if (kwRect) {
+          if (!gameState.active3dKw || gameState.active3dKw.mesh !== topCard || gameState.active3dKw.rect !== kwRect) {
+            show3dKwTooltip(topCard, kwRect, false);
+          }
+        } else if (gameState.active3dKw && !gameState.active3dKw.isTouchPinned) {
+          hideKwTooltip();
+        }
+      }
+    } else {
+      if (gameState.hoveredCard?.userData?.innerGlow) {
+        gameState.hoveredCard.userData.innerGlow.material.opacity = 0;
+      }
+      gameState.hoveredCard = null;
+      if (e.pointerType === 'mouse' && gameState.active3dKw && !gameState.active3dKw.isTouchPinned) {
+        hideKwTooltip();
+      }
+    }
+    if (gameState.currentPhase === PHASE.SELECT_PANEL) {
+      const newHover = findPanelAtPointer(e);
+      if (gameState.hoveredPanel !== newHover) {
+        if (gameState.hoveredPanel) {
+          gameState.hoveredPanel.material.emissiveIntensity = 0.35;
+          gameState.hoveredPanel.userData.edgeLines.material.opacity = 0.35;
+        }
+        gameState.hoveredPanel = newHover;
+        if (gameState.hoveredPanel) {
+          gameState.hoveredPanel.material.emissiveIntensity = 1.1;
+          gameState.hoveredPanel.userData.edgeLines.material.opacity = 1.0;
+        }
+      }
+    } else if (gameState.hoveredPanel) {
+      gameState.hoveredPanel = null;
+    }
+    if (gameState.pendingGridSelect && e.pointerId === gameState.pendingGridSelect.pointerId && Math.hypot(e.clientX - gameState.pendingGridSelect.startX, e.clientY - gameState.pendingGridSelect.startY) > 8) {
+      gameState.pendingGridSelect = null;
+    }
+    if (gameState.currentPhase !== PHASE.TARGETING || !gameState.selectedCard || !gameState.selectedPanel) return;
+    const u = gameState.selectedCard.userData;
+    if (u.type === 'translate' && gameState.isDraggingPanel && gameState.dragStartGrid && e.pointerId === gameState.activeDragPointerId) {
+      const cur = getMouseGrid(e, true);
+      if (cur) {
+        let dx = cur.x - gameState.dragStartGrid.x;
+        let dz = cur.z - gameState.dragStartGrid.z;
+        if (u.dirMode === 'horizontal') dz = 0;
+        else if (u.dirMode === 'vertical') dx = 0;
+        const vec = V3(dx, 0, dz);
+        const len = hypot2D(vec.x, vec.z);
+        if (len > 0) {
+          arrowHelper.position.copy(gameState.dragStartGrid);
+          arrowHelper.setDirection(vec.clone().normalize());
+          arrowHelper.setLength(len, min(0.5, len * 0.3), min(0.35, len * 0.2));
+          arrowHelper.visible = true;
+          arrowHelper.setColor(new THREE.Color(isValidTranslateVector(u, vec) ? 0x00ffff : 0xff4757));
+        } else arrowHelper.visible = false;
+        gameState.pendingVec = vec;
+        updateTranslateDistanceHUD(u, vec);
+      }
+    } else if (u.type === 'rotate' && !gameState.rotCenter) {
+      const cur = getMouseGrid(e, true);
+      if (cur && abs(cur.x) <= 10 && abs(cur.z) <= 10) {
+        markerMesh.position.set(cur.x, 0.45, cur.z);
+        markerMesh.visible = true;
+        updateRotAxes(cur.x, cur.z, false);
+      }
+    } else if (u.type === 'reflect' && !gameState.rotCenter) {
+      const cur = getMouseGrid(e, true);
+      if (cur && abs(cur.x) <= 10 && abs(cur.z) <= 10) {
+        markerMesh.position.set(cur.x, 0.45, cur.z);
+        markerMesh.visible = true;
+        updateReflectAxes(cur.x, cur.z, u.axisType);
+      }
+    }
+  });
+
+  window.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') || e.target.closest('#action-ui') || e.target.closest('#tutorial-dialog') || e.target.closest('#debug-container') || e.target.closest('#pile-modal') || e.target.closest('#card-select-modal') || e.target.closest('#skill-select-modal') || e.target.closest('#system-menu-wrapper') || e.target.closest('#skill-hud') || gameState.currentPhase === PHASE.TITLE || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
+    if (e.isPrimary) {
+      gameState.pointerDownInfo = {
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        button: e.button,
+        pointerType: e.pointerType,
+        handledAction: false
+      };
+    }
+    if (gameState.active3dKw?.isTouchPinned || gameState.htmlKwPinned) {
+      hideKwTooltip();
+    }
+    if (e.pointerType === 'mouse' && e.button === 2) return;
+    mouse.set((e.clientX / window.innerWidth) * 2 - 1, - (e.clientY / window.innerHeight) * 2 + 1);
+    uiCamera.updateMatrixWorld();
+    raycaster.setFromCamera(mouse, uiCamera);
+    const cardHits = raycaster.intersectObjects(gameState.handCards, false);
+    if (cardHits.length > 0) {
+      e.stopPropagation();
+      e.preventDefault();
+      const hit = cardHits[0];
+      const clicked = hit.object;
+      if (e.pointerType === 'touch') {
+        const kwRect = getHoveredCardKeyword(clicked, hit.uv);
+        if (kwRect) {
+          clearTimeout(gameState.kwLongPressTimer);
+          gameState.pendingTouchCard = {
+            pointerId: e.pointerId,
+            card: clicked,
+            startX: e.clientX,
+            startY: e.clientY,
+            triggeredLongPress: false,
+            timer: setTimeout(() => {
+              if (gameState.pendingTouchCard) gameState.pendingTouchCard.triggeredLongPress = true;
+              playSelectSound();
+              show3dKwTooltip(clicked, kwRect, true);
+            }, 400)
+          };
+          return;
+        }
+      }
+      if (gameState.pointerDownInfo) gameState.pointerDownInfo.handledAction = true;
+      viewHooks.handleCardClick(clicked);
+      return;
+    }
+    if (gameState.currentPhase === PHASE.SELECT_PANEL) {
+      const targetPanel = findPanelAtPointer(e);
+      if (targetPanel) {
+        e.stopPropagation();
+        e.preventDefault();
+        if (gameState.pointerDownInfo) gameState.pointerDownInfo.handledAction = true;
+        playSelectSound();
+        gameState.selectedPanel = targetPanel;
+        gameState.panelMeshes.forEach(p => {
+          if (p !== gameState.selectedPanel) {
+            p.material.emissiveIntensity = 0.2;
+            p.userData.edgeLines.material.opacity = 0;
+          }
+        });
+        gameState.hoveredPanel = null;
+        highlightTargetPanel(gameState.selectedPanel);
+        if (gameState.selectedCard?.userData?.id === 60) {
+          const dest = viewHooks.findValidRandomTeleportTransform?.(gameState.selectedPanel);
+          if (!dest) {
+            playErrorSound();
+            resetTargetingUI();
+            gameState.currentPhase = PHASE.MAIN;
+            viewHooks.showMessage('有効な転送先が見つからないため使用できません', true);
+            return;
+          }
+          gameState.pendingSpecialExec = { card: gameState.selectedCard, targetPanel: gameState.selectedPanel };
+          gameState.currentPhase = PHASE.CONFIRM_CARD;
+          showConfirmCardActionUI('この図形を転送する（確定）');
+          viewHooks.showMessage('転送対象の図形を選択しました。確定ボタンを押してください');
+          return;
+        }
+        gameState.currentPhase = PHASE.TARGETING;
+        showCancelOnlyActionUI();
+        if (gameState.selectedCard.userData.type === 'translate') {
+          updateVertexMarkers(gameState.selectedPanel);
+          updateTranslateDistanceHUD(gameState.selectedCard.userData, null);
+          viewHooks.showMessage('図形の頂点（光る点）をドラッグして移動距離と方向を決めてください');
+        } else {
+          const u = gameState.selectedCard.userData;
+          const px = round(gameState.selectedPanel.position.x);
+          const pz = round(gameState.selectedPanel.position.z);
+          if (u.type === 'rotate') {
+            markerMesh.position.set(px, 0.45, pz);
+            markerMesh.visible = true;
+            updateRotAxes(px, pz, false);
+          } else if (u.type === 'reflect') {
+            markerMesh.position.set(px, 0.45, pz);
+            markerMesh.visible = true;
+            updateReflectAxes(px, pz, u.axisType);
+          }
+          viewHooks.showMessage('盤面の格子点（線の交点）をクリックして基準点を決めてください');
+        }
+      }
+      return;
+    }
+    if (gameState.currentPhase === PHASE.TARGETING && gameState.selectedCard && gameState.selectedPanel) {
+      if ((e.pointerType === 'mouse' && e.button !== 0) || !e.isPrimary) return;
+      const u = gameState.selectedCard.userData;
+      if (u.type === 'translate') {
+        const rawPt = getMouseGrid(e, false);
+        if (rawPt) {
+          const closestV = getPanelVertices(gameState.selectedPanel).reduce((best, v) => {
+            const d = hypot2D(rawPt.x - v.x, rawPt.z - v.z);
+            return d < best.d ? { v, d } : best;
+          }, { v: null, d: Infinity });
+          if (closestV.v && closestV.d <= 0.6) {
+            playClickSound();
+            gameState.isDraggingPanel = true;
+            gameState.activeDragPointerId = e.pointerId;
+            gameState.dragStartGrid = V3(round(closestV.v.x), 0, round(closestV.v.z));
+            controls.enabled = false;
+            showCancelOnlyActionUI();
+            gameState.pendingVec = null;
+            updateTranslateDistanceHUD(u, null);
+            markerMesh.position.copy(gameState.dragStartGrid);
+            markerMesh.position.y = 0.45;
+            markerMesh.visible = true;
+          }
+        }
+      } else if (u.type === 'rotate' || u.type === 'reflect') {
+        const cur = getMouseGrid(e, true);
+        if (cur && abs(cur.x) <= 10 && abs(cur.z) <= 10) {
+          gameState.pendingGridSelect = { pointerId: e.pointerId, x: cur.x, z: cur.z, startX: e.clientX, startY: e.clientY };
+        }
+      }
+    }
+  }, true);
+
+  window.addEventListener('pointerup', e => {
+    if (e.pointerType === 'touch' && gameState.pendingTouchCard && e.pointerId === gameState.pendingTouchCard.pointerId) {
+      clearTimeout(gameState.pendingTouchCard.timer);
+      const { card, triggeredLongPress } = gameState.pendingTouchCard;
+      gameState.pendingTouchCard = null;
+      if (!triggeredLongPress) {
+        viewHooks.handleCardClick(card);
+      }
+      gameState.pointerDownInfo = null;
+      return;
+    }
+    if (gameState.isDraggingPanel && e.pointerId === gameState.activeDragPointerId) {
+      gameState.isDraggingPanel = false;
+      gameState.activeDragPointerId = null;
+      controls.enabled = true;
+      gameState.pointerDownInfo = null;
+      const u = gameState.selectedCard?.userData;
+      if (u && gameState.pendingVec && isValidTranslateVector(u, gameState.pendingVec)) {
+        playSelectSound();
+        setDisp('action-ui', 'flex');
+        $('confirm-btn').innerText = 'この移動で確定する';
+        setDisp('confirm-btn', 'inline-block');
+        setDisp('rotate-buttons', 'none');
+        syncActionUiPosition();
+        viewHooks.showMessage('移動先を確定してください');
+      } else {
+        playErrorSound();
+        arrowHelper.visible = markerMesh.visible = false;
+        gameState.pendingVec = null;
+        showCancelOnlyActionUI();
+        updateTranslateDistanceHUD(u, null);
+        if (u?.isAllEnergy) viewHooks.showMessage(`条件不一致：縦横合計${getEffectiveTranslateLimit(u)}マス以下になるようにドラッグしてください`, true);
+        else if (u?.dirMode === 'horizontal') viewHooks.showMessage(`条件不一致：横${u.limit}マスちょうどドラッグしてください`, true);
+        else if (u?.dirMode === 'vertical') viewHooks.showMessage(`条件不一致：縦${u.limit}マスちょうどドラッグしてください`, true);
+        else if (u?.distMode === 'lte') viewHooks.showMessage(`条件不一致：縦横合計${u.limit}マス以下になるようにドラッグしてください`, true);
+        else viewHooks.showMessage(`条件不一致：縦横合計${u?.limit || 3}マスちょうどドラッグしてください`, true);
+      }
+      return;
+    }
+    if (gameState.pendingGridSelect && e.pointerId === gameState.pendingGridSelect.pointerId) {
+      const gridSel = gameState.pendingGridSelect;
+      gameState.pendingGridSelect = null;
+      const movedDist = Math.hypot(e.clientX - gridSel.startX, e.clientY - gridSel.startY);
+      if (movedDist <= 8 && (e.pointerType === 'touch' || e.button === 0)) {
+        viewHooks.confirmGridCenterSelection(gridSel.x, gridSel.z);
+        gameState.pointerDownInfo = null;
+        return;
+      }
+    }
+    if (gameState.pointerDownInfo && !gameState.pointerDownInfo.handledAction && e.pointerId === gameState.pointerDownInfo.pointerId) {
+      const movedDist = Math.hypot(e.clientX - gameState.pointerDownInfo.x, e.clientY - gameState.pointerDownInfo.y);
+      const isRightClick = gameState.pointerDownInfo.pointerType === 'mouse' && gameState.pointerDownInfo.button === 2;
+      const isTapOrClick = movedDist <= 8;
+      const canCancelState = [PHASE.SELECT_PANEL, PHASE.TARGETING, PHASE.SELECT_HAND_CARD, PHASE.CONFIRM_CARD].includes(gameState.currentPhase) || gameState.selectedCard !== null;
+      if (canCancelState && isTapOrClick) {
+        if (isRightClick) {
+          viewHooks.cancelCardSelection();
+        } else if (gameState.pointerDownInfo.button === 0 || gameState.pointerDownInfo.pointerType === 'touch') {
+          mouse.set((e.clientX / window.innerWidth) * 2 - 1, - (e.clientY / window.innerHeight) * 2 + 1);
+          uiCamera.updateMatrixWorld();
+          raycaster.setFromCamera(mouse, uiCamera);
+          const onCard = raycaster.intersectObjects(gameState.handCards, false).length > 0;
+          const rawPt = getMouseGrid(e, false);
+          const isOutsideBoard = !rawPt || abs(rawPt.x) > 10.5 || abs(rawPt.z) > 10.5;
+          const onPanel = !!findPanelAtPointer(e);
+          if (!onCard && !onPanel && (isOutsideBoard || ![PHASE.SELECT_PANEL, PHASE.TARGETING].includes(gameState.currentPhase))) {
+            viewHooks.cancelCardSelection();
+          }
+        }
+      }
+      gameState.pointerDownInfo = null;
+    }
+  });
+
+  window.addEventListener('pointercancel', e => {
+    if (gameState.pendingGridSelect && e.pointerId === gameState.pendingGridSelect.pointerId) {
+      gameState.pendingGridSelect = null;
+    }
+    if (gameState.pendingTouchCard && e.pointerId === gameState.pendingTouchCard.pointerId) {
+      clearTimeout(gameState.pendingTouchCard.timer);
+      gameState.pendingTouchCard = null;
+    }
+    if (gameState.isDraggingPanel && e.pointerId === gameState.activeDragPointerId) {
+      gameState.isDraggingPanel = false;
+      gameState.activeDragPointerId = null;
+      controls.enabled = true;
+    }
+    if (gameState.pointerDownInfo && e.pointerId === gameState.pointerDownInfo.pointerId) {
+      gameState.pointerDownInfo = null;
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const a = w / h;
+    camera.aspect = a;
+    camera.updateProjectionMatrix();
+    uiCamera.left = frustumSize * a / -2;
+    uiCamera.right = frustumSize * a / 2;
+    uiCamera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    viewHooks.updateCardPositions();
+    syncActionUiPosition();
+    if (gameState.active3dKw) update3dKwTooltipPosition();
+  });
+}
+
+export function applyRotateCenterSelectionUI(cur, u) {
+  playSelectSound();
+  gameState.rotCenter = cur;
+  gameState.selectedRotDir = 'cw';
+  centerMarkerMesh.position.set(cur.x, 0.45, cur.z);
+  centerMarkerMesh.visible = true;
+  markerMesh.visible = false;
+  updateRotAxes(cur.x, cur.z, true);
+  triggerRotConcentricCircles(cur.x, cur.z);
+  setDisp('action-ui', 'flex');
+  syncActionUiPosition();
+  $('confirm-btn').innerText = 'この移動で確定する';
+  const is180 = u.angle === 180;
+  const deg = is180 ? 180 : 90;
+  const rad = is180 ? PI : PI / 2;
+  $('cw-btn').querySelector('span').innerText = `-${deg}°`;
+  $('ccw-btn').querySelector('span').innerText = `${deg}°`;
+  const cwValid = checkRotateDirectionValid(gameState.selectedPanel, cur, -rad, u.hasPierce, gameState.panelMeshes);
+  const ccwValid = checkRotateDirectionValid(gameState.selectedPanel, cur, rad, u.hasPierce, gameState.panelMeshes);
+  if (cwValid && !ccwValid) {
+    gameState.selectedRotDir = 'cw';
+    $('cw-btn').classList.add('selected');
+    $('ccw-btn').classList.remove('selected');
+    setDisp('rotate-buttons', 'none');
+    setDisp('confirm-btn', 'inline-block');
+    viewHooks.showMessage(`時計回り(-${deg}°)のみ経路が有効です。確定してください`);
+  } else if (!cwValid && ccwValid) {
+    gameState.selectedRotDir = 'ccw';
+    $('ccw-btn').classList.add('selected');
+    $('cw-btn').classList.remove('selected');
+    setDisp('rotate-buttons', 'none');
+    setDisp('confirm-btn', 'inline-block');
+    viewHooks.showMessage(`反時計回り(${deg}°)のみ経路が有効です。確定してください`);
+  } else if (!cwValid && !ccwValid) {
+    gameState.selectedRotDir = 'cw';
+    $('cw-btn').classList.add('selected');
+    $('ccw-btn').classList.remove('selected');
+    setDisp('rotate-buttons', 'none');
+    setDisp('confirm-btn', 'none');
+    viewHooks.showMessage('両方向とも盤面外または他の図形とぶつかるため移動できません（別の基準点を選んでください）', true);
+  } else {
+    gameState.selectedRotDir = 'cw';
+    $('cw-btn').classList.add('selected');
+    $('ccw-btn').classList.remove('selected');
+    setDisp('rotate-buttons', 'flex');
+    setDisp('confirm-btn', 'inline-block');
+    viewHooks.showMessage('回転方向（初期値：時計回り）を選択し、確定してください');
+  }
+}
+
+export function applyReflectCenterSelectionUI(cur, u) {
+  playSelectSound();
+  gameState.rotCenter = cur;
+  markerMesh.position.set(cur.x, 0.45, cur.z);
+  markerMesh.visible = true;
+  updateReflectAxes(cur.x, cur.z, u.axisType, true);
+  setDisp('action-ui', 'flex');
+  $('confirm-btn').innerText = 'この移動で確定する';
+  setDisp('confirm-btn', 'inline-block');
+  setDisp('rotate-buttons', 'none');
+  syncActionUiPosition();
+  viewHooks.showMessage('対称軸の基準点を確定してください');
+}
+
+export function renderBattleFrame() {
+  gameState.clock += 0.02;
+  updateParticles();
+  updateAnimations();
+  const isTitle = gameState.currentPhase === PHASE.TITLE;
+  bgStars.visible = true;
+  bgStars.rotation.y += isTitle ? 0.0009 : 0.0005;
+  bgStars.rotation.x += isTitle ? 0.00035 : 0.0002;
+  gameState.starsInGame = !isTitle;
+  pointLight1.position.set(M.cos(gameState.clock * (isTitle ? 0.65 : 1.0)) * 12, 5, M.sin(gameState.clock * (isTitle ? 0.65 : 1.0)) * 12);
+  pointLight2.position.set(M.cos(gameState.clock * (isTitle ? 0.65 : 1.0) + PI) * 12, 5, M.sin(gameState.clock * (isTitle ? 0.65 : 1.0) + PI) * 12);
+  if (isTitle) {
+    boardGroup.rotation.y += 0.0022;
+  } else {
+    enforceTopDownHorizontalBoard();
+    const pulse = 0.78 + M.sin(gameState.clock * 2.25) * 0.2;
+    gameState.holeMeshes.forEach((h, i) => {
+      if (h.visible && h.userData?.outerRibbon) {
+        h.userData.outerRibbon.material.opacity = pulse;
+        h.userData.innerRibbon.material.opacity = 0.4 + M.sin(gameState.clock * 2.25 + 1.0 + i) * 0.18;
+      }
+    });
+    if (vertexMarkersGroup.visible) {
+      const s = 1.0 + M.sin(gameState.clock * 8) * 0.25;
+      vertexMarkersGroup.children.forEach(m => m.scale.set(s, s, 1));
+    }
+  }
+  if (gameState.currentPhase !== PHASE.CLEARED || gameState.isTutorialMode) {
+    gameState.handCards.forEach(c => {
+      const u = c.userData, bp = u.basePos;
+      if (u.isDrawing) return;
+      if (c !== gameState.selectedCard) {
+        c.position.x = THREE.MathUtils.lerp(c.position.x, bp.x, 0.12);
+      }
+      c.rotation.y = THREE.MathUtils.lerp(c.rotation.y, 0, 0.12);
+      c.rotation.z = THREE.MathUtils.lerp(c.rotation.z, 0, 0.12);
+      u.highlight.scale.copy(SC_10);
+      const playable = canPlayCardNow(u) || gameState.currentPhase === PHASE.DISCARD || gameState.currentPhase === PHASE.SELECT_HAND_CARD || gameState.currentPhase === PHASE.CONFIRM_CARD;
+      if (c === gameState.selectedCard) {
+        const leftDockX = uiCamera.left + (CARD_WIDTH * 1.05) * 0.5 + 0.9;
+        const leftDockY = -frustumSize / 2 + (CARD_HEIGHT * 1.05) * 0.5 + 6.0;
+        c.renderOrder = 950;
+        c.scale.lerp(SC_105, 0.2);
+        c.position.x = THREE.MathUtils.lerp(c.position.x, leftDockX, 0.2);
+        c.position.y = THREE.MathUtils.lerp(c.position.y, leftDockY, 0.2);
+        c.position.z = THREE.MathUtils.lerp(c.position.z, max(bp.z + 2.5, 4.0), 0.2);
+        c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, 0, 0.2);
+        c.material.color.setScalar(c.material.color.r + (CARD_BRIGHTNESS - c.material.color.r) * 0.2);
+        u.highlight.material.color.set(u.themeColor);
+        u.highlight.material.opacity = 0.95;
+        u.innerGlow.material.color.set(u.themeColor);
+        u.innerGlow.material.opacity = (M.sin(gameState.clock * 3) * 0.5 + 0.5) * 0.5 + 0.3;
+      } else if (c === gameState.hoveredCard) {
+        const isDisc = gameState.currentPhase === PHASE.DISCARD;
+        const isHandTarget = gameState.currentPhase === PHASE.SELECT_HAND_CARD || (gameState.currentPhase === PHASE.CONFIRM_CARD && gameState.selectedHandAction);
+        const isSelectLike = isDisc || isHandTarget;
+        c.renderOrder = 999;
+        c.scale.lerp(isSelectLike ? SC_112 : SC_125, 0.2);
+        c.position.y = THREE.MathUtils.lerp(c.position.y, bp.y + (isSelectLike ? 3.0 : 3.55), 0.2);
+        c.position.z = THREE.MathUtils.lerp(c.position.z, max(bp.z + 2.2, 3.2), 0.2);
+        c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, isSelectLike ? -0.12 : -0.18, 0.2);
+        c.material.color.setScalar(c.material.color.r + (CARD_BRIGHTNESS - c.material.color.r) * 0.2);
+        if (isHandTarget) {
+          const isDuplicate = gameState.selectedHandAction?.mode === 'clone';
+          u.highlight.material.color.setHex(isDuplicate ? 0x2ee59d : 0xff3333);
+          u.highlight.material.opacity = 0.95;
+          u.innerGlow.material.color.setHex(isDuplicate ? 0x2ee59d : 0xff0000);
+          u.innerGlow.material.opacity = 0.55;
+        } else if (isDisc) {
+          u.highlight.material.color.setHex(0xff3333);
+          u.highlight.material.opacity = 0.95;
+          u.innerGlow.material.color.setHex(0xff0000);
+          u.innerGlow.material.opacity = 0.55;
+        } else {
+          u.highlight.material.color.setHex(0xffffff);
+          u.highlight.material.opacity = 0.95;
+          u.innerGlow.material.opacity = 0.0;
+        }
+      } else {
+        const targetB = playable ? CARD_BRIGHTNESS : 0.45;
+        c.renderOrder = u.baseRenderOrder ?? 0;
+        c.scale.lerp(SC_10, 0.2);
+        c.position.y = THREE.MathUtils.lerp(c.position.y, bp.y, 0.2);
+        c.position.z = THREE.MathUtils.lerp(c.position.z, bp.z, 0.2);
+        c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, 0, 0.2);
+        c.material.color.setScalar(c.material.color.r + (targetB - c.material.color.r) * 0.2);
+        u.highlight.material.opacity = u.innerGlow.material.opacity = 0.0;
+      }
+    });
+  }
+  if (gameState.active3dKw) update3dKwTooltipPosition();
+  renderer.clear();
+  composer.render();
+  renderer.clearDepth();
+  if (!isTitle) renderer.render(uiScene, uiCamera);
+}

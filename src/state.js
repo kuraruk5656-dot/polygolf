@@ -1,0 +1,207 @@
+// src/state.js
+
+export const MAX_HAND_IN_TURN = 10;
+export const MAX_SKILLS = 4;
+
+export const PHASE = {
+  TITLE: 'TITLE',
+  MAIN: 'MAIN',
+  SELECT_PANEL: 'SELECT_PANEL',
+  TARGETING: 'TARGETING',
+  SELECT_HAND_CARD: 'SELECT_HAND_CARD',
+  CONFIRM_CARD: 'CONFIRM_CARD',
+  ANIMATING: 'ANIMATING',
+  DISCARD: 'DISCARD',
+  CLEARED: 'CLEARED',
+};
+
+export const debugState = {
+  infiniteEnergy: false,
+  infiniteUndo: false,
+  infiniteMulligan: false,
+  infiniteCredits: false,
+};
+
+export const gameState = {
+  // 画面・モード・進行状態
+  currentPhase: PHASE.TITLE,
+  gameMode: 'single',
+  isTutorialMode: false,
+  tutorialStep: 0,
+  isMapMode: false,
+  isBossStage: false,
+  currentStageIdx: 0,
+  currentTurn: 1,
+  currentMapNodeId: null,
+  currentMapFloor: 1,
+  currentMapNodeType: 'normal',
+  lastNormalStageIdx: -1,
+  lastHardStageIdx: -1,
+  starsInGame: false,
+  clock: 0,
+
+  // プレイヤー・ランリソース
+  maxHP: 10,
+  currentHP: 10,
+  stageStartHP: 10,
+  playerCredits: 0,
+  stageStartCredits: 0,
+  persistentDeck: [],
+  stageStartDeck: [],
+  ownedSkills: [],
+  stageStartSkills: [],
+  skillRareDropRate: 0,
+  cardRareDropRate: 0,
+  destroyCounter: 0,
+  stageStartDestroyCounter: 0,
+
+  // UNDO・引き直し・履歴
+  maxUndoCount: 3,
+  totalUndoCount: 3,
+  totalMulliganCount: 3,
+  stageStartMaxUndoCount: 3,
+  stageStartUndoCount: 3,
+  stageStartMulliganCount: 3,
+  undoStack: [],
+  hasUsedUndoInStage: false,
+  hasUsedCardInStage: false,
+
+  // バトル・デッキ・スキルフラグ
+  currentEnergy: 3,
+  lastRenderedEnergy: null,
+  drawPile: [],
+  discardPile: [],
+  cardsPlayedThisTurn: 0,
+  energyUsedThisTurn: false,
+  usedTranslateThisTurn: false,
+  usedRotateThisTurn: false,
+  usedReflectThisTurn: false,
+  usedSpecialTurn1: false,
+  usedTranslateTurn1: false,
+  usedRotateTurn1: false,
+  usedReflectTurn1: false,
+  swingByCharges: 0,
+  usedMirrorDrawThisTurn: false,
+  usedTrinityThisTurn: false,
+  usedBackupPowerInStage: false,
+  isTriggeringBackupPower: false,
+
+  // ボス戦状態
+  bossCurrentHP: 10,
+  bossMaxHP: 10,
+  bossSpawnCountdown: 3,
+  bossGoalsThisTurn: 0,
+  bossActiveRules: [],
+  stageStartBossRules: [],
+  bossPairSeq: 0,
+
+  // 盤面・手札・入力操作状態
+  panelMeshes: [],
+  holeMeshes: [],
+  handCards: [],
+  selectedCard: null,
+  selectedPanel: null,
+  hoveredCard: null,
+  hoveredPanel: null,
+  isDraggingPanel: false,
+  activeDragPointerId: null,
+  dragStartGrid: null,
+  pendingVec: null,
+  rotCenter: null,
+  selectedRotDir: null,
+  selectedHandAction: null,
+  pendingSpecialExec: null,
+  pendingGridSelect: null,
+  pointerDownInfo: null,
+  pendingTouchCard: null,
+
+  // タイマー・演出・モーダル・サブスクリーン状態
+  toastCallback: null,
+  skillSelectSkipHandler: null,
+  cardSelectCancelHandler: null,
+  clearRewardOnProceed: null,
+  stageTransitionTimers: [],
+  tutorialDrawTimer: null,
+  stageGeneration: 0,
+  autoEndTurnTimer: null,
+  tempEffectObjects: [],
+  activeParticles: [],
+  animations: [],
+  isLockingCamera: false,
+  active3dKw: null,
+  htmlKwPinned: false,
+  kwLongPressTimer: null,
+  htmlPressStart: null,
+  lastDrawTimestamp: 0,
+  drawBurstIndex: 0,
+  mapBgParticles: null,
+  mapBlackHoleVortex: null,
+  mapPendingNodeId: null,
+  mapShockwaveNodeId: null,
+  isReturningToMap: false,
+  activeShopState: null,
+  activeRestState: null,
+};
+
+/**
+ * UNDO スナップショットで保存・復元する gameState プロパティ一覧
+ * （※ hasUsedUndoInStage や Three.js メッシュ配列は意図的に除外）
+ */
+export const UNDO_SNAPSHOT_KEYS = [
+  'currentTurn',
+  'currentEnergy',
+  'currentHP',
+  'maxHP',
+  'playerCredits',
+  'totalUndoCount',
+  'hasUsedCardInStage',
+  'destroyCounter',
+  'cardsPlayedThisTurn',
+  'energyUsedThisTurn',
+  'usedTranslateThisTurn',
+  'usedRotateThisTurn',
+  'usedReflectThisTurn',
+  'usedSpecialTurn1',
+  'usedTranslateTurn1',
+  'usedRotateTurn1',
+  'usedReflectTurn1',
+  'swingByCharges',
+  'usedMirrorDrawThisTurn',
+  'usedTrinityThisTurn',
+  'usedBackupPowerInStage',
+  'bossCurrentHP',
+  'bossGoalsThisTurn',
+  'bossSpawnCountdown',
+];
+
+function cloneSnapshotValue(value) {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  return typeof structuredClone === 'function'
+    ? structuredClone(value)
+    : JSON.parse(JSON.stringify(value));
+}
+
+/**
+ * gameState の UNDO 対象フィールドをスナップショットとして複製する
+ */
+export function captureGameStateSnapshot() {
+  const snapshot = {};
+  for (const key of UNDO_SNAPSHOT_KEYS) {
+    snapshot[key] = cloneSnapshotValue(gameState[key]);
+  }
+  return snapshot;
+}
+
+/**
+ * スナップショットを gameState へ一括復元する
+ */
+export function restoreGameStateSnapshot(snapshot) {
+  if (!snapshot) return;
+  for (const key of UNDO_SNAPSHOT_KEYS) {
+    if (key in snapshot) {
+      gameState[key] = cloneSnapshotValue(snapshot[key]);
+    }
+  }
+}

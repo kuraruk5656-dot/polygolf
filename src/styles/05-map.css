@@ -1,0 +1,324 @@
+#map-screen {
+  position: fixed;
+  top: 57px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  background: #060913;
+  pointer-events: auto;
+  overflow: hidden
+}
+
+.map-stage-wrapper {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  background-color: #060913;
+  background-image: linear-gradient(rgba(0, 240, 255, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 240, 255, .045) 1px, transparent 1px), radial-gradient(circle at 50% 50%, rgba(16, 32, 70, .45), rgba(6, 9, 19, .96));
+  background-size: 48px 48px, 48px 48px, 100% 100%
+}
+
+#map-bg-particle-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1
+}
+
+#map-viewport {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: auto;
+  background: transparent;
+  scroll-behavior: smooth
+}
+
+#map-viewport::-webkit-scrollbar {
+  width: 10px;
+  height: 10px
+}
+
+#map-viewport::-webkit-scrollbar-track {
+  background: rgba(6, 9, 19, .85)
+}
+
+#map-viewport::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, .28);
+  border-radius: 5px
+}
+
+#map-viewport::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 240, 255, .5)
+}
+
+#map-canvas-wrap {
+  position: relative;
+  margin: 0 auto
+}
+
+#map-blackhole-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 1
+}
+
+svg#map-svg {
+  position: relative;
+  z-index: 2;
+  display: block;
+  overflow: visible
+}
+
+#map-floating-controls {
+  position: absolute;
+  bottom: 22px;
+  right: 24px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(10, 18, 38, .9);
+  border: 1.5px solid rgba(0, 240, 255, .4);
+  border-radius: 999px;
+  padding: 8px 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .75), 0 0 16px rgba(0, 240, 255, .25);
+  backdrop-filter: blur(8px)
+}
+
+.map-ctrl-btn {
+  background: rgba(0, 240, 255, .14);
+  color: #eaf4ff;
+  border: 1px solid rgba(0, 240, 255, .5);
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: .86rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all .18s ease;
+  white-space: nowrap
+}
+
+.map-ctrl-btn:hover {
+  background: rgba(0, 240, 255, .3);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(0, 240, 255, .55);
+  transform: translateY(-1px)
+}
+
+#map-legend-bar {
+  position: absolute;
+  bottom: 22px;
+  left: 24px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: rgba(10, 18, 38, .88);
+  border: 1px solid rgba(0, 240, 255, .32);
+  border-radius: 14px;
+  padding: 8px 14px;
+  font-size: .82rem;
+  font-weight: 700;
+  color: #dbeafe;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .65)
+}
+
+.map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px
+}
+
+.map-legend-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block
+}
+
+#map-guide-banner {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  background: rgba(8, 16, 36, .88);
+  border: 1.5px solid rgba(0, 240, 255, .55);
+  border-radius: 999px;
+  padding: 6px 20px;
+  font-size: .94rem;
+  font-weight: 900;
+  color: #e0ffff;
+  letter-spacing: .5px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .7), 0 0 14px rgba(0, 240, 255, .3);
+  pointer-events: none;
+  white-space: nowrap
+}
+
+.floor-label {
+  font-size: 18px;
+  font-weight: 700;
+  fill: #7f93b8;
+  letter-spacing: .08em;
+  font-family: "Consolas", "Courier New", monospace
+}
+
+.floor-label-active {
+  fill: #00f0ff;
+  filter: drop-shadow(0 0 8px rgba(0, 240, 255, .7))
+}
+
+.edge-line {
+  fill: none;
+  stroke-linecap: round;
+  transition: stroke .25s ease, opacity .25s ease, stroke-width .25s ease
+}
+
+.edge-future {
+  stroke: rgba(127, 147, 184, .22);
+  stroke-width: 3
+}
+
+.edge-visited {
+  stroke: #00f0ff;
+  stroke-width: 5.5;
+  filter: drop-shadow(0 0 10px rgba(0, 240, 255, .9))
+}
+
+.edge-available {
+  stroke: #00f0ff;
+  stroke-width: 5;
+  stroke-dasharray: 14 10;
+  animation: mapFlowDash 1.1s linear infinite;
+  filter: drop-shadow(0 0 8px rgba(0, 240, 255, .85))
+}
+
+@keyframes mapFlowDash {
+  to {
+    stroke-dashoffset: -24
+  }
+}
+
+.node-group {
+  cursor: default;
+  transition: transform .2s ease, opacity .25s ease
+}
+
+.node-group.available {
+  cursor: pointer
+}
+
+.node-group.available:hover .hex-outer {
+  transform: scale(1.12);
+  filter: drop-shadow(0 0 22px var(--node-color)) drop-shadow(0 0 42px var(--node-color))!important
+}
+
+.node-group.locked {
+  opacity: .44
+}
+
+.node-group.unreachable {
+  opacity: .2
+}
+
+.node-group.boss-node {
+  opacity: .95
+}
+
+.node-group.visited .hex-outer,
+.node-group.selected-active .hex-outer {
+  filter: drop-shadow(0 0 14px var(--node-color)) drop-shadow(0 0 30px var(--node-color))
+}
+
+.node-group.current-node .hex-outer {
+  filter: drop-shadow(0 0 18px #ffffff) drop-shadow(0 0 34px var(--node-color)) drop-shadow(0 0 54px var(--node-color));
+  animation: mapCurrentNeonBreath 2.2s ease-in-out infinite
+}
+
+@keyframes mapCurrentNeonBreath {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 16px #ffffff) drop-shadow(0 0 30px var(--node-color)) drop-shadow(0 0 48px var(--node-color))
+  }
+  50% {
+    filter: drop-shadow(0 0 24px #ffffff) drop-shadow(0 0 44px var(--node-color)) drop-shadow(0 0 70px var(--node-color))
+  }
+}
+
+.select-shockwave {
+  transform-origin: center;
+  transform-box: fill-box;
+  fill: none;
+  stroke-width: 5;
+  pointer-events: none;
+  animation: mapNeonShockwave .65s cubic-bezier(.15, .85, .3, 1) forwards
+}
+
+@keyframes mapNeonShockwave {
+  0% {
+    transform: scale(.95);
+    opacity: 1;
+    stroke-width: 7
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+    stroke-width: 1
+  }
+}
+
+.hex-outer {
+  transform-origin: center;
+  transform-box: fill-box;
+  transition: transform .2s cubic-bezier(.2, .9, .3, 1.3), filter .25s ease
+}
+
+.hex-pulse {
+  transform-origin: center;
+  transform-box: fill-box;
+  fill: none;
+  stroke-width: 3;
+  animation: mapHexPulse 1.8s ease-out infinite;
+  pointer-events: none
+}
+
+@keyframes mapHexPulse {
+  0% {
+    transform: scale(1);
+    opacity: .9
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0
+  }
+}
+
+.node-icon {
+  font-size: 32px;
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none
+}
+
+.node-sublabel {
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  letter-spacing: .06em;
+  pointer-events: none
+}

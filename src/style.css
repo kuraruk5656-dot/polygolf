@@ -1,0 +1,9 @@
+/* Polygon Golf Stylesheet Entry (Cascade Order Locked) */
+@import './styles/01-base.css';
+@import './styles/02-title.css';
+@import './styles/03-battle-hud.css';
+@import './styles/04-modals-cards.css';
+@import './styles/05-map.css';
+@import './styles/06-screens-nodes.css';
+@import './styles/07-meta-screens.css';
+@import './styles/08-debug.css';

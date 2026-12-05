@@ -1,0 +1,358 @@
+// ビルド前マスターデータ＆下流コード整合性バリデーター
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  KEYWORD_MASTER,
+  CARD_MASTER,
+  SKILL_MASTER,
+  SE_MASTER,
+  INITIAL_DECK_RECIPE,
+  SHAPE_KEYS,
+  SHAPE_POLYGONS,
+  DISTANCE_BANDS,
+  STAGE_DATA,
+  LAST_NODE_STAGE,
+  DANGER_RANK_CONFIG,
+  BOSS_SPECIAL_RULES_POOL,
+  DIFFICULTY_MASTER,
+  EVENT_MASTER,
+  HACKER_RANK_TABLE,
+  SUPPORT_UPGRADE_MASTER,
+  ACHIEVEMENT_MASTER,
+  UI_THEME_MASTER,
+  CONTRACT_FLAVOR_MASTER,
+  isStatusCard,
+} from '../src/masters.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const STRICT_LEGACY = process.argv.includes('--strict-legacy');
+
+const errors = [];
+const warnings = [];
+
+const err = msg => errors.push(msg);
+const warn = msg => warnings.push(msg);
+
+function assertUniqueIds(list, label, idKey = 'id') {
+  const seen = new Set();
+  for (const item of list) {
+    const id = item[idKey];
+    if (id === undefined || id === null) {
+      err(`[${label}] id が未定義の要素があります`);
+      continue;
+    }
+    if (seen.has(id)) {
+      err(`[${label}] id "${id}" が重複しています`);
+    }
+    seen.add(id);
+  }
+  return seen;
+}
+
+// 1. KEYWORD_MASTER 検証
+if (KEYWORD_MASTER.length !== 6) {
+  err(`[KEYWORD_MASTER] 件数不一致: 期待=6, 実際=${KEYWORD_MASTER.length}`);
+}
+assertUniqueIds(KEYWORD_MASTER, 'KEYWORD_MASTER');
+
+// 2. CARD_MASTER 検証
+if (CARD_MASTER.length !== 82) {
+  err(`[CARD_MASTER] 件数不一致: 期待=82, 実際=${CARD_MASTER.length}`);
+}
+const cardIds = assertUniqueIds(CARD_MASTER, 'CARD_MASTER');
+let normalDefaultCount = 0;
+let normalUnlockCount = 0;
+let statusCount = 0;
+for (const c of CARD_MASTER) {
+  if (typeof c.isDefault !== 'boolean') {
+    err(`[CARD_MASTER] ID=${c.id} の isDefault が boolean ではありません`);
+  }
+  if (isStatusCard(c)) {
+    statusCount++;
+    if (c.isDefault !== false) {
+      err(`[CARD_MASTER] 状態異常 ID=${c.id} の isDefault は false である必要があります`);
+    }
+  } else if (c.isDefault) {
+    normalDefaultCount++;
+  } else {
+    normalUnlockCount++;
+  }
+}
+if (normalDefaultCount !== 33 || normalUnlockCount !== 40 || statusCount !== 9) {
+  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待33), 実績=${normalUnlockCount}(期待40), 状態異常=${statusCount}(期待9)`);
+}
+const freezeCard = CARD_MASTER.find(c => c.id === 103);
+if (!freezeCard?.discardGuard || freezeCard.discardGuard.minFrozenInHand !== 3 || freezeCard.discardGuard.immuneToRefresh !== true) {
+  err('[CARD_MASTER] ID=103「凍結」の discardGuard 設定が正本と一致しません');
+}
+for (const unplayableId of [105, 108]) {
+  const uc = CARD_MASTER.find(c => c.id === unplayableId);
+  if (!uc?.unplayable || uc['コスト'] !== '-') {
+    err(`[CARD_MASTER] ID=${unplayableId} の unplayable / コスト'-' 設定が不正です`);
+  }
+}
+
+// 3. SKILL_MASTER 検証
+if (SKILL_MASTER.length !== 52) {
+  err(`[SKILL_MASTER] 件数不一致: 期待=52, 実際=${SKILL_MASTER.length}`);
+}
+const skillIds = assertUniqueIds(SKILL_MASTER, 'SKILL_MASTER');
+const skillDefaultCount = SKILL_MASTER.filter(s => s.isDefault === true).length;
+const skillUnlockCount = SKILL_MASTER.filter(s => s.isDefault === false).length;
+if (skillDefaultCount !== 29 || skillUnlockCount !== 23) {
+  err(`[SKILL_MASTER] 内訳不一致: 初期=${skillDefaultCount}(期待29), 実績=${skillUnlockCount}(期待23)`);
+}
+for (const s of SKILL_MASTER) {
+  if (typeof s.isDefault !== 'boolean') {
+    err(`[SKILL_MASTER] ID=${s.id} の isDefault が boolean ではありません`);
+  }
+}
+
+// 4. INITIAL_DECK_RECIPE & SE_MASTER 検証
+assertUniqueIds(SE_MASTER, 'SE_MASTER');
+for (const entry of INITIAL_DECK_RECIPE) {
+  if (!cardIds.has(entry.cardId)) {
+    err(`[INITIAL_DECK_RECIPE] 存在しない cardId=${entry.cardId} を参照しています`);
+  }
+}
+
+// 5. SHAPE_KEYS / SHAPE_POLYGONS / DISTANCE_BANDS 検証
+if (SHAPE_KEYS.length !== 8) {
+  err(`[SHAPE_KEYS] 件数不一致: 期待=8, 実際=${SHAPE_KEYS.length}`);
+}
+for (const sk of SHAPE_KEYS) {
+  const poly = SHAPE_POLYGONS[sk];
+  if (!poly || !Array.isArray(poly.vertices) || poly.vertices.length < 3) {
+    err(`[SHAPE_POLYGONS] "${sk}" の頂点定義が不正です`);
+  }
+}
+for (const dk of ['near', 'mid', 'far']) {
+  if (!DISTANCE_BANDS[dk]) {
+    err(`[DISTANCE_BANDS] "${dk}" が未定義です`);
+  }
+}
+
+// 6. STAGE_DATA & LAST_NODE_STAGE 検証
+if (STAGE_DATA.length !== 150) {
+  err(`[STAGE_DATA] 件数不一致: 期待=150, 実際=${STAGE_DATA.length}`);
+}
+const stageIds = assertUniqueIds(STAGE_DATA, 'STAGE_DATA');
+const stageMap = new Map(STAGE_DATA.map(st => [st.id, st]));
+const nodeCounts = { normal: 0, hard: 0, boss_part: 0, boss: 0 };
+for (const st of STAGE_DATA) {
+  if (!(st.nodeType in nodeCounts)) {
+    err(`[STAGE_DATA] ID=${st.id} の nodeType "${st.nodeType}" が不正です`);
+    continue;
+  }
+  nodeCounts[st.nodeType]++;
+  if (st.nodeType === 'boss') {
+    if (!Array.isArray(st.initialStageIds) || !Array.isArray(st.spawnPoolStageIds)) {
+      err(`[STAGE_DATA] boss ID=${st.id} の initialStageIds / spawnPoolStageIds が配列ではありません`);
+      continue;
+    }
+    const poolSet = new Set(st.spawnPoolStageIds);
+    if (poolSet.size !== st.spawnPoolStageIds.length) {
+      err(`[STAGE_DATA] boss ID=${st.id} の spawnPoolStageIds に重複IDがあります`);
+    }
+    let nonMirrorRequiredCount = 0;
+    let symmetricShapeCount = 0;
+    for (const partId of [...st.initialStageIds, ...st.spawnPoolStageIds]) {
+      const part = stageMap.get(partId);
+      if (!part || part.nodeType !== 'boss_part') {
+        err(`[STAGE_DATA] boss ID=${st.id} が不正な boss_part ID=${partId} を参照しています`);
+      }
+    }
+    for (const partId of st.spawnPoolStageIds) {
+      const part = stageMap.get(partId);
+      if (!part?.shapes?.[0]) continue;
+      const sh = part.shapes[0];
+      const poly = SHAPE_POLYGONS[sh.shapeKey];
+      if (!sh.holeMirror || !poly?.requiresMirrorWhenFlipped) nonMirrorRequiredCount++;
+      if (poly && !poly.requiresMirrorWhenFlipped) symmetricShapeCount++;
+    }
+    if (nonMirrorRequiredCount < 2) {
+      err(`[STAGE_DATA] boss ID=${st.id} の裏返し不要パーツが2件未満です (${nonMirrorRequiredCount}件)`);
+    }
+    if ((st.tier === 'tier_3' || st.tier === 'tier_4') && symmetricShapeCount < 1) {
+      err(`[STAGE_DATA] boss ID=${st.id} (${st.tier}) に rule_21 対策の線対称図形パーツが含まれていません`);
+    }
+  } else {
+    if (!Array.isArray(st.shapes) || st.shapes.length === 0) {
+      err(`[STAGE_DATA] ID=${st.id} の shapes が空です`);
+      continue;
+    }
+    if (st.nodeType === 'boss_part' && st.shapes.length !== 1) {
+      err(`[STAGE_DATA] boss_part ID=${st.id} の shapes.length が 1 ではありません`);
+    }
+    for (const sh of st.shapes) {
+      if (!SHAPE_POLYGONS[sh.shapeKey]) {
+        err(`[STAGE_DATA] ID=${st.id} が未定義 shapeKey "${sh.shapeKey}" を参照しています`);
+      }
+      if (!DISTANCE_BANDS[sh.distanceBand]) {
+        err(`[STAGE_DATA] ID=${st.id} が未定義 distanceBand "${sh.distanceBand}" を参照しています`);
+      }
+    }
+  }
+}
+if (nodeCounts.normal !== 96 || nodeCounts.hard !== 22 || nodeCounts.boss_part !== 24 || nodeCounts.boss !== 8) {
+  err(`[STAGE_DATA] 種別内訳不一致: ${JSON.stringify(nodeCounts)}`);
+}
+if (LAST_NODE_STAGE.maxSpawnPairs !== 3 || LAST_NODE_STAGE.spawnIntervalTurns !== 3 || LAST_NODE_STAGE.comboDamageBonus !== 1) {
+  err('[LAST_NODE_STAGE] コアパラメータが正本と一致しません');
+}
+
+// 7. DANGER_RANK_CONFIG / BOSS_SPECIAL_RULES_POOL / DIFFICULTY_MASTER 検証
+if (DANGER_RANK_CONFIG.length !== 4) {
+  err(`[DANGER_RANK_CONFIG] 件数不一致: 期待=4, 実際=${DANGER_RANK_CONFIG.length}`);
+}
+if (BOSS_SPECIAL_RULES_POOL.length !== 32) {
+  err(`[BOSS_SPECIAL_RULES_POOL] 件数不一致: 期待=32, 実際=${BOSS_SPECIAL_RULES_POOL.length}`);
+}
+assertUniqueIds(BOSS_SPECIAL_RULES_POOL, 'BOSS_SPECIAL_RULES_POOL');
+for (const r of BOSS_SPECIAL_RULES_POOL) {
+  for (const sid of r['混入状態異常ID'] || []) {
+    const sc = CARD_MASTER.find(c => c.id === sid);
+    if (!sc || !isStatusCard(sc)) {
+      err(`[BOSS_SPECIAL_RULES_POOL] ${r.id} が不正な状態異常カード ID=${sid} を参照しています`);
+    }
+  }
+}
+if (DIFFICULTY_MASTER.length !== 11) {
+  err(`[DIFFICULTY_MASTER] 件数不一致: 期待=11, 実際=${DIFFICULTY_MASTER.length}`);
+}
+for (const d of DIFFICULTY_MASTER) {
+  for (const skId of d.initialSkillIds || []) {
+    if (!skillIds.has(skId)) {
+      err(`[DIFFICULTY_MASTER] difficulty=${d.difficulty} が存在しない skillId=${skId} を参照しています`);
+    }
+  }
+}
+
+// 8. メタ系6定数 検証
+if (EVENT_MASTER.length !== 25) {
+  err(`[EVENT_MASTER] 件数不一致: 期待=25, 実際=${EVENT_MASTER.length}`);
+}
+assertUniqueIds(EVENT_MASTER, 'EVENT_MASTER');
+for (const ev of EVENT_MASTER) {
+  for (const ch of ev.choices || []) {
+    for (const ef of ch.effects || []) {
+      if (ef.type === 'add_status_card') {
+        const cid = Number(String(ef.param).split(':')[0]);
+        const sc = CARD_MASTER.find(c => c.id === cid);
+        if (!sc || !isStatusCard(sc)) {
+          err(`[EVENT_MASTER] ${ev.id} が不正な状態異常 ID=${cid} を参照しています`);
+        }
+      }
+    }
+  }
+}
+
+if (HACKER_RANK_TABLE.ranks.length !== 30 || HACKER_RANK_TABLE.overcapStepXp !== 1000) {
+  err('[HACKER_RANK_TABLE] ランク数(30)または overcapStepXp(1000) が不正です');
+}
+if (HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp !== 18000) {
+  err(`[HACKER_RANK_TABLE] Rank 30 累計XPが 18000 ではありません: ${HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp}`);
+}
+
+if (SUPPORT_UPGRADE_MASTER.length !== 25) {
+  err(`[SUPPORT_UPGRADE_MASTER] 件数不一致: 期待=25, 実際=${SUPPORT_UPGRADE_MASTER.length}`);
+}
+const supportIds = assertUniqueIds(SUPPORT_UPGRADE_MASTER, 'SUPPORT_UPGRADE_MASTER');
+for (const sup of SUPPORT_UPGRADE_MASTER) {
+  if (typeof sup.isDefault !== 'boolean' || typeof sup['コストpt'] !== 'number') {
+    err(`[SUPPORT_UPGRADE_MASTER] ${sup.id} の isDefault または コストpt 型が不正です`);
+  }
+}
+
+if (ACHIEVEMENT_MASTER.length !== 49) {
+  err(`[ACHIEVEMENT_MASTER] 件数不一致: 期待=49, 実際=${ACHIEVEMENT_MASTER.length}`);
+}
+const achIds = assertUniqueIds(ACHIEVEMENT_MASTER, 'ACHIEVEMENT_MASTER');
+const rewardedCards = new Set();
+const rewardedSkills = new Set();
+const rewardedSupports = new Set();
+for (const ach of ACHIEVEMENT_MASTER) {
+  for (const rw of ach.rewards || []) {
+    if (rw.type === 'card') {
+      if (!cardIds.has(rw.id)) err(`[ACHIEVEMENT_MASTER] ${ach.id} が存在しない card ID=${rw.id} を参照`);
+      rewardedCards.add(rw.id);
+    } else if (rw.type === 'skill') {
+      if (!skillIds.has(rw.id)) err(`[ACHIEVEMENT_MASTER] ${ach.id} が存在しない skill ID=${rw.id} を参照`);
+      rewardedSkills.add(rw.id);
+    } else if (rw.type === 'support') {
+      if (!supportIds.has(rw.id)) err(`[ACHIEVEMENT_MASTER] ${ach.id} が存在しない support ID=${rw.id} を参照`);
+      rewardedSupports.add(rw.id);
+    }
+  }
+}
+if (rewardedCards.size !== 40 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
+  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待40), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);
+}
+
+if (UI_THEME_MASTER.themes.length !== 11 || !achIds.has(UI_THEME_MASTER.unlockRequirementAchievementId)) {
+  err('[UI_THEME_MASTER] テーマ数(11)または unlockRequirementAchievementId が不正です');
+}
+assertUniqueIds(UI_THEME_MASTER.themes, 'UI_THEME_MASTER.themes');
+
+if (CONTRACT_FLAVOR_MASTER.contracts.length !== 30 || CONTRACT_FLAVOR_MASTER.slotDefinitions.length !== 4) {
+  err('[CONTRACT_FLAVOR_MASTER] contracts(30) または slotDefinitions(4) の件数が不正です');
+}
+assertUniqueIds(CONTRACT_FLAVOR_MASTER.contracts, 'CONTRACT_FLAVOR_MASTER.contracts');
+
+// 9. 表記・文体規約チェック（マスター本体）
+const mastersRaw = JSON.stringify({
+  KEYWORD_MASTER,
+  CARD_MASTER,
+  SKILL_MASTER,
+  STAGE_DATA,
+  BOSS_SPECIAL_RULES_POOL,
+  DIFFICULTY_MASTER,
+  EVENT_MASTER,
+  SUPPORT_UPGRADE_MASTER,
+  ACHIEVEMENT_MASTER,
+  UI_THEME_MASTER,
+  CONTRACT_FLAVOR_MASTER,
+});
+for (const bannedWord of ['EXP', 'マリガン', '防御フィールド', 'スクウェア', 'STRANGE']) {
+  if (mastersRaw.includes(bannedWord)) {
+    err(`[表記規約違反] マスターデータ内に禁止表記 "${bannedWord}" が含まれています`);
+  }
+}
+
+// 10. 下流ソースコード（src/*.js）静的検査
+const srcDir = path.join(ROOT_DIR, 'src');
+if (fs.existsSync(srcDir)) {
+  const jsFiles = fs.readdirSync(srcDir).filter(f => f.endsWith('.js') && f !== 'masters.js');
+  const legacyRulePattern = /\b(rule_rapid_spawn|rule_heavy_overtime|rule_status_jam|rule_shield_regen|overtime_double)\b/g;
+  const wrongKeyPattern = /\.(kind|cost|rarity|skillName|cardName)\b/g;
+
+  for (const file of jsFiles) {
+    const content = fs.readFileSync(path.join(srcDir, file), 'utf8');
+    const legacyMatches = [...content.matchAll(legacyRulePattern)].map(m => m[0]);
+    if (legacyMatches.length > 0) {
+      const msg = `[静的検査:旧特殊条件ID] src/${file} に旧IDが残存: ${[...new Set(legacyMatches)].join(', ')}`;
+      if (STRICT_LEGACY) err(msg);
+      else warn(msg);
+    }
+    const keyMatches = [...content.matchAll(wrongKeyPattern)].map(m => m[0]);
+    if (keyMatches.length > 0) {
+      warn(`[静的検査:非対称キー疑い] src/${file} に英語プロパティ参照疑い: ${[...new Set(keyMatches)].join(', ')}`);
+    }
+  }
+}
+
+// 結果出力
+if (warnings.length > 0) {
+  console.warn('⚠️ 警告一覧:');
+  warnings.forEach(w => console.warn('  -', w));
+}
+if (errors.length > 0) {
+  console.error('❌ バリデーション失敗:');
+  errors.forEach(e => console.error('  -', e));
+  process.exit(1);
+} else {
+  console.log('✅ 全マスターデータの整合性チェックに合格しました（エラー 0件）');
+}
