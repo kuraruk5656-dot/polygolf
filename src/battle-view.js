@@ -14,6 +14,7 @@ import {
   playErrorSound,
   playHoleInSound,
   playComboHoleInSound,
+  playBossSpawnSound,
   stopMoveBassSound,
 } from './audio.js';
 import {
@@ -84,6 +85,7 @@ export function bindBattleViewHooks(hooks = {}) {
   return {
     playBoardShatterEffect,
     spawnBossComboEffect,
+    playBossSpawnEffect,
   };
 }
 
@@ -1255,6 +1257,150 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
     onComplete: () => {
       cleanupTempEffect(comboGroup);
     }
+  });
+}
+
+/**
+ * ボス戦での新規パネル・穴ペア出現時にフラッシュ・振動・SE・出現パーティクル演出を再生する
+ * @param {Array<{x:number, z:number, role?:'panel'|'hole'}>|{panelPos?:{x:number,z:number}, holePos?:{x:number,z:number}}} [spawnedPositions=[]]
+ * @param {{renderQuality?:'high'|'lite'}} [options={}]
+ * @returns {Promise<void>} 演出完了時に resolve する
+ */
+export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
+  return new Promise(resolve => {
+    let resolved = false;
+    const finishOnce = () => {
+      if (resolved) return;
+      resolved = true;
+      resolve();
+    };
+
+    const isLite = (options?.renderQuality || gameState.renderQuality) === 'lite';
+    const points = [];
+    if (Array.isArray(spawnedPositions)) {
+      for (const item of spawnedPositions) {
+        if (item && typeof item.x === 'number' && typeof item.z === 'number') {
+          points.push({ x: item.x, z: item.z, role: item.role === 'hole' ? 'hole' : 'panel' });
+        }
+      }
+    } else if (spawnedPositions && typeof spawnedPositions === 'object') {
+      if (spawnedPositions.panelPos) {
+        points.push({ x: spawnedPositions.panelPos.x, z: spawnedPositions.panelPos.z, role: 'panel' });
+      }
+      if (spawnedPositions.holePos) {
+        points.push({ x: spawnedPositions.holePos.x, z: spawnedPositions.holePos.z, role: 'hole' });
+      }
+    }
+
+    const overlayEl = $('overlay');
+    const spawnCardEl = document.querySelector('#boss-hud .boss-spawn-card');
+    const clearDomClasses = () => {
+      overlayEl?.classList.remove('boss-spawn-flash', 'lite');
+      document.body.classList.remove('boss-spawn-shake', 'lite');
+      spawnCardEl?.classList.remove('boss-spawn-pulse');
+    };
+
+    clearDomClasses();
+    void overlayEl?.offsetWidth;
+    if (overlayEl) {
+      overlayEl.classList.add('boss-spawn-flash');
+      if (isLite) overlayEl.classList.add('lite');
+    }
+    document.body.classList.add('boss-spawn-shake');
+    if (isLite) document.body.classList.add('lite');
+    spawnCardEl?.classList.add('boss-spawn-pulse');
+
+    playBossSpawnSound();
+
+    const spawnGroup = new THREE.Group();
+    scene.add(spawnGroup);
+    const rings = [];
+    const disposables = [];
+
+    for (const pt of points) {
+      const isHole = pt.role === 'hole';
+      const primaryColor = isHole ? 0x00ffaa : 0x00ffff;
+      const accentColor = isHole ? 0xffd166 : 0xff4757;
+
+      if (isLite) {
+        spawnParticles(V3(pt.x, 0.35, pt.z), primaryColor, 10, 0.22, 0.24, scene, 0.85, 32);
+      } else {
+        spawnParticles(V3(pt.x, 0.35, pt.z), primaryColor, 24, 0.24, 0.28, scene, 0.95, 42);
+        spawnParticles(V3(pt.x, 0.4, pt.z), accentColor, 14, 0.18, 0.22, scene, 0.85, 38);
+      }
+
+      const geo1 = new THREE.RingGeometry(0.35, 0.72, isLite ? 24 : 36);
+      const mat1 = new THREE.MeshBasicMaterial({
+        color: primaryColor,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const r1 = new THREE.Mesh(geo1, mat1);
+      r1.rotation.x = -PI / 2;
+      r1.position.set(pt.x, 0.08, pt.z);
+      r1.renderOrder = 112;
+      spawnGroup.add(r1);
+      disposables.push(geo1, mat1);
+      rings.push({ mesh: r1, mat: mat1, startScale: 0.28, endScale: isLite ? 3.8 : 4.8 });
+
+      if (!isLite) {
+        const geo2 = new THREE.RingGeometry(0.2, 0.44, 32);
+        const mat2 = new THREE.MeshBasicMaterial({
+          color: accentColor,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthTest: false,
+          depthWrite: false,
+        });
+        const r2 = new THREE.Mesh(geo2, mat2);
+        r2.rotation.x = -PI / 2;
+        r2.position.set(pt.x, 0.09, pt.z);
+        r2.renderOrder = 113;
+        spawnGroup.add(r2);
+        disposables.push(geo2, mat2);
+        rings.push({ mesh: r2, mat: mat2, startScale: 0.18, endScale: 6.2 });
+      }
+    }
+
+    registerTempEffect(spawnGroup, scene, () => {
+      boardGroup.position.set(0, 0, 0);
+      clearDomClasses();
+      disposables.forEach(d => d.dispose());
+      finishOnce();
+    });
+
+    const duration = isLite ? 24 : 32;
+    const maxShake = isLite ? 0.08 : 0.18;
+
+    gameState.animations.push({
+      age: 0,
+      duration,
+      update: p => {
+        if (p < 0.75) {
+          const amp = maxShake * (1 - p / 0.75);
+          boardGroup.position.set((rnd() - 0.5) * 2 * amp, 0, (rnd() - 0.5) * 2 * amp);
+        } else {
+          boardGroup.position.set(0, 0, 0);
+        }
+
+        const easeOut = 1 - M.pow(1 - p, 2.2);
+        for (const ring of rings) {
+          const sc = ring.startScale + (ring.endScale - ring.startScale) * easeOut;
+          ring.mesh.scale.setScalar(sc);
+          ring.mat.opacity = max(0, 0.9 * (1 - p));
+        }
+      },
+      onComplete: () => {
+        cleanupTempEffect(spawnGroup);
+        finishOnce();
+      }
+    });
   });
 }
 

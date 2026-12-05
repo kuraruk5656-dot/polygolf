@@ -1334,6 +1334,63 @@
   }
 }
 
+@keyframes bossSpawnFlashAnim {
+  0% { opacity: 0; }
+  18% { opacity: .95; }
+  55% { opacity: .35; }
+  100% { opacity: 0; }
+}
+
+@keyframes bossSpawnShakeAnim {
+  0%, 100% { transform: translate(0, 0); }
+  18% { transform: translate(-5px, -3px); }
+  36% { transform: translate(5px, 3px); }
+  54% { transform: translate(-4px, 2px); }
+  72% { transform: translate(3px, -2px); }
+}
+
+@keyframes bossSpawnCardPulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .7), 0 0 14px rgba(241, 196, 15, .28);
+  }
+  30% {
+    transform: scale(1.06);
+    border-color: #ffffff;
+    box-shadow: 0 0 26px #ffd166, 0 0 42px rgba(255, 71, 87, .7);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .7), 0 0 14px rgba(241, 196, 15, .28);
+  }
+}
+
+#overlay.boss-spawn-flash {
+  display: block;
+  z-index: 42;
+  background: radial-gradient(circle at center, rgba(0, 255, 255, .28) 0%, rgba(255, 71, 87, .24) 65%, rgba(255, 209, 102, .18) 100%);
+  box-shadow: inset 0 0 70px rgba(255, 71, 87, .45);
+  animation: bossSpawnFlashAnim .48s ease-out forwards;
+}
+
+#overlay.boss-spawn-flash.lite {
+  background: rgba(0, 240, 255, .18);
+  box-shadow: none;
+  animation: bossSpawnFlashAnim .36s ease-out forwards;
+}
+
+body.boss-spawn-shake {
+  animation: bossSpawnShakeAnim .44s ease-out;
+}
+
+body.boss-spawn-shake.lite {
+  animation: bossSpawnShakeAnim .32s ease-out;
+}
+
+.boss-hud-card.boss-spawn-card.boss-spawn-pulse {
+  animation: bossSpawnCardPulse .5s ease-out;
+}
+
 body.shake {
   animation: cameraShake .6s ease-out
 }

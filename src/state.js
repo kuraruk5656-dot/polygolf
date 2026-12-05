@@ -29,6 +29,7 @@ export const defaultState = {
   // 画面・モード・進行状態
   currentPhase: PHASE.TITLE,
   gameMode: 'single',
+  renderQuality: 'high',
   isTutorialMode: false,
   tutorialStep: 0,
   isMapMode: false,

@@ -213,6 +213,7 @@ import {
   applyRotateCenterSelectionUI,
   applyReflectCenterSelectionUI,
   playBoardShatterEffect,
+  playBossSpawnEffect,
   renderBattleFrame,
 } from './battle-view.js';
 
@@ -555,7 +556,10 @@ function clearStageTimers() {
   $('turn-announcement')?.classList.remove('show', 'hide');
   $('clear-text')?.classList.remove('show');
   $('gameover-text')?.classList.remove('show');
-  document.body.classList.remove('shake');
+  document.body.classList.remove('shake', 'boss-spawn-shake', 'lite');
+  $('overlay')?.classList.remove('boss-spawn-flash', 'lite');
+  document.querySelector('#boss-hud .boss-spawn-card')?.classList.remove('boss-spawn-pulse');
+  boardGroup.position.set(0, 0, 0);
   setDisp('clear-screen', 'none');
   setDisp('gameover-screen', 'none');
 }
@@ -1716,16 +1720,22 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
     matchedPairs.forEach(({ pMesh, matchedHole, comboCount, comboDamage }) => {
       playHoleInAnimation(pMesh, matchedHole, () => {
         if (++finishedCount >= matchedPairs.length) {
-          if (needImmediateRefill && spawnBossPanelAndHolePair()) {
+          const spawnedImm = needImmediateRefill ? spawnBossPanelAndHolePair() : null;
+          if (spawnedImm) {
             if (gameState.bossSpawnCountdown <= 0) {
               gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
             }
             updateBossHUD();
+            (viewHooks?.playBossSpawnEffect || playBossSpawnEffect)(spawnedImm.positions);
             showMessage('👹 全パネル消滅により新たなパネルとホールが補充されました！');
-          } else if (needCountdownRefill && spawnBossPanelAndHolePair()) {
-            gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
-            updateBossHUD();
-            showMessage('👹 盤面が空いたため待機中のパネルとホールが出現しました！');
+          } else {
+            const spawnedCd = needCountdownRefill ? spawnBossPanelAndHolePair() : null;
+            if (spawnedCd) {
+              gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
+              updateBossHUD();
+              (viewHooks?.playBossSpawnEffect || playBossSpawnEffect)(spawnedCd.positions);
+              showMessage('👹 盤面が空いたため待機中のパネルとホールが出現しました！');
+            }
           }
           onAllVanished?.();
         }
@@ -2401,8 +2411,10 @@ function executeNextTurn() {
     if (gameState.bossSpawnCountdown > 0) gameState.bossSpawnCountdown--;
     if (gameState.bossSpawnCountdown <= 0) {
       const visiblePairs = gameState.panelMeshes.filter(p => p.visible).length;
-      if (visiblePairs < 3 && spawnBossPanelAndHolePair()) {
+      const spawnedPeriodic = visiblePairs < 3 ? spawnBossPanelAndHolePair() : null;
+      if (spawnedPeriodic) {
         gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
+        (viewHooks?.playBossSpawnEffect || playBossSpawnEffect)(spawnedPeriodic.positions);
         turnEndLogs.push('👹 新たなパネルとホールが出現！');
       } else if (visiblePairs >= 3 && (hasActiveStageRule('rule_18') || hasActiveStageRule('rule_19'))) {
         if (!gameState.isTutorialMode) damageHP(1);
@@ -2548,7 +2560,7 @@ function spawnBossPanelAndHolePair() {
   const placement = placements?.[0];
   if (!placement) return false;
   const pairId = `boss_pair_${++gameState.bossPairSeq}`;
-  const { pMesh } = createPanelAndHole(
+  const { pMesh, hMesh } = createPanelAndHole(
     getShapePoints(placement.shapeKey),
     placement.initPos,
     placement.rotP,
@@ -2558,7 +2570,22 @@ function spawnBossPanelAndHolePair() {
     pairId
   );
   pMesh.userData.shapeKey = placement.shapeKey;
-  return true;
+  const pVerts = getPanelVertices(pMesh);
+  const hVerts = getPanelVertices(hMesh);
+  const avgCenter = (verts) => ({
+    x: verts.reduce((s, v) => s + v.x, 0) / Math.max(1, verts.length),
+    z: verts.reduce((s, v) => s + v.z, 0) / Math.max(1, verts.length),
+  });
+  const pCenter = avgCenter(pVerts);
+  const hCenter = avgCenter(hVerts);
+  return {
+    pMesh,
+    hMesh,
+    positions: [
+      { x: pCenter.x, z: pCenter.z, role: 'panel' },
+      { x: hCenter.x, z: hCenter.z, role: 'hole' },
+    ],
+  };
 }
 
 function startLastNodeBattle() {

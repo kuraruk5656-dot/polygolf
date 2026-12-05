@@ -29,7 +29,7 @@ globalThis.window = { innerWidth: 1280, innerHeight: 720 };
 const { defaultState, gameState } = await import('../src/state.js');
 const { createCardInstance } = await import('../src/ui-overlays.js');
 const { getCardCostDisplayState } = await import('../src/battle-rules.js');
-const { playComboHoleInSound } = await import('../src/audio.js');
+const { playComboHoleInSound, playBossSpawnSound } = await import('../src/audio.js');
 
 let failures = 0;
 function assert(cond, msg) {
@@ -161,10 +161,13 @@ resetState();
   assert(getCardCostDisplayState(card7, false).state === 'normal', 'useEffectiveCost=false 指定時は変動なし扱いになること');
 }
 
-// 6. playComboHoleInSound がエクスポートされ AudioContext 無し環境でも例外を出さないこと
+// 6. playComboHoleInSound / playBossSpawnSound / renderQuality 初期値検証
+assert(defaultState.renderQuality === 'high', 'defaultState.renderQuality の初期値が "high" であること');
 assert(typeof playComboHoleInSound === 'function', 'playComboHoleInSound が関数としてエクスポートされていること');
+assert(typeof playBossSpawnSound === 'function', 'playBossSpawnSound が関数としてエクスポートされていること');
 playComboHoleInSound(2);
 playComboHoleInSound(3);
+playBossSpawnSound();
 
 if (failures > 0) {
   console.error(`❌ cost-and-combo.test.mjs 失敗: ${failures}件`);

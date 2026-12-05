@@ -243,3 +243,34 @@ export function playComboHoleInSound(comboCount = 2) {
     });
   });
 }
+
+/**
+ * ボス戦での新規パネル・穴ペア出現時に警報スイープ＋出現チャイムSEを再生する
+ */
+export function playBossSpawnSound() {
+  if (!audioCtx || !masterGainNode) return;
+  resumeAudio();
+  const now = audioCtx.currentTime;
+
+  // 低域出現インパクトスイープ
+  createTone({
+    type: 'sawtooth',
+    freqStart: 130,
+    freqEnd: 420,
+    startTime: now,
+    duration: 0.24,
+    volStart: 0.18,
+  });
+
+  // 高域サイバー警報チャイム
+  [587.33, 880, 1174.66].forEach((freq, idx) => {
+    createTone({
+      type: idx === 2 ? 'triangle' : 'sine',
+      freqStart: freq,
+      freqEnd: freq * 1.03,
+      startTime: now + idx * 0.055,
+      duration: 0.28,
+      volStart: 0.17,
+    });
+  });
+}
