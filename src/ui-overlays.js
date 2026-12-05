@@ -1012,7 +1012,7 @@ export function openSkillDraftModal({
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
       commitRateOnce();
       closeSkillSelectModal();
-      overlayHooks.acquireSkill(chosen, () => onComplete?.(chosen));
+      overlayHooks.acquireSkill(chosen, (gained, got) => onComplete?.(gained ? (got || chosen) : null));
     }, true));
   });
   skillSelectModal.style.display = 'flex';
@@ -1456,6 +1456,7 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
                     `;
       if (!item.claimed) {
         row.onclick = () => {
+          if (item.claimed) return;
           playSelectSound();
           item.action(() => {
             item.claimed = true;
@@ -1494,8 +1495,8 @@ export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
   preRolledSkills.forEach(sk => {
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
       closeSkillSelectModal();
-      overlayHooks.acquireSkill(chosen, gained => {
-        if (gained) onChosen?.(chosen);
+      overlayHooks.acquireSkill(chosen, (gained, got) => {
+        if (gained) onChosen?.(got || chosen);
       });
     }, true));
   });

@@ -609,7 +609,6 @@ function showStageClear() {
         });
       } else if (!gameState.isTutorialMode && gameState.currentMapNodeId) {
         const rewards = [];
-        let rewardHubCtrl = null;
         if (clearHealData) {
           const { remTurns, baseHeal } = clearHealData;
           const getCurrentPlannedHeal = () => baseHeal + countSkill(12);
@@ -667,13 +666,9 @@ function showStageClear() {
               commitRarityRate: commitSkillRate,
               action: markClaimed => {
                 openClearSkillDraftDirect(preRolledSkills, chosen => {
-                  acquireSkill(chosen, gained => {
-                    if (gained) {
-                      commitSkillRate();
-                      markClaimed();
-                      rewardHubCtrl?.refresh();
-                    }
-                  });
+                  if (!chosen) return;
+                  commitSkillRate();
+                  markClaimed();
                 });
               }
             });
@@ -737,7 +732,7 @@ function showStageClear() {
             }
           });
         }
-        rewardHubCtrl = openClearRewardHub({
+        openClearRewardHub({
           rewards,
           bonusLogs,
           onProceed: () => {
