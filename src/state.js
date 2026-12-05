@@ -141,6 +141,10 @@ export const gameState = {
   isReturningToMap: false,
   activeShopState: null,
   activeRestState: null,
+
+  // イベント（Phase 1 優先度1）
+  seenEventIds: [],        // 同一依頼内でのイベント重複除外トラッキング用
+  activeEventState: null,  // イベントモーダル展開中の一時状態（セーブ対象外）
 };
 
 /**
@@ -204,4 +208,12 @@ export function restoreGameStateSnapshot(snapshot) {
       gameState[key] = cloneSnapshotValue(snapshot[key]);
     }
   }
+}
+
+/**
+ * デッキ配列のディープコピー（battleTransformPersistence: STAGE_LOCAL_DEEP_COPY）
+ * ID配列・インスタンス配列のどちらでも参照を共有しない複製を返す
+ */
+export function cloneDeck(deck) {
+  return JSON.parse(JSON.stringify(deck || []));
 }

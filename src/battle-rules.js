@@ -182,8 +182,16 @@ export function initDeck() {
     gameState.persistentDeck = buildInitialDeckIds();
   }
   let seq = 0;
-  gameState.persistentDeck.forEach((cardId) => {
-    gameState.drawPile.push(createCardInstance(cardId, ++seq));
+  // 永続デッキ（STAGE_LOCAL_DEEP_COPY）：バトル用インスタンスは永続側と参照を共有させない。
+  // 要素は通常カードID。オブジェクト形式（temporary 等を持つ）の場合も全プロパティを明示コピーする。
+  gameState.persistentDeck.forEach((entry) => {
+    const isObj = entry !== null && typeof entry === 'object';
+    const inst = createCardInstance(isObj ? entry.id : entry, ++seq);
+    if (isObj) {
+      Object.assign(inst, JSON.parse(JSON.stringify(entry)), { uid: inst.uid });
+    }
+    inst.temporary = Boolean(isObj ? entry.temporary : inst.temporary);
+    gameState.drawPile.push(inst);
   });
   shuffleArray(gameState.drawPile);
   ruleHooks.updateDeckUI();

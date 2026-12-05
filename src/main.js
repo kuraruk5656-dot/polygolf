@@ -139,6 +139,7 @@ import {
   gameState,
   captureGameStateSnapshot,
   restoreGameStateSnapshot,
+  cloneDeck,
 } from './state.js';
 import {
   V3,
@@ -893,7 +894,7 @@ $('btn-single').onclick = () => {
   gameState.destroyCounter = 0;
   gameState.stageStartDestroyCounter = 0;
   gameState.persistentDeck = buildInitialDeckIds();
-  gameState.stageStartDeck = [...gameState.persistentDeck];
+  gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
   gameState.undoStack = [];
   gameState.hasUsedUndoInStage = false;
   gameState.hasUsedCardInStage = false;
@@ -933,7 +934,7 @@ $('btn-single').onclick = () => {
       gameState.stageStartHP = gameState.currentHP;
       updateSkillHUD();
       openCardRewardSequence(1, () => {
-        gameState.stageStartDeck = [...gameState.persistentDeck];
+        gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
         updateDeckUI();
         persistCurrentRunSnapshot();
         renderMapScreen();
@@ -1129,7 +1130,7 @@ function loadStage(stageIdx, isRetry = false) {
     gameState.stageStartMulliganCount = gameState.totalMulliganCount;
     gameState.stageStartHP = gameState.currentHP;
     gameState.stageStartCredits = gameState.playerCredits;
-    gameState.stageStartDeck = [...gameState.persistentDeck];
+    gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
     gameState.stageStartSkills = gameState.ownedSkills.map(s => ({ ...s }));
     gameState.stageStartDestroyCounter = gameState.destroyCounter;
     gameState.stageStartBossRules = gameState.isBossStage ? gameState.bossActiveRules.map(r => ({ ...r })) : [];
@@ -1140,7 +1141,7 @@ function loadStage(stageIdx, isRetry = false) {
     gameState.totalMulliganCount = gameState.stageStartMulliganCount;
     gameState.currentHP = gameState.stageStartHP;
     gameState.playerCredits = gameState.stageStartCredits;
-    gameState.persistentDeck = [...gameState.stageStartDeck];
+    gameState.persistentDeck = cloneDeck(gameState.stageStartDeck);
     gameState.ownedSkills = gameState.stageStartSkills.map(s => ({ ...s }));
     gameState.destroyCounter = gameState.stageStartDestroyCounter;
     if (gameState.isBossStage && gameState.stageStartBossRules.length > 0) {

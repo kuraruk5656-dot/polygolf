@@ -175,6 +175,7 @@ export const RUN_SAVE_STATE_KEYS = [
   'stageStartMaxUndoCount',
   'stageStartUndoCount',
   'stageStartMulliganCount',
+  'seenEventIds',
 ];
 
 function deepClone(value) {
