@@ -44,6 +44,8 @@ import {
   updateSkillHUD,
   parseCardAttributes,
   createCardInstance,
+  getInefficiencyCount,
+  isZeroCostSkillActiveFor,
   getEffectiveCost,
   updateDeckUI,
   updateHPUI,
@@ -127,10 +129,15 @@ import {
   initDeck,
   getCurrentStageData,
   selectStageIdForNode,
+  hasActiveStageRule,
   hasBossRule,
   pickBossSpecialRules,
   getTurnStartDrawCount,
   applyTurn1StockSkills,
+  applyStageStartRuleAndSkillInjections,
+  applyTurnStartStageRules,
+  triggerRampageEffect,
+  applyPostCardPlayStageRules,
   onCardDestroyed,
   checkBackupPowerTrigger,
   triggerLinkEffect,
@@ -182,6 +189,7 @@ import {
   spawnLinkParticles,
   pivot,
   clearBoardMeshes,
+  syncObstaclesFromSpecs,
   sharedDotGeo,
   createPanelAndHole,
   createObstacleFieldMesh,
@@ -282,7 +290,11 @@ function acquireSkill(skill, onDone = null) {
 function extractCardData(u) {
   return {
     id: u.id,
+    cardId: u.cardId ?? u.id,
     uid: u.uid,
+    temporary: Boolean(u.temporary),
+    tempKeywords: Array.isArray(u.tempKeywords) ? [...u.tempKeywords] : [],
+    isStageStartInjection: Boolean(u.isStageStartInjection),
     'カード名': u['カード名'],
     '効果': u['効果'],
     'コスト': u['コスト'],
@@ -403,6 +415,49 @@ function drawCard(logs = null) {
     }
     updateDeckUI();
     return null;
+  }
+  if (cardData.id === 105) {
+    const moveTargets = gameState.handCards.filter(c => ['平行移動', '回転移動', '対称移動'].includes(c.userData['種類']));
+    let erodeMsg = '🦠 【データ侵食】手札に移動カードがないため不発（データ侵食を破壊）';
+    if (moveTargets.length > 0) {
+      const targetMesh = moveTargets[M.floor(sRnd() * moveTargets.length)];
+      const oldName = targetMesh.userData['カード名'];
+      const oldId = targetMesh.userData.id;
+      const movePool = CARD_MASTER.filter(m => ['平行移動', '回転移動', '対称移動'].includes(m['種類']) && m.id !== oldId);
+      if (movePool.length > 0) {
+        const picked = movePool[M.floor(sRnd() * movePool.length)];
+        const entry = createDeckEntry(picked.id, true);
+        const newInst = createCardInstance(picked.id, 'erode', entry);
+        targetMesh.userData = {
+          ...newInst,
+          basePos: targetMesh.userData.basePos,
+          baseRenderOrder: targetMesh.userData.baseRenderOrder,
+          highlight: targetMesh.userData.highlight,
+          innerGlow: targetMesh.userData.innerGlow,
+          cardMat: targetMesh.userData.cardMat,
+          isDrawing: targetMesh.userData.isDrawing,
+          _lastRenderedEffCost: null,
+          isTempGenerated: true,
+        };
+        refreshCardVisual(targetMesh);
+        refreshAllHandCardVisuals();
+        erodeMsg = `🦠 【データ侵食】「${oldName}」が「${newInst['カード名']}」に変化（データ侵食を破壊）`;
+      }
+    }
+    playDestroySound();
+    const destroyLogs = onCardDestroyed(cardData);
+    if (logs) {
+      logs.push(erodeMsg, ...destroyLogs);
+    }
+    updateDeckUI();
+    return null;
+  }
+  if (cardData.id === 106) {
+    if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+      gameState.currentEnergy = max(0, gameState.currentEnergy - 1);
+      updateEnergyUI();
+    }
+    if (logs) logs.push('⚡ 【過負荷】ドロー時効果：エナジー-1');
   }
   if (gameState.handCards.length >= MAX_HAND_IN_TURN) {
     gameState.discardPile.push(cardData);
@@ -1050,13 +1105,26 @@ $('mulligan-btn').onclick = () => {
       d.costDiscount = 0;
       gameState.drawPile.push(d);
     });
+    const turnNum = gameState.currentTurn;
+    let heldStageStartInjected = [];
+    if (turnNum === 1) {
+      heldStageStartInjected = gameState.drawPile.filter(c => c.isStageStartInjection);
+      if (heldStageStartInjected.length > 0) {
+        gameState.drawPile = gameState.drawPile.filter(c => !c.isStageStartInjection);
+      }
+    }
     clearHandCards();
     shuffleArray(gameState.drawPile);
     const startLogs = [];
-    const turnNum = gameState.currentTurn;
     const drawTargetCount = turnNum === 1 ? getTurnStartDrawCount(1, startLogs) : max(1, prevHandCount);
     for (let i = 0; i < drawTargetCount; i++) drawCard(startLogs);
     if (turnNum === 1) applyTurn1StockSkills(startLogs);
+    if (heldStageStartInjected.length > 0) {
+      heldStageStartInjected.forEach(card => {
+        const pos = M.floor(sRnd() * (gameState.drawPile.length + 1));
+        gameState.drawPile.splice(pos, 0, card);
+      });
+    }
     refreshAllHandCardVisuals();
     updateCardPositions();
     updateDeckUI();
@@ -1136,6 +1204,7 @@ function formatStageHeaderLabel(stage) {
 }
 
 function spawnBossObstacles(rules = []) {
+  gameState.activeObstacleSpecs = [];
   const specs = [];
   for (const r of rules || []) {
     switch (r.id) {
@@ -1163,6 +1232,7 @@ function spawnBossObstacles(rules = []) {
       ];
       if (placedPolys.some(p => polygonsIntersect(poly, p))) continue;
       placedPolys.push(poly);
+      gameState.activeObstacleSpecs.push({ w, h, x, z });
       createObstacleFieldMesh(w, h, x, z);
       placed = true;
       break;
@@ -1319,6 +1389,11 @@ function loadStage(stageIdx, isRetry = false) {
   const initialDrawCount = getTurnStartDrawCount(1, startLogs);
   for (let i = 0; i < initialDrawCount; i++) drawCard(startLogs);
   applyTurn1StockSkills(startLogs);
+  if (!gameState.isBossStage && gameState.currentMapNodeType === 'hard' && gameState.bossActiveRules.length > 0) {
+    const names = gameState.bossActiveRules.map(r => r['ルール名'] || r.name).join('・');
+    startLogs.unshift(`⚠️ 特殊条件【${names}】発動`);
+  }
+  applyStageStartRuleAndSkillInjections(startLogs);
   refreshAllHandCardVisuals();
   updateCardPositions();
   checkBackupPowerTrigger(startLogs);
@@ -1563,6 +1638,7 @@ $('undo-btn').onclick = () => {
   gameState.discardPile = s.discardPile.map(c => ({ ...c }));
   if (s.seed !== undefined) setGameSeed(s.seed);
   restoreGameStateSnapshot(s.stateSnapshot);
+  syncObstaclesFromSpecs(gameState.activeObstacleSpecs);
   if (s.turn !== undefined) gameState.currentTurn = s.turn;
   if (!debugState.infiniteUndo) gameState.totalUndoCount--;
   updateTurnUI();
@@ -1605,6 +1681,7 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
       }
       if (gameState.isBossStage) {
         gameState.bossGoalsThisTurn++;
+        gameState.bossNoGoalStreak = 0;
         const dmg = gameState.bossGoalsThisTurn === 1 ? 1 : gameState.bossGoalsThisTurn === 2 ? 3 : 2;
         gameState.bossCurrentHP = max(0, gameState.bossCurrentHP - dmg);
         bossDamageDealt += dmg;
@@ -1681,6 +1758,10 @@ function onCardActionCompleted(usedCardData = null, extraLogs = []) {
     const drawn = drawCard(logs);
     updateCardPositions();
     logs.push(drawn ? '【補充】1枚ドロー' : '【補充】山札切れ/手札上限');
+  }
+  if (!res.allCleared) {
+    triggerRampageEffect(usedCardData, logs);
+    applyPostCardPlayStageRules(logs);
   }
   checkBackupPowerTrigger(logs);
   if (res.allCleared) {
@@ -1779,6 +1860,15 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
       updateDeckUI();
       logs.push(added ? `山札から「${picked['カード名']}」を手札に加えました` : `手札上限のため「${picked['カード名']}」は捨て札へ送られました`);
     }
+  } else if (id === 65) {
+    if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+      gameState.currentEnergy += 2;
+      updateEnergyUI();
+    }
+    logs.push('エナジーを2増やしました');
+  } else if (id === 67) {
+    for (let i = 0; i < 4; i++) if (drawCard(logs)) drawnCount++;
+    logs.push(`カードを${drawnCount}枚引きました`);
   } else if (id === 104) {
     if (!gameState.isTutorialMode) {
       damageHP(2);
@@ -1797,7 +1887,11 @@ function commitCardPlayState(usedCard, u, logs) {
     updateMulliganUI();
   }
   const cardSnapshot = extractCardData(u);
+  const isZeroCost = isZeroCostSkillActiveFor(u);
   const effCost = getEffectiveCost(u);
+  const baseCost = u.baseCost !== undefined ? u.baseCost : (parseInt(u['コスト'], 10) || 0);
+  const penalty = u.id !== 102 ? getInefficiencyCount() : 0;
+  const effCostWithoutSwing = isZeroCost ? 0 : max(0, baseCost - (u.costDiscount || 0) + penalty);
   let actualSpent = 0;
   if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
     actualSpent = min(gameState.currentEnergy, effCost);
@@ -1806,7 +1900,11 @@ function commitCardPlayState(usedCard, u, logs) {
   updateEnergyUI();
   const idx = gameState.handCards.indexOf(usedCard);
   if (idx >= 0) gameState.handCards.splice(idx, 1);
-  applyCardPlayedSkillTriggers(cardSnapshot, actualSpent, logs);
+  applyCardPlayedSkillTriggers(cardSnapshot, actualSpent, logs, {
+    isZeroCost,
+    effCost,
+    effCostWithoutSwing,
+  });
   return cardSnapshot;
 }
 
@@ -1966,11 +2064,23 @@ function handleCardClick(clicked) {
     showMessage('エナジーが足りません！', true);
     return;
   }
+  if (clicked === gameState.selectedCard && [PHASE.SELECT_PANEL, PHASE.TARGETING, PHASE.CONFIRM_CARD].includes(gameState.currentPhase)) {
+    cancelCardSelection();
+    return;
+  }
   playSelectSound();
   resetTargetingUI();
   gameState.selectedCard = clicked;
   const u = clicked.userData;
-  if (u['種類'] === '特殊' || u['種類'] === '状態異常') {
+  if (u.type === 'status' || u['種類'] === '状態異常') {
+    gameState.selectedPanel = null;
+    gameState.pendingSpecialExec = { card: clicked, isStatusPlay: true };
+    gameState.currentPhase = PHASE.CONFIRM_CARD;
+    showConfirmCardActionUI('状態異常を使用する（確定）');
+    showMessage(`状態異常「${u['カード名']}」を使用しますか？確定ボタンを押してください`);
+    return;
+  }
+  if (u['種類'] === '特殊') {
     if (u.id === 52 || u.id === 54 || u.id === 55) {
       const others = gameState.handCards.filter(c => c !== clicked);
       if (!others.length) {
@@ -2279,18 +2389,22 @@ function executeNextTurn() {
       if (visiblePairs < 3 && spawnBossPanelAndHolePair()) {
         gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
         turnEndLogs.push('👹 新たなパネルとホールが出現！');
+      } else if (visiblePairs >= 3 && (hasActiveStageRule('rule_18') || hasActiveStageRule('rule_19'))) {
+        if (!gameState.isTutorialMode) damageHP(1);
+        gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || (hasActiveStageRule('rule_19') ? 1 : 2);
+        const ruleName = hasActiveStageRule('rule_19') ? '急速展開+' : '急速展開';
+        turnEndLogs.push(`👹 【${ruleName}】盤面満杯により1ダメージ！`);
+        if (gameState.currentHP <= 0 && !gameState.isTutorialMode) {
+          showGameOver();
+          return;
+        }
       } else {
         gameState.bossSpawnCountdown = 0;
       }
     }
-    if (hasBossRule('rule_status_jam') && newTurn % 3 === 0) {
-      gameState.drawPile.push(createCardInstance(100, ++gameState.bossPairSeq));
-      shuffleArray(gameState.drawPile);
-      updateDeckUI();
-      turnEndLogs.push('👹 【ノイズ干渉】山札に「ショート」が混入！');
-    }
     updateBossHUD();
   }
+  applyTurnStartStageRules(newTurn, turnEndLogs);
   let carry = 0;
   if (!gameState.isTutorialMode && !debugState.infiniteEnergy && hasSkill(40) && gameState.currentEnergy > 0) {
     carry = min(3, gameState.currentEnergy);
@@ -2509,6 +2623,7 @@ bindBattleRuleHooks({
   updateEnergyUI,
   updateTurnUI,
   updateDeckUI,
+  updateCreditsUI,
   updateBossHUD,
   healHP,
   damageHP,

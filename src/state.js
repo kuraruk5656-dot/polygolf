@@ -97,9 +97,13 @@ export const defaultState = {
   bossMaxHP: 10,
   bossSpawnCountdown: 3,
   bossGoalsThisTurn: 0,
+  bossNoGoalStreak: 0,
   bossActiveRules: [],
   stageStartBossRules: [],
   bossPairSeq: 0,
+  stageCardsPlayedCount: 0,
+  stageTempCardSeq: 0,
+  activeObstacleSpecs: [],
 
   // 盤面・手札・入力操作状態
   panelMeshes: [],
@@ -184,7 +188,11 @@ export const UNDO_SNAPSHOT_KEYS = [
   'usedBackupPowerInStage',
   'bossCurrentHP',
   'bossGoalsThisTurn',
+  'bossNoGoalStreak',
   'bossSpawnCountdown',
+  'stageCardsPlayedCount',
+  'stageTempCardSeq',
+  'activeObstacleSpecs',
 ];
 
 function cloneSnapshotValue(value) {

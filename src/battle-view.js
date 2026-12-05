@@ -906,24 +906,37 @@ export function createNeonFrameRibbon(points2D, halfWidth, yHeight, colorHex, op
   return mesh;
 }
 
+// 共有ジオメトリ（sharedDotGeo）は全ホール枠で使い回すため、誤って dispose しない [P2-21]
+function disposeBoardObject(obj) {
+  scene.remove(obj);
+  obj.traverse(c => {
+    if (c.geometry && c.geometry !== sharedDotGeo) c.geometry.dispose();
+    if (c.material) {
+      if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+      else c.material.dispose();
+    }
+  });
+}
+
 export function clearBoardMeshes() {
-  // 共有ジオメトリ（sharedDotGeo）は全ホール枠で使い回すため、誤って dispose しない [P2-21]
-  const disposeBoardObject = obj => {
-    scene.remove(obj);
-    obj.traverse(c => {
-      if (c.geometry && c.geometry !== sharedDotGeo) c.geometry.dispose();
-      if (c.material) {
-        if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
-        else c.material.dispose();
-      }
-    });
-  };
   gameState.panelMeshes.forEach(disposeBoardObject);
   gameState.holeMeshes.forEach(disposeBoardObject);
   (gameState.obstacleMeshes || []).forEach(disposeBoardObject);
   gameState.panelMeshes = [];
   gameState.holeMeshes = [];
   gameState.obstacleMeshes = [];
+}
+
+/**
+ * UNDO 復元時などに保存済み仕様配列から妨害フィールドを再構築・同期する
+ */
+export function syncObstaclesFromSpecs(specs = []) {
+  (gameState.obstacleMeshes || []).forEach(disposeBoardObject);
+  gameState.obstacleMeshes = [];
+  (specs || []).forEach(spec => {
+    if (!spec) return;
+    createObstacleFieldMesh(spec.w, spec.h, spec.x, spec.z);
+  });
 }
 
 /**
@@ -2533,7 +2546,8 @@ export function renderBattleFrame() {
       c.rotation.y = THREE.MathUtils.lerp(c.rotation.y, 0, 0.12);
       c.rotation.z = THREE.MathUtils.lerp(c.rotation.z, 0, 0.12);
       u.highlight.scale.copy(SC_10);
-      const playable = canPlayCardNow(u) || gameState.currentPhase === PHASE.DISCARD || gameState.currentPhase === PHASE.SELECT_HAND_CARD || gameState.currentPhase === PHASE.CONFIRM_CARD;
+      const isHandSelectPhase = gameState.currentPhase === PHASE.DISCARD || gameState.currentPhase === PHASE.SELECT_HAND_CARD;
+      const playable = canPlayCardNow(u) || isHandSelectPhase || (gameState.currentPhase === PHASE.CONFIRM_CARD && c === gameState.selectedCard);
       if (c === gameState.selectedCard) {
         const leftDockX = uiCamera.left + (CARD_WIDTH * 1.05) * 0.5 + 0.9;
         const leftDockY = -frustumSize / 2 + (CARD_HEIGHT * 1.05) * 0.5 + 6.0;

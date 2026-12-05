@@ -15,6 +15,7 @@ import {
   playDamageSound,
 } from './audio.js';
 import {
+  MAX_HAND_IN_TURN,
   MAX_SKILLS,
   PHASE,
   debugState,
@@ -61,7 +62,7 @@ export const hasSkill = id => gameState.ownedSkills.some(s => s.id === id);
 export const countSkill = id => gameState.ownedSkills.filter(s => s.id === id).length;
 
 export function getEffectiveMaxEnergy() {
-  const bonus = countSkill(17) + countSkill(18) + countSkill(19) + countSkill(20) + countSkill(21);
+  const bonus = countSkill(17) + countSkill(18) + countSkill(19) + countSkill(20) + countSkill(21) + countSkill(22);
   return 3 + bonus;
 }
 
@@ -93,7 +94,8 @@ export function updateTurnUI() {
 }
 
 export function getEndTurnHandLimit() {
-  return max(4, 5 - countSkill(21));
+  const supBonus = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_25') ? 1 : 0;
+  return min(MAX_HAND_IN_TURN, max(1, 5 - countSkill(21) + countSkill(52) + supBonus));
 }
 
 export function updateCreditsUI() {
@@ -243,9 +245,15 @@ export const getCardMasterById = id => CARD_MASTER.find(c => c.id === id) || (co
 export { createDeckEntry };
 
 export function createCardInstance(cardId, uidSuffix = '', entry = null) {
-  const base = getCardMasterById(cardId);
+  const resolvedId = entry?.cardId ?? cardId;
+  const base = getCardMasterById(resolvedId);
   const parsed = parseCardAttributes(base);
-  parsed.uid = `card_${cardId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
+  parsed.cardId = resolvedId;
+  parsed.uid = entry?.uid || `card_${resolvedId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
+  parsed.temporary = Boolean(entry?.temporary);
+  parsed.tempKeywords = Array.isArray(entry?.tempKeywords) ? [...entry.tempKeywords] : [];
+  if (parsed.tempKeywords.includes('破壊') || parsed.tempKeywords.includes('【破壊】')) parsed.hasDestroy = true;
+  if (parsed.tempKeywords.includes('暴走') || parsed.tempKeywords.includes('【暴走】')) parsed.hasRampage = true;
   parsed.costDiscount = 0;
   return parsed;
 }

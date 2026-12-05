@@ -45,6 +45,7 @@ let ruleHooks = {
   updateEnergyUI: () => {},
   updateTurnUI: () => {},
   updateDeckUI: () => {},
+  updateCreditsUI: () => {},
   updateBossHUD: () => {},
   healHP: () => 0,
   damageHP: () => {},
@@ -70,8 +71,9 @@ export const SKILL_STAT_MODS = {
   17: { energy: 1, turn: true },
   18: { energy: 1 },
   19: { energy: 1 },
-  20: { hp: -4, energy: 1 },
+  20: { hp: -3, energy: 1 },
   21: { energy: 1 },
+  22: { energy: 1 },
   25: { mulligan: 3 },
   27: { undo: 1 },
   28: { undo: 2 },
@@ -98,6 +100,10 @@ export function resetStageSkillFlags() {
   gameState.usedReflectTurn1 = false;
   gameState.swingByCharges = 0;
   gameState.usedBackupPowerInStage = false;
+  gameState.stageCardsPlayedCount = 0;
+  gameState.bossNoGoalStreak = 0;
+  gameState.stageTempCardSeq = 0;
+  gameState.activeObstacleSpecs = [];
 }
 
 export function syncSkillStatSideEffects(id, isGain) {
@@ -160,6 +166,9 @@ export function isValidTranslateVector(cardData, vec) {
 }
 
 export function canPlayCardNow(cardData) {
+  if (!cardData || cardData.isUnplayable || cardData.unplayable || cardData['コスト'] === '-') {
+    return false;
+  }
   if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') {
     if (gameState.isTutorialMode || debugState.infiniteEnergy) return true;
     return gameState.currentEnergy >= 1;
@@ -202,12 +211,15 @@ export function initDeck() {
   ruleHooks.updateDeckUI();
 }
 
-const BOSS_RULE_ALIAS_MAP = {
-  rule_shield_regen: ['rule_01', 'rule_02'],
-  rule_heavy_overtime: ['rule_14', 'rule_15'],
-  rule_rapid_spawn: ['rule_18', 'rule_19'],
-  rule_status_jam: ['rule_04', 'rule_06', 'rule_30'],
-};
+/**
+ * ハード・ボス戦に適用されている特殊条件ID（rule_01〜rule_32）の有無を共通判定する
+ */
+export function hasActiveStageRule(id) {
+  const rules = gameState.bossActiveRules;
+  return Array.isArray(rules) && rules.some((r) => r && r.id === id);
+}
+
+export const hasBossRule = hasActiveStageRule;
 
 /**
  * 現在のステージID（gameState.currentStageIdx）を STAGE_DATA から ID 検索で取得する（[P1-10]）。
@@ -232,10 +244,10 @@ export function getCurrentStageData() {
     }
     const initialShapes = (bossEntry.initialStageIds || []).flatMap((pid) => getStageById(pid)?.shapes || []);
     const spawnPoolShapes = (bossEntry.spawnPoolStageIds || []).flatMap((pid) => getStageById(pid)?.shapes || []);
-    const hpBonus = (hasBossRule('rule_31') ? 2 : 0) + (hasBossRule('rule_32') ? 4 : 0);
-    const spawnIntervalTurns = hasBossRule('rule_19')
+    const hpBonus = (hasActiveStageRule('rule_31') ? 2 : 0) + (hasActiveStageRule('rule_32') ? 4 : 0);
+    const spawnIntervalTurns = hasActiveStageRule('rule_19')
       ? 1
-      : (hasBossRule('rule_18') || hasBossRule('rule_rapid_spawn'))
+      : hasActiveStageRule('rule_18')
         ? 2
         : (LAST_NODE_STAGE.spawnIntervalTurns ?? 3);
     const bossBaseHp = diffCfg.bossBaseHp ?? 7;
@@ -253,13 +265,6 @@ export function getCurrentStageData() {
   }
   return entry;
 }
-
-export const hasBossRule = (id) => {
-  const rules = gameState.bossActiveRules;
-  if (!Array.isArray(rules) || rules.length === 0) return false;
-  const aliases = BOSS_RULE_ALIAS_MAP[id];
-  return rules.some((r) => r.id === id || (aliases && aliases.includes(r.id)));
-};
 
 export function pickBossSpecialRules(count, targetType = 'boss') {
   const diff = gameState.runDifficulty ?? 1;
@@ -507,7 +512,7 @@ export function triggerLinkEffect(logs = []) {
   return { name: u['カード名'], reduced: curCost >= 1 };
 }
 
-export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, extraLogs) {
+export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, extraLogs, costContext = null) {
   const kind = usedCardData['種類'];
   const turnNum = gameState.currentTurn;
   if (actualEnergySpent > 0) gameState.energyUsedThisTurn = true;
@@ -516,22 +521,23 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
     (kind === '平行移動' || kind === '対称移動') &&
     !usedCardData.isAllEnergy
   ) {
-    const baseCost =
-      usedCardData.baseCost !== undefined
-        ? usedCardData.baseCost
-        : parseInt(usedCardData['コスト'], 10) || 0;
-    const preDiscount = usedCardData.costDiscount || 0;
-    const penalty = usedCardData.id !== 102 ? getInefficiencyCount() : 0;
-    const costWithoutSwingBy = max(0, baseCost - preDiscount + penalty);
-    const costWithSwingBy = max(
-      0,
-      baseCost - (preDiscount + gameState.swingByCharges) + penalty
-    );
-    if (
-      baseCost >= 1 &&
-      !isZeroCostSkillActiveFor(usedCardData) &&
-      costWithoutSwingBy > costWithSwingBy
-    ) {
+    const isZeroCost = costContext?.isZeroCost ?? isZeroCostSkillActiveFor(usedCardData);
+    const effCost = costContext?.effCost ?? getEffectiveCost(usedCardData);
+    let effCostWithoutSwing = costContext?.effCostWithoutSwing;
+    if (effCostWithoutSwing === undefined) {
+      if (isZeroCost) {
+        effCostWithoutSwing = 0;
+      } else {
+        const baseCost =
+          usedCardData.baseCost !== undefined
+            ? usedCardData.baseCost
+            : parseInt(usedCardData['コスト'], 10) || 0;
+        const preDiscount = usedCardData.costDiscount || 0;
+        const penalty = usedCardData.id !== 102 ? getInefficiencyCount() : 0;
+        effCostWithoutSwing = max(0, baseCost - preDiscount + penalty);
+      }
+    }
+    if (!isZeroCost && effCostWithoutSwing > effCost) {
       gameState.swingByCharges = 0;
     }
   }
@@ -554,6 +560,7 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
     ruleHooks.flashSkillHUD(34);
   }
   gameState.cardsPlayedThisTurn++;
+  gameState.stageCardsPlayedCount = (gameState.stageCardsPlayedCount || 0) + 1;
   if (kind === '平行移動') gameState.usedTranslateThisTurn = true;
   if (kind === '回転移動') {
     gameState.usedRotateThisTurn = true;
@@ -618,22 +625,6 @@ export function processTurnStartStatusCards() {
       logs.push(`【ウイルス】「${destroyedNames.join('・')}」を破壊`);
     }
   }
-  const malCards = gameState.handCards.filter((c) => c.userData.id === 105);
-  if (malCards.length > 0) {
-    malCards.forEach((c) => {
-      const idx = gameState.handCards.indexOf(c);
-      if (idx >= 0) gameState.handCards.splice(idx, 1);
-      const cardSnapshot = ruleHooks.extractCardData(c.userData);
-      if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
-        const cost = 1;
-        if (gameState.currentEnergy > 0) gameState.energyUsedThisTurn = true;
-        gameState.currentEnergy = max(0, gameState.currentEnergy - cost);
-      }
-      ruleHooks.animateCardDestroy(c);
-      logs.push(...onCardDestroyed(cardSnapshot));
-    });
-    logs.push(`【接触不良】強制発動・破壊×${malCards.length}`);
-  }
   if (logs.length > 0) {
     ruleHooks.updateEnergyUI();
     ruleHooks.refreshAllHandCardVisuals();
@@ -642,19 +633,193 @@ export function processTurnStartStatusCards() {
   return logs;
 }
 
+/**
+ * Q1 構造（{ uid, cardId, temporary: true, tempKeywords: [] }）からバトル用の一時カードを生成する
+ */
+export function createTemporaryBattleCard(cardId, entryExtras = null) {
+  const seq = ++gameState.stageTempCardSeq;
+  const entry = createDeckEntry(cardId, true, {
+    uid: `tmp_${cardId}_${seq}_${M.floor(sRnd() * 1e6)}`,
+    tempKeywords: [],
+    ...(entryExtras || {}),
+  });
+  return createCardInstance(entry.cardId, `tmp_${seq}`, entry);
+}
+
+/**
+ * 指定されたカードID群をバトル山札内のランダム位置へ一時カードとして混入する
+ */
+export function injectTempCardsIntoDrawPile(cardIds, options = {}) {
+  const { isStageStartInjection = false } = options;
+  const inserted = [];
+  (cardIds || []).forEach((cardId) => {
+    const inst = createTemporaryBattleCard(cardId);
+    if (isStageStartInjection) inst.isStageStartInjection = true;
+    const pos = M.floor(sRnd() * (gameState.drawPile.length + 1));
+    gameState.drawPile.splice(pos, 0, inst);
+    inserted.push(inst);
+  });
+  if (inserted.length > 0) {
+    ruleHooks.updateDeckUI();
+  }
+  return inserted;
+}
+
+/**
+ * ステージ開始時の特殊条件（rule_03〜30）・スキル（ID 22 オーバーロード）による山札混入を適用する
+ */
+export function applyStageStartRuleAndSkillInjections(logs = []) {
+  if (gameState.isTutorialMode) return logs;
+  const injectIds = [];
+
+  const overloadStacks = countSkill(22);
+  if (overloadStacks > 0) {
+    for (let i = 0; i < overloadStacks; i++) {
+      injectIds.push(106, 106);
+    }
+    ruleHooks.flashSkillHUD(22);
+    logs.push(`⚡ 【オーバーロード】山札に「過負荷」を${overloadStacks * 2}枚混入`);
+  }
+
+  const ruleChecks = [
+    ['rule_03', [108, 108, 108], '📡 【通信妨害α】山札に「ノイズ」を3枚混入'],
+    ['rule_04', [108], '📡 【通信妨害β】山札に「ノイズ」を1枚混入'],
+    ['rule_05', [107, 107, 107, 107, 107], '🗑️ 【データインジェクションα】山札に「ジャンクデータ」を5枚混入'],
+    ['rule_06', [107, 107, 107], '🗑️ 【データインジェクションβ】山札に「ジャンクデータ」を3枚混入'],
+    ['rule_07', [104, 104], '🔥 【ヒートコアα】山札に「熱暴走」を2枚混入'],
+    ['rule_09', [103], '❄️ 【フリーズ】山札に「凍結」を1枚混入'],
+    ['rule_10', [102, 102, 102], '🧱 【データ細分化】山札に「ボトルネック」を3枚混入'],
+    ['rule_12', [100, 100, 100], '⚡ 【過電流】山札に「ショート」を3枚混入'],
+    ['rule_29', [105, 105], '🦠 【データ侵食プロトコルα】山札に「データ侵食」を2枚混入'],
+    ['rule_30', [105, 105], '🦠 【データ侵食プロトコルβ】山札に「データ侵食」を2枚混入'],
+  ];
+  for (const [ruleId, ids, msg] of ruleChecks) {
+    if (hasActiveStageRule(ruleId)) {
+      injectIds.push(...ids);
+      logs.push(msg);
+    }
+  }
+
+  if (hasActiveStageRule('rule_13')) {
+    const allStatusIds = [100, 101, 102, 103, 104, 105, 106, 107, 108];
+    for (let i = 0; i < 4; i++) {
+      injectIds.push(allStatusIds[M.floor(sRnd() * allStatusIds.length)]);
+    }
+    logs.push('📦 【ダークパッケージ】山札にランダムな状態異常を4枚混入');
+  }
+
+  if (injectIds.length > 0) {
+    injectTempCardsIntoDrawPile(injectIds, { isStageStartInjection: true });
+  }
+  return logs;
+}
+
+/**
+ * ターン開始時の特殊条件（定期混入・規定ターン超過後効果）を処理する
+ */
+export function applyTurnStartStageRules(newTurn, logs = []) {
+  if (gameState.isTutorialMode) return logs;
+  if (hasActiveStageRule('rule_04') && newTurn % 4 === 0) {
+    injectTempCardsIntoDrawPile([108]);
+    logs.push('👹 【通信妨害β】山札に「ノイズ」を1枚混入');
+  }
+  if (hasActiveStageRule('rule_06') && newTurn % 3 === 0) {
+    injectTempCardsIntoDrawPile([107, 107, 107]);
+    logs.push('👹 【データインジェクションβ】山札に「ジャンクデータ」を3枚混入');
+  }
+  if (hasActiveStageRule('rule_09') && newTurn % 3 === 0) {
+    injectTempCardsIntoDrawPile([103]);
+    logs.push('👹 【フリーズ】山札に「凍結」を1枚混入');
+  }
+  if (hasActiveStageRule('rule_11') && newTurn === 4) {
+    injectTempCardsIntoDrawPile([101, 101]);
+    logs.push('👹 【トロイの木馬】山札に「ウイルス」を2枚混入');
+  }
+  if (hasActiveStageRule('rule_30') && newTurn % 3 === 0) {
+    injectTempCardsIntoDrawPile([105, 105]);
+    logs.push('👹 【データ侵食プロトコルβ】山札に「データ侵食」を2枚混入');
+  }
+
+  const maxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
+  if (newTurn > maxTurns) {
+    if (hasActiveStageRule('rule_16')) {
+      const lost = min(gameState.playerCredits || 0, 10);
+      gameState.playerCredits = max(0, (gameState.playerCredits || 0) - 10);
+      ruleHooks.updateCreditsUI();
+      logs.push(`💸 【クレジット搾取】規定ターン超過により -${lost}CR`);
+    }
+    if (hasActiveStageRule('rule_17')) {
+      injectTempCardsIntoDrawPile([107]);
+      logs.push('⚠️ 【データストーム】山札に「ジャンクデータ」を1枚混入');
+    }
+  }
+  return logs;
+}
+
+export function hasRampageKeyword(cardData) {
+  return Boolean(
+    cardData &&
+      (cardData.hasRampage ||
+        (cardData['効果'] || '').includes('【暴走】') ||
+        (Array.isArray(cardData.tempKeywords) &&
+          cardData.tempKeywords.some((k) => k === '暴走' || k === '【暴走】')))
+  );
+}
+
+/**
+ * 【暴走】効果解決後に山札のランダム位置へ Q1 一時「過負荷」(106) を1枚混入する
+ */
+export function triggerRampageEffect(cardData, logs = []) {
+  if (gameState.isTutorialMode || !hasRampageKeyword(cardData)) return false;
+  injectTempCardsIntoDrawPile([106]);
+  logs.push('⚡ 【暴走】山札に「過負荷」を1枚混入');
+  return true;
+}
+
+/**
+ * カード使用効果解決後の特殊条件（rule_08: 6枚使用ごとの熱暴走混入）を処理する
+ */
+export function applyPostCardPlayStageRules(logs = []) {
+  if (
+    !gameState.isTutorialMode &&
+    hasActiveStageRule('rule_08') &&
+    gameState.stageCardsPlayedCount > 0 &&
+    gameState.stageCardsPlayedCount % 6 === 0
+  ) {
+    injectTempCardsIntoDrawPile([104]);
+    logs.push('🔥 【ヒートコアβ】カード6枚使用により山札に「熱暴走」を1枚混入');
+  }
+}
+
 export function evaluateTurnEndRules() {
   const turnEndLogs = [];
   const currentTurn = gameState.currentTurn;
   const maxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
-  if (
-    !gameState.isTutorialMode &&
-    hasBossRule('rule_shield_regen') &&
-    gameState.bossGoalsThisTurn === 0 &&
-    gameState.bossCurrentHP < gameState.bossMaxHP
-  ) {
-    gameState.bossCurrentHP = min(gameState.bossMaxHP, gameState.bossCurrentHP + 1);
-    ruleHooks.updateBossHUD();
-    turnEndLogs.push('👹 【再生装甲】ボスHP+1');
+  if (!gameState.isTutorialMode && gameState.isBossStage) {
+    if (gameState.bossGoalsThisTurn > 0) {
+      gameState.bossNoGoalStreak = 0;
+    } else {
+      gameState.bossNoGoalStreak = (gameState.bossNoGoalStreak || 0) + 1;
+      const regenThreshold = hasActiveStageRule('rule_02')
+        ? 2
+        : hasActiveStageRule('rule_01')
+          ? 3
+          : 0;
+      if (
+        regenThreshold > 0 &&
+        gameState.bossNoGoalStreak >= regenThreshold &&
+        gameState.bossCurrentHP < gameState.bossMaxHP
+      ) {
+        gameState.bossCurrentHP = min(gameState.bossMaxHP, gameState.bossCurrentHP + 1);
+        ruleHooks.updateBossHUD();
+        const ruleLabel = hasActiveStageRule('rule_02')
+          ? '自己修復プロトコル+'
+          : '自己修復プロトコル';
+        turnEndLogs.push(
+          `👹 【${ruleLabel}】${gameState.bossNoGoalStreak}T連続ゴールなし：ボスHP+1`
+        );
+      }
+    }
   }
   if (!gameState.isTutorialMode) {
     const shortCount = gameState.handCards.filter((c) => c.userData.id === 100).length;
@@ -678,12 +843,20 @@ export function evaluateTurnEndRules() {
   if (!gameState.isTutorialMode && currentTurn >= maxTurns) {
     let overtimeDmg = 1;
     if (hasSkill(19)) {
-      overtimeDmg += countSkill(19);
-      ruleHooks.flashSkillHUD(19);
+      const stacks = countSkill(19);
+      let extra = 0;
+      for (let i = 0; i < stacks; i++) {
+        if (sRnd() < 0.5) extra++;
+      }
+      if (extra > 0) {
+        overtimeDmg += extra;
+        ruleHooks.flashSkillHUD(19);
+        turnEndLogs.push(`⚠️ 【軽量化モジュール】超過ダメージ+${extra}`);
+      }
     }
-    if (hasBossRule('rule_15')) {
+    if (hasActiveStageRule('rule_15')) {
       overtimeDmg += 2;
-    } else if (hasBossRule('rule_heavy_overtime')) {
+    } else if (hasActiveStageRule('rule_14')) {
       overtimeDmg += 1;
     }
     ruleHooks.damageHP(overtimeDmg);
