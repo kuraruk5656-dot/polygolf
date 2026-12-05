@@ -79,6 +79,9 @@ const viewHooks = {
 
 export function bindBattleViewHooks(hooks = {}) {
   Object.assign(viewHooks, hooks);
+  return {
+    playBoardShatterEffect,
+  };
 }
 
 const LEGACY_SHAPE_KEY_MAP = { P_ISO: 'TRI_ISO', P_CON: 'QUAD_CONCAVE' };
@@ -919,6 +922,7 @@ function disposeBoardObject(obj) {
 }
 
 export function clearBoardMeshes() {
+  boardGroup.visible = true;
   gameState.panelMeshes.forEach(disposeBoardObject);
   gameState.holeMeshes.forEach(disposeBoardObject);
   (gameState.obstacleMeshes || []).forEach(disposeBoardObject);
@@ -1088,6 +1092,7 @@ boardGroup.add(titleDemoGroup);
 });
 
 export function setupTitleBackdrop() {
+  boardGroup.visible = true;
   boardGroup.rotation.set(0, 0, 0);
   titleDemoGroup.visible = true;
   controls.enabled = false;
@@ -1227,6 +1232,334 @@ export function playHoleInAnimation(pMesh, hMesh, onComplete = null) {
         }
       });
     }
+  });
+}
+
+function createShatterGridTexture() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(6, 14, 34, 0.92)';
+    ctx.fillRect(0, 0, size, size);
+
+    const toPx = v => ((v + 10.5) / 21) * size;
+    // 1マス細線
+    ctx.strokeStyle = 'rgba(51, 88, 128, 0.55)';
+    ctx.lineWidth = 1;
+    for (let i = -10; i <= 10; i++) {
+      const p = toPx(i);
+      ctx.beginPath();
+      ctx.moveTo(p, toPx(-10));
+      ctx.lineTo(p, toPx(10));
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(toPx(-10), p);
+      ctx.lineTo(toPx(10), p);
+      ctx.stroke();
+    }
+    // 5マス太線
+    ctx.strokeStyle = 'rgba(0, 210, 211, 0.72)';
+    ctx.lineWidth = 2.2;
+    [-10, -5, 5, 10].forEach(i => {
+      const p = toPx(i);
+      ctx.beginPath();
+      ctx.moveTo(p, toPx(-10));
+      ctx.lineTo(p, toPx(10));
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(toPx(-10), p);
+      ctx.lineTo(toPx(10), p);
+      ctx.stroke();
+    });
+    // X/Z 軸と原点リング
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+    ctx.lineWidth = 3.2;
+    const mid = toPx(0);
+    ctx.beginPath();
+    ctx.moveTo(toPx(-10), mid);
+    ctx.lineTo(toPx(10), mid);
+    ctx.moveTo(mid, toPx(-10));
+    ctx.lineTo(mid, toPx(10));
+    ctx.stroke();
+
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(mid, mid, (0.28 / 21) * size, 0, PI * 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * ノーマル・ハードステージクリア時の「防壁突破」3D演出。
+ * 座標平面（床グリッド）を亀裂入りポリゴン破片へ動的分割し、
+ * カメラ方向へ拡大・回転しながら吹き飛ばすアニメーションを再生する。
+ * 乱数は描画専用の rnd() のみを使用し、ゲーム側のシード乱数(sRnd)は消費しない。
+ * @returns {Promise<void>} 演出アニメーション完了時に resolve する
+ */
+export function playBoardShatterEffect() {
+  return new Promise(resolve => {
+    let resolved = false;
+    const finishOnce = () => {
+      if (resolved) return;
+      resolved = true;
+      resolve();
+    };
+
+    const shatterGroup = new THREE.Group();
+    scene.add(shatterGroup);
+
+    const gridTex = createShatterGridTexture();
+    const shardMat = new THREE.MeshBasicMaterial({
+      map: gridTex,
+      color: 0xb8f3ff,
+      transparent: true,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x00ffff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const crackMat = new THREE.LineBasicMaterial({
+      color: 0xe0ffff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const waveMat = new THREE.MeshBasicMaterial({
+      color: 0x00ffff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    const disposables = [];
+    const HALF = 10.5;
+    const N = 8;
+    const verts = [];
+    for (let iz = 0; iz <= N; iz++) {
+      const row = [];
+      for (let ix = 0; ix <= N; ix++) {
+        let x = -HALF + (ix / N) * (HALF * 2);
+        let z = -HALF + (iz / N) * (HALF * 2);
+        if (ix > 0 && ix < N) x += (rnd() - 0.5) * 1.15;
+        if (iz > 0 && iz < N) z += (rnd() - 0.5) * 1.15;
+        row.push({ x, z });
+      }
+      verts.push(row);
+    }
+
+    const crackPositions = [];
+    const addTriangleShard = (a, b, c) => {
+      crackPositions.push(a.x, 0.04, a.z, b.x, 0.04, b.z);
+      crackPositions.push(b.x, 0.04, b.z, c.x, 0.04, c.z);
+      crackPositions.push(c.x, 0.04, c.z, a.x, 0.04, a.z);
+
+      const cx = (a.x + b.x + c.x) / 3;
+      const cz = (a.z + b.z + c.z) / 3;
+      const la = { x: a.x - cx, z: a.z - cz };
+      const lb = { x: b.x - cx, z: b.z - cz };
+      const lc = { x: c.x - cx, z: c.z - cz };
+      const topY = 0.07;
+      const botY = -0.07;
+
+      // 三角柱破片ジオメトリ（上面・下面・側面3枚の8三角形）
+      const posArr = new Float32Array([
+        // 上面
+        la.x, topY, la.z,  lb.x, topY, lb.z,  lc.x, topY, lc.z,
+        // 下面
+        la.x, botY, la.z,  lc.x, botY, lc.z,  lb.x, botY, lb.z,
+        // 側面 A-B
+        la.x, topY, la.z,  la.x, botY, la.z,  lb.x, botY, lb.z,
+        la.x, topY, la.z,  lb.x, botY, lb.z,  lb.x, topY, lb.z,
+        // 側面 B-C
+        lb.x, topY, lb.z,  lb.x, botY, lb.z,  lc.x, botY, lc.z,
+        lb.x, topY, lb.z,  lc.x, botY, lc.z,  lc.x, topY, lc.z,
+        // 側面 C-A
+        lc.x, topY, lc.z,  lc.x, botY, lc.z,  la.x, botY, la.z,
+        lc.x, topY, lc.z,  la.x, botY, la.z,  la.x, topY, la.z,
+      ]);
+      const toU = v => (v.x + HALF) / (HALF * 2);
+      const toV = v => 1 - (v.z + HALF) / (HALF * 2);
+      const ua = toU(a), va = toV(a);
+      const ub = toU(b), vb = toV(b);
+      const uc = toU(c), vc = toV(c);
+      const uvArr = new Float32Array([
+        ua, va,  ub, vb,  uc, vc,
+        ua, va,  uc, vc,  ub, vb,
+        ua, va,  ua, va,  ub, vb,
+        ua, va,  ub, vb,  ub, vb,
+        ub, vb,  ub, vb,  uc, vc,
+        ub, vb,  uc, vc,  uc, vc,
+        uc, vc,  uc, vc,  ua, va,
+        uc, vc,  ua, va,  ua, va,
+      ]);
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+      geo.computeVertexNormals();
+
+      const rimGeo = new THREE.BufferGeometry();
+      rimGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+        la.x, topY + 0.006, la.z,
+        lb.x, topY + 0.006, lb.z,
+        lc.x, topY + 0.006, lc.z,
+      ]), 3));
+
+      const shardMesh = new THREE.Mesh(geo, shardMat);
+      shardMesh.position.set(cx, 0.02, cz);
+      const rimLine = new THREE.LineLoop(rimGeo, edgeMat);
+      shardMesh.add(rimLine);
+      shatterGroup.add(shardMesh);
+      disposables.push(geo, rimGeo);
+
+      const dist = hypot2D(cx, cz) || 0.25;
+      const outDirX = cx / dist;
+      const outDirZ = cz / dist;
+      const maxDist = hypot2D(HALF, HALF);
+      const normDist = min(1, dist / maxDist);
+
+      shards.push({
+        mesh: shardMesh,
+        baseX: cx,
+        baseY: 0.02,
+        baseZ: cz,
+        delay: normDist * 0.14 + rnd() * 0.04,
+        velX: outDirX * (5.5 + normDist * 10.5) + (rnd() - 0.5) * 3.8,
+        velZ: outDirZ * (5.5 + normDist * 10.5) + (rnd() - 0.5) * 3.8,
+        flyY: (camera.position.y || 36) * (0.68 + rnd() * 0.28),
+        scaleBoost: 1.05 + rnd() * 0.95,
+        rotVelX: (rnd() - 0.5) * PI * 3.4,
+        rotVelY: (rnd() - 0.5) * PI * 2.6,
+        rotVelZ: (rnd() - 0.5) * PI * 3.4,
+      });
+    };
+
+    const shards = [];
+    for (let iz = 0; iz < N; iz++) {
+      for (let ix = 0; ix < N; ix++) {
+        const p00 = verts[iz][ix];
+        const p10 = verts[iz][ix + 1];
+        const p01 = verts[iz + 1][ix];
+        const p11 = verts[iz + 1][ix + 1];
+        if (rnd() < 0.5) {
+          addTriangleShard(p00, p10, p11);
+          addTriangleShard(p00, p11, p01);
+        } else {
+          addTriangleShard(p00, p10, p01);
+          addTriangleShard(p10, p11, p01);
+        }
+      }
+    }
+
+    const crackGeo = new THREE.BufferGeometry();
+    crackGeo.setAttribute('position', new THREE.Float32BufferAttribute(crackPositions, 3));
+    const crackLines = new THREE.LineSegments(crackGeo, crackMat);
+    crackLines.renderOrder = 30;
+    shatterGroup.add(crackLines);
+    disposables.push(crackGeo);
+
+    const waveGeo = new THREE.RingGeometry(0.45, 1.0, 48);
+    const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+    waveMesh.rotation.x = -PI / 2;
+    waveMesh.position.y = 0.08;
+    waveMesh.scale.setScalar(0.2);
+    waveMesh.renderOrder = 31;
+    shatterGroup.add(waveMesh);
+    disposables.push(waveGeo);
+
+    registerTempEffect(shatterGroup, scene, () => {
+      document.body.classList.remove('shake');
+      disposables.forEach(g => g.dispose());
+      gridTex.dispose();
+      shardMat.dispose();
+      edgeMat.dispose();
+      crackMat.dispose();
+      waveMat.dispose();
+      finishOnce();
+    });
+
+    playSE('sonar_start');
+    let shattered = false;
+    const CHARGE_END = 0.16;
+
+    gameState.animations.push({
+      age: 0,
+      duration: 82,
+      update: p => {
+        if (p <= CHARGE_END) {
+          const cp = p / CHARGE_END;
+          const easeOut = 1 - M.pow(1 - cp, 2);
+          crackMat.opacity = easeOut;
+          waveMat.opacity = 0.85 * easeOut;
+          waveMesh.scale.setScalar(0.25 + easeOut * 5.2);
+          shatterGroup.position.set(
+            (rnd() - 0.5) * 0.14 * cp,
+            0.03 * easeOut,
+            (rnd() - 0.5) * 0.14 * cp
+          );
+          return;
+        }
+
+        if (!shattered) {
+          shattered = true;
+          shatterGroup.position.set(0, 0, 0);
+          boardGroup.visible = false;
+          (gameState.obstacleMeshes || []).forEach(m => {
+            m.visible = false;
+          });
+          playDestroySound();
+          document.body.classList.add('shake');
+          spawnParticles(V3(0, 0.4, 0), 0x00ffff, 140, 0.34, 0.45);
+          spawnParticles(V3(0, 0.4, 0), 0x7dd3fc, 90, 0.26, 0.32);
+        }
+
+        const bp = (p - CHARGE_END) / (1 - CHARGE_END);
+        crackLines.visible = bp < 0.22;
+        crackMat.opacity = max(0, 1 - bp / 0.22);
+        waveMesh.scale.setScalar(5.45 + bp * 16);
+        waveMat.opacity = max(0, 0.75 * (1 - bp / 0.45));
+
+        const fade = bp < 0.62 ? 1.0 : max(0, 1 - (bp - 0.62) / 0.38);
+        shardMat.opacity = 0.94 * fade;
+        edgeMat.opacity = 0.9 * fade;
+
+        for (let i = 0; i < shards.length; i++) {
+          const s = shards[i];
+          const t = max(0, min(1, (bp - s.delay) / (1 - s.delay)));
+          const eOut = 1 - M.pow(1 - t, 2.1);
+          const eLift = M.pow(t, 1.32);
+          s.mesh.position.set(
+            s.baseX + s.velX * eOut,
+            s.baseY + s.flyY * eLift,
+            s.baseZ + s.velZ * eOut
+          );
+          s.mesh.rotation.set(s.rotVelX * t, s.rotVelY * t, s.rotVelZ * t);
+          s.mesh.scale.setScalar(1 + s.scaleBoost * eLift);
+        }
+      },
+      onComplete: () => {
+        cleanupTempEffect(shatterGroup);
+        finishOnce();
+      }
+    });
   });
 }
 

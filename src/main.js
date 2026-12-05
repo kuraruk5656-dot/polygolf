@@ -212,6 +212,7 @@ import {
   initBattlePointerListeners,
   applyRotateCenterSelectionUI,
   applyReflectCenterSelectionUI,
+  playBoardShatterEffect,
   renderBattleFrame,
 } from './battle-view.js';
 
@@ -223,6 +224,7 @@ const setDisp = (id, val) => {
   if (el) el.style.display = val;
 };
 
+let viewHooks = null;
 let currentProfile = loadProfileFromStorage();
 
 function persistCurrentRunSnapshot() {
@@ -578,6 +580,21 @@ function checkAutoEndOrUrgentPass(baseMsg = '') {
     }, 700);
   }
   return true;
+}
+
+async function runStageClearSequence() {
+  const gen = gameState.stageGeneration;
+  gameState.currentPhase = PHASE.ANIMATING;
+  if ($('pass-btn')) $('pass-btn').disabled = true;
+  updateMulliganUI();
+  updateUndoUI();
+  if (!gameState.isTutorialMode && !gameState.isBossStage) {
+    showMessage('💥 防壁突破！セキュリティ座標平面を破壊！');
+    const playShatter = viewHooks?.playBoardShatterEffect || playBoardShatterEffect;
+    await playShatter();
+    if (gen !== gameState.stageGeneration) return;
+  }
+  showStageClear();
 }
 
 function showStageClear() {
@@ -940,7 +957,7 @@ $('dbg-force-clear-btn').onclick = () => {
     h.visible = false;
   });
   showMessage('【DEBUG】ステージを強制クリアしました');
-  showStageClear();
+  void runStageClearSequence();
 };
 $('dbg-last-node-btn').onclick = () => {
   playSelectSound();
@@ -1733,9 +1750,10 @@ function onCardActionCompleted(usedCardData = null, extraLogs = []) {
   const triggerClearWithWait = () => {
     if (clearScheduled) return;
     clearScheduled = true;
+    const waitMs = (!gameState.isTutorialMode && !gameState.isBossStage) ? 180 : 550;
     scheduleStageTimer(() => {
-      showStageClear();
-    }, 550);
+      void runStageClearSequence();
+    }, waitMs);
   };
   res = processHoleIn(usedCardData, () => {
     holeAnimFinished = true;
@@ -2599,7 +2617,7 @@ $('discard-view-btn').onclick = () => {
   openPileModal('discard');
 };
 
-bindBattleViewHooks({
+viewHooks = bindBattleViewHooks({
   showMessage,
   handleCardClick,
   confirmGridCenterSelection,
