@@ -5,6 +5,7 @@ import {
   LAST_NODE_STAGE,
   BOSS_SPECIAL_RULES_POOL,
   DANGER_RANK_CONFIG,
+  getCardById,
   getStageById,
   getDifficultyConfig,
 } from './masters.js';
@@ -139,6 +140,7 @@ export function syncSkillStatSideEffects(id, isGain) {
     }
   }
   ruleHooks.updateSkillHUD();
+  ruleHooks.refreshAllHandCardVisuals();
 }
 
 export const applySkillImmediateOnGain = (skill) => syncSkillStatSideEffects(skill.id, true);
@@ -179,6 +181,33 @@ export function canPlayCardNow(cardData) {
 
 export function canPlayAnyHandCard() {
   return gameState.handCards.some((c) => canPlayCardNow(c.userData));
+}
+
+/**
+ * マスター基準のベースコストと現在の有効コストを比較し、カード描画時のコスト状態と配色を返す
+ */
+export function getCardCostDisplayState(cardData, useEffectiveCost = true) {
+  if (!cardData) {
+    return { baseCost: null, effectiveCost: null, state: 'normal', fontColor: '#e0ffff', ringColor: null };
+  }
+  const isUnplayable = Boolean(cardData.isUnplayable || cardData.unplayable) || cardData['コスト'] === '-';
+  const isAllEnergy = Boolean(cardData.isAllEnergy) || cardData['コスト'] === '全エナジー';
+  if (isUnplayable || isAllEnergy) {
+    return { baseCost: null, effectiveCost: null, state: 'normal', fontColor: '#e0ffff', ringColor: null };
+  }
+  const master = getCardById(cardData.cardId ?? cardData.id);
+  const rawBaseCost = master && master['コスト'] !== undefined
+    ? master['コスト']
+    : (cardData.baseCost !== undefined && cardData.baseCost !== null ? cardData.baseCost : cardData['コスト']);
+  const baseCost = Number.isFinite(Number(rawBaseCost)) ? Number(rawBaseCost) : (parseInt(rawBaseCost, 10) || 0);
+  const effectiveCost = useEffectiveCost ? getEffectiveCost(cardData) : baseCost;
+  if (effectiveCost !== null && effectiveCost < baseCost) {
+    return { baseCost, effectiveCost, state: 'discounted', fontColor: '#00ff66', ringColor: '#00ff66' };
+  }
+  if (effectiveCost !== null && effectiveCost > baseCost) {
+    return { baseCost, effectiveCost, state: 'increased', fontColor: '#ff3b3b', ringColor: '#ff3b3b' };
+  }
+  return { baseCost, effectiveCost, state: 'normal', fontColor: '#e0ffff', ringColor: null };
 }
 
 export function buildInitialDeckIds() {

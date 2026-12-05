@@ -196,3 +196,50 @@ export const [
 
 export const startMoveBassSound = () => startSE('move_bass');
 export const stopMoveBassSound = () => stopSE('move_bass');
+
+/**
+ * ボス戦コンボ（2枚目以降のゴール）用のピッチアップ＆倍音レイヤー付きSEを再生する
+ * @param {number} [comboCount=2] 同ターン内の累計ゴール数
+ */
+export function playComboHoleInSound(comboCount = 2) {
+  if (!audioCtx || !masterGainNode) return;
+  const def = SE_MAP.hole_in;
+  if (!def) {
+    playHoleInSound();
+    return;
+  }
+  resumeAudio();
+  const now = audioCtx.currentTime;
+  const semitones = Math.min(14, 4 + Math.max(0, comboCount - 2) * 3);
+  const pitchRatio = Math.pow(2, semitones / 12);
+
+  (def.notes || []).forEach(n => {
+    const baseFreq = (n.freqStart || 523.25) * pitchRatio;
+    createTone({
+      type: n.type || def.type || 'sine',
+      freqStart: baseFreq,
+      freqEnd: n.freqEnd ? n.freqEnd * pitchRatio : undefined,
+      startTime: now + (n.delay || 0),
+      duration: (n.duration || 0.5) * 1.1,
+      volStart: Math.min(0.32, (n.volume ?? 0.2) * 1.15),
+    });
+    createTone({
+      type: 'triangle',
+      freqStart: baseFreq * 2,
+      startTime: now + (n.delay || 0) + 0.015,
+      duration: (n.duration || 0.45) * 0.8,
+      volStart: Math.min(0.18, (n.volume ?? 0.2) * 0.48),
+    });
+  });
+
+  // コンボ締めの高輝度和音ファンファーレ
+  [1046.5, 1318.51, 1567.98].forEach((freq, idx) => {
+    createTone({
+      type: idx === 2 ? 'triangle' : 'sine',
+      freqStart: freq * pitchRatio,
+      startTime: now + 0.16 + idx * 0.025,
+      duration: 0.48,
+      volStart: 0.15,
+    });
+  });
+}

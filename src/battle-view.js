@@ -13,6 +13,7 @@ import {
   playDestroySound,
   playErrorSound,
   playHoleInSound,
+  playComboHoleInSound,
   stopMoveBassSound,
 } from './audio.js';
 import {
@@ -40,6 +41,7 @@ import {
   getEffectiveTranslateLimit,
   isValidTranslateVector,
   canPlayCardNow,
+  getCardCostDisplayState,
 } from './battle-rules.js';
 import {
   PHASE,
@@ -81,6 +83,7 @@ export function bindBattleViewHooks(hooks = {}) {
   Object.assign(viewHooks, hooks);
   return {
     playBoardShatterEffect,
+    spawnBossComboEffect,
   };
 }
 
@@ -1104,10 +1107,163 @@ export function setupTitleBackdrop() {
 
 setupTitleBackdrop();
 
-export function playHoleInAnimation(pMesh, hMesh, onComplete = null) {
+/**
+ * ボス戦にて同ターン2枚目以降のゴール発生時に 3D コンボポップアップとリング演出を表示する
+ * @param {{x:number, y?:number, z:number}} worldPos ゴール中心付近のワールド座標
+ * @param {number} comboCount 同ターン内の累計ゴール数（2以上）
+ * @param {number} [comboDamage=0] 当該ゴールで与えたボスダメージ
+ */
+export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) {
+  if (comboCount < 2) return;
+  const cx = THREE.MathUtils.clamp(worldPos?.x ?? 0, -7.2, 7.2);
+  const cz = THREE.MathUtils.clamp(worldPos?.z ?? 0, -7.2, 7.2);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const isMega = comboCount >= 3;
+  const mainColor = isMega ? '#ff6bff' : '#ffd166';
+  const strokeGlow = isMega ? '#00ffff' : '#ff6b35';
+
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const title = `Combo x${comboCount}!`;
+    ctx.font = 'italic 900 72px "Orbitron", "Noto Sans JP", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = strokeGlow;
+    ctx.shadowBlur = 22;
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#071022';
+    ctx.strokeText(title, 256, comboDamage > 0 ? 104 : 128);
+
+    const grad = ctx.createLinearGradient(96, 56, 416, 152);
+    if (isMega) {
+      grad.addColorStop(0, '#00ffff');
+      grad.addColorStop(0.5, '#ffffff');
+      grad.addColorStop(1, '#ff6bff');
+    } else {
+      grad.addColorStop(0, '#fff7ae');
+      grad.addColorStop(0.5, '#ffd166');
+      grad.addColorStop(1, '#ff9f43');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillText(title, 256, comboDamage > 0 ? 104 : 128);
+
+    if (comboDamage > 0) {
+      const sub = `BOSS DAMAGE +${comboDamage}!`;
+      ctx.font = '900 30px "Orbitron", "Noto Sans JP", sans-serif';
+      ctx.shadowColor = mainColor;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#071022';
+      ctx.strokeText(sub, 256, 174);
+      ctx.fillStyle = '#e0ffff';
+      ctx.fillText(sub, 256, 174);
+    }
+    ctx.shadowBlur = 0;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+
+  const comboGroup = new THREE.Group();
+  comboGroup.position.set(cx, 0.25, cz);
+  scene.add(comboGroup);
+
+  const spriteMat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.position.set(0, 1.35, 0);
+  sprite.scale.set(6.8, 3.4, 1);
+  sprite.renderOrder = 120;
+  comboGroup.add(sprite);
+
+  const ringGeo1 = new THREE.RingGeometry(0.55, 0.92, 40);
+  const ringMat1 = new THREE.MeshBasicMaterial({
+    color: isMega ? 0xff6bff : 0xffd166,
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const ring1 = new THREE.Mesh(ringGeo1, ringMat1);
+  ring1.rotation.x = -PI / 2;
+  ring1.renderOrder = 115;
+
+  const ringGeo2 = new THREE.RingGeometry(0.35, 0.62, 40);
+  const ringMat2 = new THREE.MeshBasicMaterial({
+    color: 0x00ffff,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const ring2 = new THREE.Mesh(ringGeo2, ringMat2);
+  ring2.rotation.x = -PI / 2;
+  ring2.renderOrder = 116;
+
+  comboGroup.add(ring1, ring2);
+
+  spawnParticles(V3(cx, 0.5, cz), isMega ? 0xff6bff : 0xffd166, 65, 0.28, 0.34);
+  spawnParticles(V3(cx, 0.5, cz), 0x00ffff, 45, 0.22, 0.28);
+
+  registerTempEffect(comboGroup, scene, () => {
+    tex.dispose();
+    spriteMat.dispose();
+    ringGeo1.dispose();
+    ringMat1.dispose();
+    ringGeo2.dispose();
+    ringMat2.dispose();
+  });
+
+  gameState.animations.push({
+    age: 0,
+    duration: 68,
+    update: p => {
+      const pop = p < 0.24
+        ? 0.25 + (1.28 - 0.25) * (1 - M.pow(1 - p / 0.24, 3))
+        : (p < 0.42 ? 1.28 - 0.22 * ((p - 0.24) / 0.18) : 1.06 + (p - 0.42) * 0.15);
+      const fade = p < 0.68 ? 1.0 : max(0, 1 - (p - 0.68) / 0.32);
+
+      sprite.scale.set(6.8 * pop, 3.4 * pop, 1);
+      sprite.position.set(0, 1.35 + p * 2.8, -p * 1.15);
+      spriteMat.opacity = min(1, p / 0.1) * fade;
+
+      const r1Scale = 0.4 + p * 5.8;
+      ring1.scale.setScalar(r1Scale);
+      ringMat1.opacity = max(0, 0.92 * (1 - p));
+
+      const r2Scale = 0.2 + p * 7.6;
+      ring2.scale.setScalar(r2Scale);
+      ringMat2.opacity = max(0, 0.85 * (1 - p * 1.15));
+    },
+    onComplete: () => {
+      cleanupTempEffect(comboGroup);
+    }
+  });
+}
+
+export function playHoleInAnimation(pMesh, hMesh, onComplete = null, options = {}) {
   pMesh.visible = false;
   hMesh.visible = false;
   const worldVerts = getPanelVertices(pMesh);
+  const comboCount = Number(options?.comboCount || 0);
+  const comboDamage = Number(options?.comboDamage || 0);
   const dPanel = new THREE.Mesh(pMesh.geometry, pMesh.material.clone());
   dPanel.position.copy(pMesh.position);
   dPanel.quaternion.copy(pMesh.quaternion);
@@ -1166,7 +1322,14 @@ export function playHoleInAnimation(pMesh, hMesh, onComplete = null) {
     dInner.geometry.dispose();
     dInner.material.dispose();
   });
-  playHoleInSound();
+  if (comboCount >= 2) {
+    const cx = worldVerts.reduce((s, v) => s + v.x, 0) / Math.max(1, worldVerts.length);
+    const cz = worldVerts.reduce((s, v) => s + v.z, 0) / Math.max(1, worldVerts.length);
+    playComboHoleInSound(comboCount);
+    spawnBossComboEffect(V3(cx, 0.3, cz), comboCount, comboDamage);
+  } else {
+    playHoleInSound();
+  }
   spawnEdgeParticles(worldVerts, 0x00ffaa, 28, 0.11, 0.26, 48, 0.055);
   gameState.animations.push({
     age: 0,
@@ -2108,12 +2271,10 @@ export function createCyberCardTexture(card, options = {}) {
     bgBot,
     symbol: centerSymbol
   } = getCardThemeStyle(card);
-  const isUnplayable = Boolean(card.isUnplayable) || card['コスト'] === '-';
+  const isUnplayable = Boolean(card.isUnplayable || card.unplayable) || card['コスト'] === '-';
   const isAllEnergy = Boolean(card.isAllEnergy) || card['コスト'] === '全エナジー';
-  const baseCost = (isAllEnergy || isUnplayable) ? null : (card.baseCost !== undefined && card.baseCost !== null ? card.baseCost : (parseInt(card['コスト'], 10) || 0));
-  const effCost = (isAllEnergy || isUnplayable) ? null : (useEffectiveCost ? getEffectiveCost(card) : baseCost);
-  const isDiscounted = !isAllEnergy && !isUnplayable && effCost !== null && baseCost !== null && effCost < baseCost;
-  const isIncreased = !isAllEnergy && !isUnplayable && effCost !== null && baseCost !== null && effCost > baseCost;
+  const costDisplay = getCardCostDisplayState(card, useEffectiveCost);
+  const effCost = costDisplay.effectiveCost;
   const bgGrad = ctx.createLinearGradient(0, 0, 0, 600);
   bgGrad.addColorStop(0, bgTop);
   bgGrad.addColorStop(0.5, bgMid);
@@ -2142,7 +2303,7 @@ export function createCyberCardTexture(card, options = {}) {
   ctx.font = 'bold 17px "Noto Sans JP", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(`◆ ${card['種類'] || ''} ◆`, 200, 48);
-  const costRingColor = isDiscounted ? '#00ff88' : isIncreased ? '#ff4757' : themeColor;
+  const costRingColor = costDisplay.ringColor || themeColor;
   ctx.fillStyle = '#091428';
   ctx.strokeStyle = costRingColor;
   ctx.lineWidth = 4;
@@ -2154,11 +2315,16 @@ export function createCyberCardTexture(card, options = {}) {
   ctx.stroke();
   ctx.shadowBlur = 0;
   const dispCost = isUnplayable ? '-' : isAllEnergy ? 'X' : String(effCost);
-  ctx.fillStyle = isDiscounted ? '#00ff88' : isIncreased ? '#ff6b81' : '#ffffff';
+  ctx.fillStyle = costDisplay.fontColor;
+  if (costDisplay.state !== 'normal') {
+    ctx.shadowColor = costDisplay.fontColor;
+    ctx.shadowBlur = 10;
+  }
   ctx.font = '900 32px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(dispCost, 348, 50);
+  ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(7, 15, 30, 0.92)';
   ctx.beginPath();
   ctx.roundRect(30, 84, 340, 62, 12);

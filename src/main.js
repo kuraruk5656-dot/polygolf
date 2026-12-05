@@ -1687,7 +1687,6 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
     });
     if (matchedHole) {
       newHoleIn = true;
-      matchedPairs.push({ pMesh, matchedHole });
       if (usedCardData?.hasHeal || gameState.selectedCard?.userData?.hasHeal) {
         healedByCard += healHP(5, true);
       }
@@ -1697,6 +1696,9 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
         const dmg = gameState.bossGoalsThisTurn === 1 ? 1 : gameState.bossGoalsThisTurn === 2 ? 3 : 2;
         gameState.bossCurrentHP = max(0, gameState.bossCurrentHP - dmg);
         bossDamageDealt += dmg;
+        matchedPairs.push({ pMesh, matchedHole, comboCount: gameState.bossGoalsThisTurn, comboDamage: dmg });
+      } else {
+        matchedPairs.push({ pMesh, matchedHole, comboCount: 0, comboDamage: 0 });
       }
     } else {
       allCleared = false;
@@ -1711,7 +1713,7 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
   }
   if (matchedPairs.length > 0) {
     let finishedCount = 0;
-    matchedPairs.forEach(({ pMesh, matchedHole }) => {
+    matchedPairs.forEach(({ pMesh, matchedHole, comboCount, comboDamage }) => {
       playHoleInAnimation(pMesh, matchedHole, () => {
         if (++finishedCount >= matchedPairs.length) {
           if (needImmediateRefill && spawnBossPanelAndHolePair()) {
@@ -1727,7 +1729,7 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
           }
           onAllVanished?.();
         }
-      });
+      }, { comboCount, comboDamage });
     });
   } else {
     onAllVanished?.();
