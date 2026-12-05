@@ -1958,13 +1958,15 @@ export function highlightSelectablePanels(panels) {
 export function syncActionUiPosition() {
   const actUi = $('action-ui');
   if (!actUi) return;
+  const baseBottom = 240;
+  actUi.style.top = 'auto';
+  actUi.style.bottom = `${baseBottom}px`;
   const hud = $('translate-dist-hud');
-  const hudVisible = hud && hud.style.display !== 'none';
-  if (hudVisible) {
-    const rect = hud.getBoundingClientRect();
-    actUi.style.top = `${Math.round(rect.bottom + 8)}px`;
-  } else {
-    actUi.style.top = '104px';
+  if (hud && hud.style.display !== 'none') {
+    const actVisible = actUi.style.display !== 'none';
+    const actHeight = actVisible ? (actUi.offsetHeight || Math.round(actUi.getBoundingClientRect().height) || 96) : 0;
+    hud.style.top = 'auto';
+    hud.style.bottom = `${actVisible ? baseBottom + actHeight + 10 : baseBottom}px`;
   }
 }
 
@@ -1979,15 +1981,17 @@ export function updateTranslateDistanceHUD(cardData, vec) {
   const dx = vec ? round(vec.x) : 0;
   const dz = vec ? round(vec.z) : 0;
   const dist = abs(dx) + abs(dz);
-  let targetStr = `${limit}マス`;
-  if (cardData.dirMode === 'horizontal') targetStr = `横 ${limit}マス`;
-  else if (cardData.dirMode === 'vertical') targetStr = `縦 ${limit}マス`;
-  else if (cardData.distMode === 'lte' || cardData.distMode === 'x_max') targetStr = `${limit}マス以下`;
-  const valid = vec && isValidTranslateVector(cardData, vec);
-  hud.innerHTML = `<div class="hud-label">TRANSLATE DISTANCE</div><div class="hud-val">${dist} <span>/ ${targetStr}</span></div>`;
-  hud.classList.toggle('is-valid', !!valid);
-  hud.classList.toggle('is-invalid', !valid && dist > 0);
-  hud.style.display = 'block';
+  const modeLabel = cardData.dirMode === 'horizontal'
+    ? '移動距離（横）'
+    : cardData.dirMode === 'vertical'
+      ? '移動距離（縦）'
+      : '移動距離（縦＋横）';
+  const unitText = (cardData.distMode === 'lte' || cardData.distMode === 'x_max') ? 'マス以下' : 'マス';
+  const valid = Boolean(vec && isValidTranslateVector(cardData, vec));
+  hud.innerHTML = `<span class="tdist-label" id="tdist-mode-label">${modeLabel}</span><div class="tdist-numbers"><span id="tdist-current">${dist}</span><span class="tdist-sep">/</span><span id="tdist-max">${limit}</span><span class="tdist-unit">${unitText}</span></div>`;
+  hud.classList.toggle('valid', valid);
+  hud.classList.toggle('invalid', !valid && dist > 0);
+  hud.style.display = 'flex';
   syncActionUiPosition();
 }
 

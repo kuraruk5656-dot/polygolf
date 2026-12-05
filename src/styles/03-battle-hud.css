@@ -938,8 +938,11 @@
 
 #action-ui {
   position: absolute;
+  top: auto;
   left: 260px;
   bottom: 240px;
+  height: fit-content;
+  box-sizing: border-box;
   transform: none;
   display: none;
   pointer-events: auto;
