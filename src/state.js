@@ -22,7 +22,10 @@ export const debugState = {
   infiniteCredits: false,
 };
 
-export const gameState = {
+/**
+ * gameState の初期状態テンプレート（新規ラン・テスト・リセット時の基準値）
+ */
+export const defaultState = {
   // 画面・モード・進行状態
   currentPhase: PHASE.TITLE,
   gameMode: 'single',
@@ -30,7 +33,10 @@ export const gameState = {
   tutorialStep: 0,
   isMapMode: false,
   isBossStage: false,
-  currentStageIdx: 0,
+  currentStageIdx: 101,
+  runDifficulty: 1,
+  activeUpgradeIds: [],
+  seenStageIds: [],
   currentTurn: 1,
   currentMapNodeId: null,
   currentMapFloor: 1,
@@ -98,6 +104,7 @@ export const gameState = {
   // 盤面・手札・入力操作状態
   panelMeshes: [],
   holeMeshes: [],
+  obstacleMeshes: [],
   handCards: [],
   selectedCard: null,
   selectedPanel: null,
@@ -146,6 +153,8 @@ export const gameState = {
   seenEventIds: [],        // 同一依頼内でのイベント重複除外トラッキング用
   activeEventState: null,  // イベントモーダル展開中の一時状態（セーブ対象外）
 };
+
+export const gameState = structuredClone ? structuredClone(defaultState) : JSON.parse(JSON.stringify(defaultState));
 
 /**
  * UNDO スナップショットで保存・復元する gameState プロパティ一覧

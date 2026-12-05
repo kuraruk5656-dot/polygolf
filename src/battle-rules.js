@@ -4,6 +4,9 @@ import {
   STAGE_DATA,
   LAST_NODE_STAGE,
   BOSS_SPECIAL_RULES_POOL,
+  DANGER_RANK_CONFIG,
+  getStageById,
+  getDifficultyConfig,
 } from './masters.js';
 import { sRnd, shuffleArray } from './prng.js';
 import {
@@ -199,18 +202,153 @@ export function initDeck() {
   ruleHooks.updateDeckUI();
 }
 
-export const getCurrentStageData = () =>
-  gameState.isBossStage || gameState.currentStageIdx === LAST_NODE_STAGE.id
-    ? LAST_NODE_STAGE
-    : STAGE_DATA[gameState.currentStageIdx] || STAGE_DATA[0];
+const BOSS_RULE_ALIAS_MAP = {
+  rule_shield_regen: ['rule_01', 'rule_02'],
+  rule_heavy_overtime: ['rule_14', 'rule_15'],
+  rule_rapid_spawn: ['rule_18', 'rule_19'],
+  rule_status_jam: ['rule_04', 'rule_06', 'rule_30'],
+};
 
-export const hasBossRule = (id) =>
-  gameState.isBossStage && gameState.bossActiveRules.some((r) => r.id === id);
+/**
+ * 現在のステージID（gameState.currentStageIdx）を STAGE_DATA から ID 検索で取得する（[P1-10]）。
+ * ボス戦時は LAST_NODE_STAGE・DIFFICULTY_MASTER・初期/補充ステージパーツをマージして返す。
+ */
+export function getCurrentStageData() {
+  const stageId = gameState.currentStageIdx;
+  const diffCfg = getDifficultyConfig(gameState.runDifficulty ?? 1);
+  let entry = stageId === LAST_NODE_STAGE.id ? null : getStageById(stageId);
+  if (!entry && typeof stageId === 'number' && stageId >= 0 && stageId < STAGE_DATA.length) {
+    entry = STAGE_DATA[stageId];
+  }
+  if (!entry) entry = STAGE_DATA[0];
 
-export function pickBossSpecialRules(count = 2) {
-  const pool = [...BOSS_SPECIAL_RULES_POOL];
-  shuffleArray(pool);
-  return pool.slice(0, count);
+  const isBoss = gameState.isBossStage || stageId === LAST_NODE_STAGE.id || entry?.nodeType === 'boss';
+  if (isBoss) {
+    let bossEntry = entry?.nodeType === 'boss'
+      ? entry
+      : STAGE_DATA.find((s) => s.nodeType === 'boss' && s.tier === diffCfg.stagePoolTier);
+    if (!bossEntry) {
+      bossEntry = getStageById(901) || STAGE_DATA.find((s) => s.nodeType === 'boss') || {};
+    }
+    const initialShapes = (bossEntry.initialStageIds || []).flatMap((pid) => getStageById(pid)?.shapes || []);
+    const spawnPoolShapes = (bossEntry.spawnPoolStageIds || []).flatMap((pid) => getStageById(pid)?.shapes || []);
+    const hpBonus = (hasBossRule('rule_31') ? 2 : 0) + (hasBossRule('rule_32') ? 4 : 0);
+    const spawnIntervalTurns = hasBossRule('rule_19')
+      ? 1
+      : (hasBossRule('rule_18') || hasBossRule('rule_rapid_spawn'))
+        ? 2
+        : (LAST_NODE_STAGE.spawnIntervalTurns ?? 3);
+    const bossBaseHp = diffCfg.bossBaseHp ?? 7;
+    return {
+      ...LAST_NODE_STAGE,
+      ...bossEntry,
+      isBoss: true,
+      bossRuleCount: diffCfg.bossRuleCount ?? 1,
+      bossBaseHp,
+      bossMaxHP: bossBaseHp + hpBonus,
+      spawnIntervalTurns,
+      initialShapes,
+      spawnPoolShapes,
+    };
+  }
+  return entry;
+}
+
+export const hasBossRule = (id) => {
+  const rules = gameState.bossActiveRules;
+  if (!Array.isArray(rules) || rules.length === 0) return false;
+  const aliases = BOSS_RULE_ALIAS_MAP[id];
+  return rules.some((r) => r.id === id || (aliases && aliases.includes(r.id)));
+};
+
+export function pickBossSpecialRules(count, targetType = 'boss') {
+  const diff = gameState.runDifficulty ?? 1;
+  const diffCfg = getDifficultyConfig(diff);
+  const resolvedCount = count !== undefined
+    ? count
+    : (targetType === 'hard' ? (diff >= 1 ? 1 : 0) : (diffCfg.bossRuleCount ?? 1));
+  if (resolvedCount <= 0) return [];
+
+  const allowedTargets = targetType === 'hard' ? ['ハードのみ', '両方'] : ['ボスのみ', '両方'];
+  const minDiff = max(1, diff);
+  const eligible = BOSS_SPECIAL_RULES_POOL.filter(
+    (r) => allowedTargets.includes(r['適用対象']) && (r['適用難易度下限'] ?? 1) <= minDiff
+  );
+  const weights = diffCfg.dangerWeights || {};
+  const pool = [...eligible];
+  const picked = [];
+  const usedGroups = new Set();
+
+  while (picked.length < resolvedCount && pool.length > 0) {
+    const candidates = pool.filter((r) => !r['排他グループID'] || !usedGroups.has(r['排他グループID']));
+    if (!candidates.length) break;
+    const weighted = candidates.map((r) => ({
+      rule: r,
+      w: Math.max(1, Number(weights[r['危険度ランク']] ?? 10)),
+    }));
+    const totalW = weighted.reduce((acc, x) => acc + x.w, 0);
+    let roll = sRnd() * totalW;
+    let chosen = weighted[weighted.length - 1].rule;
+    for (const item of weighted) {
+      roll -= item.w;
+      if (roll <= 0) {
+        chosen = item.rule;
+        break;
+      }
+    }
+    if (chosen['排他グループID']) usedGroups.add(chosen['排他グループID']);
+    const idxInPool = pool.indexOf(chosen);
+    if (idxInPool >= 0) pool.splice(idxInPool, 1);
+    picked.push({
+      ...chosen,
+      name: chosen['ルール名'] || chosen.name,
+      desc: chosen['説明文'] || chosen.desc,
+    });
+  }
+  return picked;
+}
+
+/**
+ * マップノードの階層・種別・難易度に応じたステージIDを STAGE_DATA から抽選し、seenStageIds に記録する
+ */
+export function selectStageIdForNode(node, totalFloors = 18) {
+  const nodeType = node?.type || 'normal';
+  const floor = node?.floor || 1;
+  const ratio = floor / max(1, totalFloors);
+  const band = ratio <= 1 / 3 ? 'early' : ratio <= 2 / 3 ? 'mid' : 'late';
+  const diffCfg = getDifficultyConfig(gameState.runDifficulty ?? 1);
+  const tier = diffCfg?.stagePoolTier || (ratio <= 0.25 ? 'tier_1' : ratio <= 0.5 ? 'tier_2' : ratio <= 0.75 ? 'tier_3' : 'tier_4');
+  const tierRank = { tier_1: 1, tier_2: 2, tier_3: 3, tier_4: 4 };
+  const targetRank = tierRank[tier] || 1;
+  const seen = new Set(gameState.seenStageIds || []);
+
+  const typePool = STAGE_DATA.filter((s) => s.nodeType === nodeType);
+  const firstFloorAllowedBands = floor === 1 && nodeType === 'normal' && Array.isArray(diffCfg?.firstFloorDistanceBands)
+    ? new Set(diffCfg.firstFloorDistanceBands)
+    : null;
+  const bandFilter = (s) => !firstFloorAllowedBands || (s.shapes || []).every((sh) => firstFloorAllowedBands.has(sh.distanceBand));
+
+  const stageGroups = [
+    ...(floor === 1 && nodeType === 'normal'
+      ? [typePool.filter((s) => !seen.has(s.id) && s.tier === tier && s.progressBand === 'early' && s.shapes?.length === 1 && bandFilter(s))]
+      : []),
+    typePool.filter((s) => !seen.has(s.id) && s.tier === tier && (s.progressBand === band || s.progressBand === 'all') && bandFilter(s)),
+    typePool.filter((s) => !seen.has(s.id) && s.tier === tier),
+    typePool.filter((s) => !seen.has(s.id) && (tierRank[s.tier] || 1) <= targetRank),
+    typePool.filter((s) => !seen.has(s.id)),
+    typePool.filter((s) => s.tier === tier && (s.progressBand === band || s.progressBand === 'all')),
+    typePool.filter((s) => s.tier === tier),
+    typePool,
+  ];
+  const candidates = stageGroups.find((g) => g.length > 0) || [STAGE_DATA[0]];
+  const chosen = candidates[min(candidates.length - 1, M.floor(sRnd() * candidates.length))];
+
+  if (!Array.isArray(gameState.seenStageIds)) gameState.seenStageIds = [];
+  if (!gameState.seenStageIds.includes(chosen.id)) {
+    gameState.seenStageIds.push(chosen.id);
+  }
+  gameState.currentStageIdx = chosen.id;
+  return chosen.id;
 }
 
 export function getTurnStartDrawCount(turnNum, logs = []) {
@@ -543,7 +681,9 @@ export function evaluateTurnEndRules() {
       overtimeDmg += countSkill(19);
       ruleHooks.flashSkillHUD(19);
     }
-    if (hasBossRule('rule_heavy_overtime')) {
+    if (hasBossRule('rule_15')) {
+      overtimeDmg += 2;
+    } else if (hasBossRule('rule_heavy_overtime')) {
       overtimeDmg += 1;
     }
     ruleHooks.damageHP(overtimeDmg);
@@ -562,12 +702,19 @@ export function calculateStageClearRewards() {
   const isHardNode = gameState.currentMapNodeType === 'hard';
   if (!gameState.isTutorialMode) {
     const clearedTurn = gameState.currentTurn;
-    const effectiveMaxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
-    earnedCredits = gameState.currentMapNodeId
-      ? isHardNode
-        ? 50
-        : 10
-      : 10 + M.floor(sRnd() * 11);
+    const stage = getCurrentStageData();
+    const effectiveMaxTurns = getEffectiveMaxTurns(stage.maxTurns);
+    const minCr = Number(stage?.rewardCr?.min ?? stage?.minCr ?? 10);
+    const maxCr = Number(stage?.rewardCr?.max ?? stage?.maxCr ?? 20);
+    const baseCr = minCr + M.floor(sRnd() * max(1, maxCr - minCr + 1));
+    const diffCfg = getDifficultyConfig(gameState.runDifficulty ?? 1);
+    const diffMult = Number(diffCfg?.creditMult ?? 1.0);
+    const nodeMult = isHardNode ? 2.5 : (stage?.nodeType === 'boss' ? 3.0 : 1.0);
+    const activeRule = isHardNode ? gameState.bossActiveRules?.[0] : null;
+    const dangerCfg = activeRule ? DANGER_RANK_CONFIG.find((d) => d.rank === activeRule['危険度ランク']) : null;
+    const dangerMult = dangerCfg ? Number(dangerCfg.hardMultiplier ?? 1.0) : 1.0;
+
+    earnedCredits = max(1, M.floor(baseCr * diffMult * nodeMult * dangerMult));
     if (hasSkill(56)) {
       earnedCredits = M.floor(earnedCredits * 1.5);
       ruleHooks.flashSkillHUD(56);

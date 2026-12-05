@@ -3,8 +3,11 @@ import {
   CARD_MASTER,
   SKILL_MASTER,
   SHAPE_KEYS,
+  SHAPE_POLYGONS,
+  DISTANCE_BANDS,
   STAGE_DATA,
   LAST_NODE_STAGE,
+  getShapeVertices,
 } from './masters.js';
 import {
   getGameSeed,
@@ -49,6 +52,8 @@ import {
   showToast,
   drawRandomSkillChoices,
   drawRandomCardChoices,
+  advanceRarityRate,
+  HARD_NODE_TEMP_RARE_BONUS,
   closeSkillSelectModal,
   openSkillDraftModal,
   openSkillReplaceModal,
@@ -107,6 +112,7 @@ import {
   overlapsAnyBoardPolygon,
   findValidRandomTeleportTransform,
   computeMirrorTransform,
+  solveStagePlacements,
 } from './geometry.js';
 import {
   bindBattleRuleHooks,
@@ -120,6 +126,7 @@ import {
   buildInitialDeck,
   initDeck,
   getCurrentStageData,
+  selectStageIdForNode,
   hasBossRule,
   pickBossSpecialRules,
   getTurnStartDrawCount,
@@ -177,6 +184,7 @@ import {
   clearBoardMeshes,
   sharedDotGeo,
   createPanelAndHole,
+  createObstacleFieldMesh,
   titleDemoGroup,
   setupTitleBackdrop,
   playHoleInAnimation,
@@ -585,19 +593,28 @@ function showStageClear() {
             }
           });
         }
+        const tempRareBonus = isHardNode ? HARD_NODE_TEMP_RARE_BONUS : 0;
         if (!gameState.currentMapNodeId || isHardNode) {
-          const preRolledSkills = drawRandomSkillChoices(3);
+          const preRolledSkills = drawRandomSkillChoices(3, 1, { tempRareBonus, advanceRate: false });
           if (preRolledSkills.length > 0) {
+            let skillRateCommitted = false;
+            const commitSkillRate = () => {
+              if (skillRateCommitted) return;
+              skillRateCommitted = true;
+              advanceRarityRate('skill', preRolledSkills, 'レアリティ');
+            };
             rewards.push({
               icon: '✨',
               label: 'スキル報酬（3択から1つ獲得）',
               desc: '別画面を開いてランダムな3つのスキルから選択',
               color: '#f1c40f',
               claimed: false,
+              commitRarityRate: commitSkillRate,
               action: markClaimed => {
                 openClearSkillDraftDirect(preRolledSkills, chosen => {
                   acquireSkill(chosen, gained => {
                     if (gained) {
+                      commitSkillRate();
                       markClaimed();
                       rewardHubCtrl?.refresh();
                     }
@@ -611,13 +628,24 @@ function showStageClear() {
         if (hasSkill(57)) flashSkillHUD(57);
         for (let i = 0; i < cardRewardCount; i++) {
           const suffix = cardRewardCount > 1 ? ` (${i + 1}回目)` : '';
-          const preRolledCards = drawRandomCardChoices(3);
+          const preRolledCards = drawRandomCardChoices(3, 1, { tempRareBonus, advanceRate: false });
+          let cardRateCommitted = false;
+          const commitCardRate = () => {
+            if (cardRateCommitted) return;
+            cardRateCommitted = true;
+            advanceRarityRate('card', preRolledCards, 'レアリティ');
+          };
+          // [P1-16] ダブルチャンス(57)等で次の抽選枠が連続する場合、2回目抽選前に1回目のRAREリセット等を確定させる
+          if (i < cardRewardCount - 1) {
+            commitCardRate();
+          }
           rewards.push({
             icon: '🃏',
             label: `カード報酬${suffix}（3択から1枚獲得）`,
             desc: '別画面を開いてデッキに加えるカードを選択',
             color: '#38bdf8',
             claimed: false,
+            commitRarityRate: commitCardRate,
             action: markClaimed => {
               openCardSelectModal({
                 title: `🃏 カード報酬${suffix} - デッキに1枚追加`,
@@ -627,6 +655,7 @@ function showStageClear() {
                 onCancel: () => {},
                 onSelect: (_, chosenCard) => {
                   gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
+                  commitCardRate();
                   markClaimed();
                 }
               });
@@ -660,14 +689,18 @@ function showStageClear() {
             completeCurrentMapNodeAndReturn();
           }
         });
-      } else if (gameState.currentStageIdx + 1 < STAGE_DATA.length) {
-        gameState.currentStageIdx++;
-        loadStage(gameState.currentStageIdx, false);
       } else {
-        showToast('全ステージクリアです！おめでとうございます！', () => {
-          returnToTitle();
-          gameState.currentStageIdx = 0;
-        });
+        const nonBossStages = STAGE_DATA.filter(s => s.nodeType === 'normal' || s.nodeType === 'hard');
+        const curPos = nonBossStages.findIndex(s => s.id === gameState.currentStageIdx);
+        if (curPos !== -1 && curPos + 1 < nonBossStages.length) {
+          gameState.currentStageIdx = nonBossStages[curPos + 1].id;
+          loadStage(gameState.currentStageIdx, false);
+        } else {
+          showToast('全ステージクリアです！おめでとうございます！', () => {
+            returnToTitle();
+            gameState.currentStageIdx = STAGE_DATA[0]?.id ?? 101;
+          });
+        }
       }
     }, 800);
   }, 3000);
@@ -876,9 +909,11 @@ $('btn-single').onclick = () => {
   gameState.lastNormalStageIdx = -1;
   gameState.lastHardStageIdx = -1;
   gameState.stageStartBossRules = [];
-  gameState.currentStageIdx = 0;
-  // 新規ラン開始：イベント関連の状態をリセット
+  gameState.bossActiveRules = [];
+  gameState.currentStageIdx = STAGE_DATA[0]?.id ?? 101;
+  // 新規ラン開始：イベント・ステージ履歴の状態をリセット
   gameState.seenEventIds = [];
+  gameState.seenStageIds = [];
   gameState.activeEventState = null;
   setStageStartSeed(Date.now());
   gameState.maxUndoCount = 3;
@@ -909,7 +944,7 @@ $('btn-single').onclick = () => {
   clearHandCards();
   resetTargetingUI();
   initDeck();
-  $('stage-display').innerText = '1F';
+  $('stage-display').innerText = formatStageHeaderLabel(getCurrentStageData());
   gameState.currentTurn = 1;
   updateTurnUI();
   setDisp('hp-display', 'block');
@@ -932,6 +967,8 @@ $('btn-single').onclick = () => {
   openSkillDraftModal({
     title: '✨ 初期スキル選択',
     sub: '冒険の開始にあたり、ランダムな3つのスキルから1つ選んで取得できます（スキップ可）',
+    tempRareBonus: 0,
+    advanceRate: false,
     onComplete: () => {
       gameState.stageStartSkills = gameState.ownedSkills.map(s => ({ ...s }));
       gameState.stageStartMaxUndoCount = gameState.maxUndoCount;
@@ -945,7 +982,7 @@ $('btn-single').onclick = () => {
         persistCurrentRunSnapshot();
         renderMapScreen();
         scrollToMapActiveFloor(true);
-      });
+      }, { tempRareBonus: 0, advanceRate: false });
     }
   });
 };
@@ -993,9 +1030,6 @@ $('retry-btn').onclick = () => {
     startTutorial();
   } else {
     loadStage(gameState.currentStageIdx, true);
-    if (gameState.currentMapNodeId) {
-      $('stage-display').innerText = `${gameState.currentMapFloor}F`;
-    }
   }
 };
 $('mulligan-btn').onclick = () => {
@@ -1092,8 +1126,58 @@ function returnToTitle() {
   setupTitleBackdrop();
 }
 
+function formatStageHeaderLabel(stage) {
+  if (gameState.isTutorialMode) return '🔰 チュートリアル';
+  const floor = gameState.currentMapFloor || 1;
+  const rawType = (gameState.isBossStage || stage?.nodeType === 'boss')
+    ? 'boss'
+    : (gameState.currentMapNodeType || stage?.nodeType || 'normal');
+  return `${floor}F - ${String(rawType).toUpperCase()}`;
+}
+
+function spawnBossObstacles(rules = []) {
+  const specs = [];
+  for (const r of rules || []) {
+    switch (r.id) {
+      case 'rule_22': specs.push([1, 1]); break;
+      case 'rule_23': specs.push([1, 1], [1, 1]); break;
+      case 'rule_24': specs.push([1, 1], [1, 1], [1, 1]); break;
+      case 'rule_25': specs.push(sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
+      case 'rule_26': specs.push(sRnd() < 0.5 ? [1, 4] : [4, 1], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
+      case 'rule_27': specs.push([3, 3]); break;
+      case 'rule_28': specs.push([3, 3], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
+      default: break;
+    }
+  }
+  const placedPolys = [];
+  for (const [w, h] of specs) {
+    let placed = false;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const x = -8 + M.floor(sRnd() * (17 - w));
+      const z = -8 + M.floor(sRnd() * (17 - h));
+      const poly = [
+        new THREE.Vector2(x, z),
+        new THREE.Vector2(x + w, z),
+        new THREE.Vector2(x + w, z + h),
+        new THREE.Vector2(x, z + h),
+      ];
+      if (placedPolys.some(p => polygonsIntersect(poly, p))) continue;
+      placedPolys.push(poly);
+      createObstacleFieldMesh(w, h, x, z);
+      placed = true;
+      break;
+    }
+    if (!placed) {
+      console.warn('妨害フィールドの配置領域を確保できませんでした:', w, h);
+    }
+  }
+}
+
 // --- ステージ読込・チュートリアル ---
 function loadStage(stageIdx, isRetry = false) {
+  if (stageIdx !== undefined && stageIdx !== null) {
+    gameState.currentStageIdx = stageIdx;
+  }
   gameState.isMapMode = false;
   setDisp('map-screen', 'none');
   setDisp('title-screen', 'none');
@@ -1106,22 +1190,29 @@ function loadStage(stageIdx, isRetry = false) {
   closeSystemMenu();
   closeCardSelectModal();
   closeSkillSelectModal();
-  const stage = getCurrentStageData();
-  $('stage-display').innerText = gameState.currentMapNodeId ? `${gameState.currentMapFloor}F` : stage.name;
+  let stage = getCurrentStageData();
   gameState.currentTurn = 1;
-  updateTurnUI();
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
   gameState.isBossStage = !!stage.isBoss;
   if (gameState.isBossStage) {
     finalizeRunAndRecordResult(true);
     if (!isRetry && (!Array.isArray(gameState.bossActiveRules) || gameState.bossActiveRules.length === 0)) {
-      gameState.bossActiveRules = pickBossSpecialRules(2);
+      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
     }
+    stage = getCurrentStageData();
     gameState.bossMaxHP = stage.bossMaxHP || 10;
     gameState.bossCurrentHP = gameState.bossMaxHP;
-    gameState.bossSpawnCountdown = hasBossRule('rule_rapid_spawn') ? 2 : 3;
+    gameState.bossSpawnCountdown = stage.spawnIntervalTurns || 3;
+  } else if (gameState.currentMapNodeType === 'hard') {
+    if (!isRetry) {
+      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
+    }
+  } else if (!isRetry) {
+    gameState.bossActiveRules = [];
   }
+  $('stage-display').innerText = formatStageHeaderLabel(stage);
+  updateTurnUI();
   updateBossHUD();
   setDisp('skill-hud', 'flex');
   setDisp('tutorial-dialog', 'none');
@@ -1139,7 +1230,9 @@ function loadStage(stageIdx, isRetry = false) {
     gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
     gameState.stageStartSkills = gameState.ownedSkills.map(s => ({ ...s }));
     gameState.stageStartDestroyCounter = gameState.destroyCounter;
-    gameState.stageStartBossRules = gameState.isBossStage ? gameState.bossActiveRules.map(r => ({ ...r })) : [];
+    gameState.stageStartBossRules = (gameState.isBossStage || gameState.currentMapNodeType === 'hard')
+      ? gameState.bossActiveRules.map(r => ({ ...r }))
+      : [];
     setStageStartSeed(Date.now());
   } else {
     gameState.maxUndoCount = gameState.stageStartMaxUndoCount;
@@ -1150,9 +1243,12 @@ function loadStage(stageIdx, isRetry = false) {
     gameState.persistentDeck = cloneDeck(gameState.stageStartDeck);
     gameState.ownedSkills = gameState.stageStartSkills.map(s => ({ ...s }));
     gameState.destroyCounter = gameState.stageStartDestroyCounter;
-    if (gameState.isBossStage && gameState.stageStartBossRules.length > 0) {
+    if ((gameState.isBossStage || gameState.currentMapNodeType === 'hard') && gameState.stageStartBossRules.length > 0) {
       gameState.bossActiveRules = gameState.stageStartBossRules.map(r => ({ ...r }));
-      gameState.bossSpawnCountdown = hasBossRule('rule_rapid_spawn') ? 2 : 3;
+      if (gameState.isBossStage) {
+        stage = getCurrentStageData();
+        gameState.bossSpawnCountdown = stage.spawnIntervalTurns || 3;
+      }
       updateBossHUD();
     }
     setGameSeed(getStageStartSeed());
@@ -1181,22 +1277,40 @@ function loadStage(stageIdx, isRetry = false) {
   gameState.undoStack = [];
   updateUndoUI();
   updateMulliganUI();
-  stage.shapes.forEach((s, i) => {
-    let randRotP = 0, randRotH = 0, isFlipped = false;
-    if (stageIdx >= 3) {
-      randRotP = M.floor(sRnd() * 4) * (PI / 2);
-      randRotH = M.floor(sRnd() * 4) * (PI / 2);
-      if (sRnd() < 0.5) isFlipped = true;
-    } else if (stageIdx >= 1) {
-      randRotP = randRotH = M.floor(sRnd() * 4) * (PI / 2);
-    }
-    createPanelAndHole(getShapePoints(s.shapeKey), s.initialPos, randRotP, s.holePos, randRotH, isFlipped, `panel_${i}`);
-  });
+
+  if (gameState.bossActiveRules.length > 0) {
+    spawnBossObstacles(gameState.bossActiveRules);
+  }
+  const activeShapeSpecs = gameState.isBossStage ? (stage.initialShapes || []) : (stage.shapes || []);
+  if (activeShapeSpecs.length > 0) {
+    const placements = solveStagePlacements(activeShapeSpecs, {
+      rng: sRnd,
+      existingPanels: gameState.panelMeshes,
+      existingHoles: gameState.holeMeshes,
+      obstacles: gameState.obstacleMeshes,
+      shapeVerticesResolver: getShapeVertices,
+      distanceBands: DISTANCE_BANDS,
+    });
+    (placements || []).forEach((pl, i) => {
+      const { pMesh } = createPanelAndHole(
+        getShapePoints(pl.shapeKey),
+        pl.initPos,
+        pl.rotP,
+        pl.holePos,
+        pl.rotH,
+        pl.isFlipped,
+        `panel_${i}`
+      );
+      pMesh.userData.shapeKey = pl.shapeKey;
+    });
+  }
   if (gameState.isBossStage) {
     gameState.bossGoalsThisTurn = 0;
     gameState.bossPairSeq = 0;
-    for (let i = 0; i < 2; i++) {
-      spawnBossPanelAndHolePair();
+    if (activeShapeSpecs.length === 0) {
+      for (let i = 0; i < 2; i++) {
+        spawnBossPanelAndHolePair();
+      }
     }
   }
   initDeck();
@@ -1251,7 +1365,7 @@ function generateTutorialStage(step) {
   clearBoardMeshes();
   const posP = step === 1 ? { x: -2, z: 2 } : step === 2 ? { x: 0, z: -2 } : { x: -6, z: -1 };
   const posH = step === 1 ? { x: 1, z: 4 } : posP;
-  const { pMesh, hMesh } = createPanelAndHole(getShapePoints('P_ISO'), posP, 0, posH, 0, false, 'tutorial_panel');
+  const { pMesh, hMesh } = createPanelAndHole(getShapePoints('TRI_ISO'), posP, 0, posH, 0, false, 'tutorial_panel');
   if (step === 2 || step === 3) {
     pivot.position.set(0, 0, 0);
     pivot.rotation.set(0, 0, 0);
@@ -1513,12 +1627,12 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
         if (++finishedCount >= matchedPairs.length) {
           if (needImmediateRefill && spawnBossPanelAndHolePair()) {
             if (gameState.bossSpawnCountdown <= 0) {
-              gameState.bossSpawnCountdown = hasBossRule('rule_rapid_spawn') ? 2 : 3;
+              gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
             }
             updateBossHUD();
             showMessage('👹 全パネル消滅により新たなパネルとホールが補充されました！');
           } else if (needCountdownRefill && spawnBossPanelAndHolePair()) {
-            gameState.bossSpawnCountdown = hasBossRule('rule_rapid_spawn') ? 2 : 3;
+            gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
             updateBossHUD();
             showMessage('👹 盤面が空いたため待機中のパネルとホールが出現しました！');
           }
@@ -1602,9 +1716,10 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
   const id = u.id;
   if (id === 60) {
     // キャッシュ済み（プレビュー時算出）の転送先があれば再利用し、乱数を再消費しない [P1-25]
+    const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
     const dest = (ctxOverride?.teleportDest && ctxOverride.targetPanel === targetPanel)
       ? ctxOverride.teleportDest
-      : findValidRandomTeleportTransform(targetPanel, gameState.panelMeshes, sRnd);
+      : findValidRandomTeleportTransform(targetPanel, blockers, sRnd);
     if (!dest) {
       showMessage('有効な転送先が見つかりませんでした', true);
       playErrorSound();
@@ -1902,7 +2017,8 @@ function handleCardClick(clicked) {
     if (u.id === 60) {
       const visiblePanels = gameState.panelMeshes.filter(p => p.visible);
       if (visiblePanels.length === 1) {
-        const dest = findValidRandomTeleportTransform(visiblePanels[0], gameState.panelMeshes, sRnd);
+        const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
+        const dest = findValidRandomTeleportTransform(visiblePanels[0], blockers, sRnd);
         if (!dest) {
           playErrorSound();
           resetTargetingUI();
@@ -2064,10 +2180,11 @@ $('confirm-btn').onclick = () => {
     return;
   }
   let hasCollision = false;
+  const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
   if (u.hasPierce) {
-    hasCollision = checkFinalOverlap(targetPanel, endPos, endQuat, gameState.panelMeshes, false, typeof endScale !== 'undefined' ? endScale : null);
+    hasCollision = checkFinalOverlap(targetPanel, endPos, endQuat, blockers, false, typeof endScale !== 'undefined' ? endScale : null);
   } else {
-    hasCollision = u.type === 'reflect' ? checkReflectCollision(targetPanel, gameState.rotCenter, u.axisType, gameState.panelMeshes) : checkSweepCollision(targetPanel, startPos, endPos, startQuat, endQuat, gameState.panelMeshes, gameState.rotCenter, rotAxis, rotAngle);
+    hasCollision = u.type === 'reflect' ? checkReflectCollision(targetPanel, gameState.rotCenter, u.axisType, blockers) : checkSweepCollision(targetPanel, startPos, endPos, startQuat, endQuat, blockers, gameState.rotCenter, rotAxis, rotAngle);
   }
   if (hasCollision) {
     playErrorSound();
@@ -2160,7 +2277,7 @@ function executeNextTurn() {
     if (gameState.bossSpawnCountdown <= 0) {
       const visiblePairs = gameState.panelMeshes.filter(p => p.visible).length;
       if (visiblePairs < 3 && spawnBossPanelAndHolePair()) {
-        gameState.bossSpawnCountdown = hasBossRule('rule_rapid_spawn') ? 2 : 3;
+        gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
         turnEndLogs.push('👹 新たなパネルとホールが出現！');
       } else {
         gameState.bossSpawnCountdown = 0;
@@ -2238,13 +2355,14 @@ function updateBossHUD() {
   if (barEl) barEl.style.width = `${min(100, max(0, (gameState.bossCurrentHP / max(1, gameState.bossMaxHP)) * 100))}%`;
   if (cdEl) cdEl.innerText = max(0, gameState.bossSpawnCountdown);
   if (ruleListEl) {
-    ruleListEl.innerHTML = gameState.bossActiveRules.map(r => `<div class="boss-rule-item"><strong>${r.name}</strong>：${r.desc}</div>`).join('');
+    ruleListEl.innerHTML = gameState.bossActiveRules.map(r => `<div class="boss-rule-item"><strong>${r['ルール名'] || r.name}</strong>：${r['説明文'] || r.desc}</div>`).join('');
   }
 }
 
 function spawnBossPanelAndHolePair() {
+  const stage = getCurrentStageData();
   const visiblePairs = gameState.panelMeshes.filter(p => p.visible).length;
-  if (visiblePairs >= 3) return false;
+  if (visiblePairs >= (stage.maxSpawnPairs || 3)) return false;
   const visPanels = gameState.panelMeshes.filter(p => p.visible);
   const unusedHoles = [...gameState.holeMeshes.filter(h => h.visible)];
   let mirrorRequiredCount = 0;
@@ -2257,55 +2375,59 @@ function spawnBossPanelAndHolePair() {
     if (hIdx === -1 && unusedHoles.length > 0) hIdx = 0;
     if (hIdx !== -1) {
       const [h] = unusedHoles.splice(hIdx, 1);
-      const isSymmetricShape = p.userData.shapeKey === 'P_ISO' || (p.userData.localPoints?.length === 3 && abs(hypot2D(p.userData.localPoints[2].x - p.userData.localPoints[0].x, p.userData.localPoints[2].y - p.userData.localPoints[0].y) - hypot2D(p.userData.localPoints[2].x - p.userData.localPoints[1].x, p.userData.localPoints[2].y - p.userData.localPoints[1].y)) < 1e-4);
-      if (!isSymmetricShape && (p.scale.x < 0) !== (h.scale.x < 0)) mirrorRequiredCount++;
+      const polyMeta = SHAPE_POLYGONS[p.userData.shapeKey];
+      const requiresMirror = polyMeta ? Boolean(polyMeta.requiresMirrorWhenFlipped) : true;
+      if (requiresMirror && (p.scale.x < 0) !== (h.scale.x < 0)) mirrorRequiredCount++;
     }
   }
   const forbidMirrorRequired = mirrorRequiredCount >= 2;
-  const shapeKey = SHAPE_KEYS[M.floor(sRnd() * SHAPE_KEYS.length)];
-  const pts = getShapePoints(shapeKey);
-  const angles = [0, PI / 2, PI, -PI / 2];
-  const tryFindPlacement = (allowHoleOverlap) => {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const rotP = angles[M.floor(sRnd() * 4)];
-      const rotH = angles[M.floor(sRnd() * 4)];
-      const isFlipped = (forbidMirrorRequired && shapeKey !== 'P_ISO') ? false : (sRnd() < 0.5);
-      const px = M.floor(sRnd() * 21) - 10;
-      const pz = M.floor(sRnd() * 21) - 10;
-      const hx = M.floor(sRnd() * 21) - 10;
-      const hz = M.floor(sRnd() * 21) - 10;
-      const tempH = new THREE.Object3D();
-      tempH.rotation.set(PI / 2, 0, rotH);
-      if (isFlipped) tempH.scale.x = -1;
-      tempH.position.set(hx, 0.02, hz);
-      tempH.userData = { localPoints: pts };
-      clampMeshToGrid(tempH);
-      const hVerts = getPanelVertices(tempH).map(v => V2(round(v.x), round(v.z)));
-      const hOutOfBounds = hVerts.some(v => v.x < -10 || v.x > 10 || v.y < -10 || v.y > 10);
-      if (hOutOfBounds || overlapsAnyBoardPolygon(hVerts, gameState.panelMeshes, gameState.holeMeshes, allowHoleOverlap)) continue;
-      const tempP = new THREE.Object3D();
-      tempP.rotation.set(PI / 2, 0, rotP);
-      tempP.position.set(px, 0, pz);
-      tempP.userData = { localPoints: pts };
-      clampMeshToGrid(tempP);
-      const pVerts = getPanelVertices(tempP).map(v => V2(round(v.x), round(v.z)));
-      const pOutOfBounds = pVerts.some(v => v.x < -10 || v.x > 10 || v.y < -10 || v.y > 10);
-      if (pOutOfBounds || polygonsIntersect(pVerts, hVerts) || overlapsAnyBoardPolygon(pVerts, gameState.panelMeshes, gameState.holeMeshes, false)) continue;
-      return {
-        shapeKey,
-        initPos: { x: round(tempP.position.x), z: round(tempP.position.z) },
-        rotP,
-        holePos: { x: round(tempH.position.x), z: round(tempH.position.z) },
-        rotH,
-        isFlipped
-      };
+  const pool = Array.isArray(stage.spawnPoolShapes) && stage.spawnPoolShapes.length > 0
+    ? stage.spawnPoolShapes
+    : SHAPE_KEYS.map(shapeKey => ({
+      shapeKey,
+      distanceBand: 'mid',
+      holeRotation: [0, 90, 180, 270][M.floor(sRnd() * 4)],
+      holeMirror: sRnd() < 0.5,
+    }));
+
+  const filteredPool = forbidMirrorRequired
+    ? pool.filter(sp => !SHAPE_POLYGONS[sp.shapeKey]?.requiresMirrorWhenFlipped || !sp.holeMirror)
+    : pool;
+  const pickSource = filteredPool.length ? filteredPool : pool;
+  const baseSpec = { ...pickSource[M.floor(sRnd() * pickSource.length)] };
+  if (hasBossRule('rule_20') && (baseSpec.holeRotation || 0) === 0) {
+    baseSpec.holeRotation = [90, 180, 270][M.floor(sRnd() * 3)];
+  }
+  if (hasBossRule('rule_21')) {
+    if (forbidMirrorRequired) {
+      const symSpec = pickSource.find(sp => !SHAPE_POLYGONS[sp.shapeKey]?.requiresMirrorWhenFlipped);
+      if (symSpec) Object.assign(baseSpec, symSpec);
     }
-    return null;
-  };
-  const placement = tryFindPlacement(false) || tryFindPlacement(true);
+    baseSpec.holeMirror = true;
+  } else if (forbidMirrorRequired && SHAPE_POLYGONS[baseSpec.shapeKey]?.requiresMirrorWhenFlipped) {
+    baseSpec.holeMirror = false;
+  }
+
+  const placements = solveStagePlacements([baseSpec], {
+    rng: sRnd,
+    existingPanels: gameState.panelMeshes,
+    existingHoles: gameState.holeMeshes,
+    obstacles: gameState.obstacleMeshes,
+    shapeVerticesResolver: getShapeVertices,
+    distanceBands: DISTANCE_BANDS,
+  });
+  const placement = placements?.[0];
   if (!placement) return false;
   const pairId = `boss_pair_${++gameState.bossPairSeq}`;
-  const { pMesh } = createPanelAndHole(getShapePoints(placement.shapeKey), placement.initPos, placement.rotP, placement.holePos, placement.rotH, placement.isFlipped, pairId);
+  const { pMesh } = createPanelAndHole(
+    getShapePoints(placement.shapeKey),
+    placement.initPos,
+    placement.rotP,
+    placement.holePos,
+    placement.rotH,
+    placement.isFlipped,
+    pairId
+  );
   pMesh.userData.shapeKey = placement.shapeKey;
   return true;
 }
@@ -2325,6 +2447,7 @@ function startLastNodeBattle() {
     gameState.totalMulliganCount = 3;
     gameState.persistentDeck = buildInitialDeck();
     gameState.seenEventIds = [];
+    gameState.seenStageIds = [];
     gameState.activeEventState = null;
     gameState.ownedSkills = [];
     gameState.destroyCounter = 0;
@@ -2336,10 +2459,12 @@ function startLastNodeBattle() {
     setBattleHudVisible(true);
   }
   gameState.isBossStage = true;
-  gameState.currentStageIdx = LAST_NODE_STAGE.id;
-  gameState.bossActiveRules = pickBossSpecialRules(2);
-  loadStage(LAST_NODE_STAGE.id, false);
-  $('stage-display').innerText = LAST_NODE_STAGE.name;
+  const curStage = STAGE_DATA.find(s => s.id === gameState.currentStageIdx);
+  if (!curStage || curStage.nodeType !== 'boss') {
+    selectStageIdForNode({ type: 'boss', floor: gameState.currentMapFloor || 18 }, mapCore.totalFloors || 18);
+  }
+  gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
+  loadStage(gameState.currentStageIdx, false);
   showMessage('👹 ラストノード（ボス戦）開始！ゴール達成でボスにダメージを与えよう！');
 }
 
@@ -2372,7 +2497,7 @@ bindBattleViewHooks({
   cancelCardSelection,
   updateCardPositions,
   refreshAllHandCardVisuals,
-  findValidRandomTeleportTransform: panel => findValidRandomTeleportTransform(panel, gameState.panelMeshes, sRnd),
+  findValidRandomTeleportTransform: panel => findValidRandomTeleportTransform(panel, [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])], sRnd),
 });
 
 bindBattleRuleHooks({

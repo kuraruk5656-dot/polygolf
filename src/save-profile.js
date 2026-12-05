@@ -176,6 +176,9 @@ export const RUN_SAVE_STATE_KEYS = [
   'stageStartUndoCount',
   'stageStartMulliganCount',
   'seenEventIds',
+  'seenStageIds',
+  'runDifficulty',
+  'activeUpgradeIds',
 ];
 
 function deepClone(value) {
@@ -595,6 +598,9 @@ export function applyRunSaveToGameState(runSave) {
   gameState.persistentDeck = normalizeDeckEntries(gameState.persistentDeck);
   gameState.stageStartDeck = normalizeDeckEntries(gameState.stageStartDeck);
   if (!Array.isArray(gameState.seenEventIds)) gameState.seenEventIds = [];
+  if (!Array.isArray(gameState.seenStageIds)) gameState.seenStageIds = [];
+  if (typeof gameState.runDifficulty !== 'number') gameState.runDifficulty = 1;
+  if (!Array.isArray(gameState.activeUpgradeIds)) gameState.activeUpgradeIds = [];
   gameState.activeEventState = null;
 
   setStageStartSeed(runSave.seeds.stageStartSeed ?? runSave.seeds.gameSeed, false);

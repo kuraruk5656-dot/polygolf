@@ -3,6 +3,8 @@ import {
   CARD_MASTER,
   SKILL_MASTER,
   KEYWORD_MASTER,
+  STAGE_DATA,
+  getDifficultyConfig,
 } from './masters.js';
 import {
   sRnd,
@@ -64,8 +66,15 @@ export function getEffectiveMaxEnergy() {
 }
 
 export function getEffectiveMaxTurns(baseMaxTurns) {
-  const delta = countSkill(30) * 1 + countSkill(31) * 2 - countSkill(17) * 2;
-  return max(1, baseMaxTurns + delta);
+  const stageData = overlayHooks.getCurrentStageData?.();
+  const resolvedBase = Number.isFinite(Number(baseMaxTurns))
+    ? Number(baseMaxTurns)
+    : Number(stageData?.maxTurns ?? STAGE_DATA[0]?.maxTurns ?? 5);
+  const diffMod = Number(getDifficultyConfig(gameState.runDifficulty ?? 1)?.turnLimitMod || 0);
+  const supMod = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_09') ? 1 : 0;
+  const ruleMod = Array.isArray(gameState.bossActiveRules) && gameState.bossActiveRules.some(r => r.id === 'rule_16') ? -1 : 0;
+  const skillDelta = countSkill(30) * 1 + countSkill(31) * 2 - countSkill(17) * 2;
+  return max(1, resolvedBase + diffMod + supMod + ruleMod + skillDelta);
 }
 
 export function updateTurnUI() {
@@ -412,13 +421,30 @@ export const updateEnergyUI = (forceNeon = false) => {
   }
 };
 
+export const HARD_NODE_TEMP_RARE_BONUS = 15;
+
+/**
+ * ハードノード等のバトル報酬抽選にのみ乗る一時レア補正率を返す（ショップ・休憩・イベントでは 0）
+ */
+export function getActiveTempRareBonus() {
+  return (
+    gameState.currentMapNodeType === 'hard' &&
+    !gameState.activeShopState &&
+    !gameState.activeRestState &&
+    !gameState.activeEventState
+  )
+    ? HARD_NODE_TEMP_RARE_BONUS
+    : 0;
+}
+
 export function rollRarityByRate(currentRareRate, excludeRare = false) {
   if (excludeRare) {
     return (sRnd() * 100) < 70 ? 'common' : 'strange';
   }
+  const rate = min(100, max(0, currentRareRate));
   const r = sRnd() * 100;
-  const commonThresh = max(0, 70 - currentRareRate);
-  const strangeThresh = commonThresh + 30;
+  const commonThresh = max(0, 70 - rate);
+  const strangeThresh = min(100, commonThresh + 30);
   if (r < commonThresh) return 'common';
   if (r < strangeThresh) return 'strange';
   return 'rare';
@@ -429,14 +455,37 @@ export function getNextRareDropRate(currentRareRate, choices, rarKey = 'レア�
   return hasRare ? 0 : min(70, currentRareRate + 10);
 }
 
-export function drawRandomSkillChoices(count = 3, maxRare = 1) {
+/**
+ * 提示された報酬候補に基づき、レアリティ出現率（RARE当選時は0%リセット、非当選時は+10%）を更新する（[P1-16]）
+ */
+export function advanceRarityRate(type, choices, rarKey = 'レアリティ') {
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+  if (type === 'skill') {
+    gameState.skillRareDropRate = getNextRareDropRate(gameState.skillRareDropRate || 0, choices, rarKey);
+    overlayHooks.updateDebugDropRateUI();
+    return gameState.skillRareDropRate;
+  }
+  if (type === 'card') {
+    gameState.cardRareDropRate = getNextRareDropRate(gameState.cardRareDropRate || 0, choices, rarKey);
+    overlayHooks.updateDebugDropRateUI();
+    return gameState.cardRareDropRate;
+  }
+  return null;
+}
+
+export function drawRandomSkillChoices(count = 3, maxRare = 1, options = {}) {
   const sourcePool = overlayHooks.getSkillPool().filter(s => !hasSkill(s.id));
+  const upgrades = Array.isArray(gameState.activeUpgradeIds) ? gameState.activeUpgradeIds : [];
+  const resolvedCount = (count === 3 && upgrades.includes('sup_13')) ? 4 : count;
+  const tempRareBonus = options.tempRareBonus !== undefined ? Number(options.tempRareBonus) : getActiveTempRareBonus();
+  const advanceRate = options.advanceRate !== undefined ? Boolean(options.advanceRate) : true;
   const picked = [];
   const usedIds = new Set();
-  const currentRate = gameState.skillRareDropRate;
+  const baseRate = gameState.skillRareDropRate || 0;
+  const effectiveRate = min(70, max(0, baseRate + tempRareBonus));
   let rareCount = 0;
-  for (let i = 0; i < count && usedIds.size < sourcePool.length; i++) {
-    const targetRar = rollRarityByRate(currentRate, rareCount >= maxRare);
+  for (let i = 0; i < resolvedCount && usedIds.size < sourcePool.length; i++) {
+    const targetRar = rollRarityByRate(effectiveRate, rareCount >= maxRare);
     let rarPool = sourcePool.filter(s => s['レアリティ'] === targetRar && !usedIds.has(s.id));
     if (!rarPool.length) {
       const nonRarePool = sourcePool.filter(s => s['レアリティ'] !== 'rare' && !usedIds.has(s.id));
@@ -447,19 +496,25 @@ export function drawRandomSkillChoices(count = 3, maxRare = 1) {
     usedIds.add(choice.id);
     picked.push(choice);
   }
-  gameState.skillRareDropRate = getNextRareDropRate(currentRate, picked, 'レアリティ');
-  overlayHooks.updateDebugDropRateUI();
+  if (advanceRate) {
+    advanceRarityRate('skill', picked, 'レアリティ');
+  }
   return picked;
 }
 
-export function drawRandomCardChoices(count = 3, maxRare = 1) {
+export function drawRandomCardChoices(count = 3, maxRare = 1, options = {}) {
   const nonStatus = overlayHooks.getCardPool();
+  const upgrades = Array.isArray(gameState.activeUpgradeIds) ? gameState.activeUpgradeIds : [];
+  const resolvedCount = (count === 3 && upgrades.includes('sup_12')) ? 4 : count;
+  const tempRareBonus = options.tempRareBonus !== undefined ? Number(options.tempRareBonus) : getActiveTempRareBonus();
+  const advanceRate = options.advanceRate !== undefined ? Boolean(options.advanceRate) : true;
   const picked = [];
   const usedIds = new Set();
-  const currentRate = gameState.cardRareDropRate;
+  const baseRate = gameState.cardRareDropRate || 0;
+  const effectiveRate = min(70, max(0, baseRate + tempRareBonus));
   let rareCount = 0;
-  for (let i = 0; i < count; i++) {
-    const targetRar = rollRarityByRate(currentRate, rareCount >= maxRare);
+  for (let i = 0; i < resolvedCount && usedIds.size < nonStatus.length; i++) {
+    const targetRar = rollRarityByRate(effectiveRate, rareCount >= maxRare);
     let rarPool = nonStatus.filter(c => c['レアリティ'] === targetRar && !usedIds.has(c.id));
     if (!rarPool.length) {
       const nonRarePool = nonStatus.filter(c => c['レアリティ'] !== 'rare' && !usedIds.has(c.id));
@@ -480,8 +535,9 @@ export function drawRandomCardChoices(count = 3, maxRare = 1) {
     usedIds.add(selected.id);
     picked.push(parseCardAttributes(selected));
   }
-  gameState.cardRareDropRate = getNextRareDropRate(currentRate, picked, 'レアリティ');
-  overlayHooks.updateDebugDropRateUI();
+  if (advanceRate) {
+    advanceRarityRate('card', picked, 'レアリティ');
+  }
   return picked;
 }
 
@@ -904,25 +960,41 @@ export function closeSkillSelectModal() {
   gameState.skillSelectSkipHandler = null;
 }
 
-export function openSkillDraftModal({ title = '✨ スキルを選択', sub = '獲得するスキルを1つ選んでください（スキップ可）', onComplete = null, choices: presetChoices = null, isSkippable = true }) {
+export function openSkillDraftModal({
+  title = '✨ スキルを選択',
+  sub = '獲得するスキルを1つ選んでください（スキップ可）',
+  onComplete = null,
+  choices: presetChoices = null,
+  isSkippable = true,
+  tempRareBonus = undefined,
+  advanceRate = true,
+}) {
   hideKwTooltip();
   closeSystemMenu();
-  const choices = presetChoices || drawRandomSkillChoices(3);
+  const choices = presetChoices || drawRandomSkillChoices(3, 1, { tempRareBonus, advanceRate: false });
   if (!choices.length && !isSkippable) {
     onComplete?.(null);
     return;
   }
+  let rateCommitted = false;
+  const commitRateOnce = () => {
+    if (rateCommitted || !advanceRate || presetChoices) return;
+    rateCommitted = true;
+    advanceRarityRate('skill', choices, 'レアリティ');
+  };
   skillSelectTitle.innerText = title;
   skillSelectSub.innerText = sub;
   skillSelectGrid.innerHTML = '';
   skillSelectSkip.style.display = isSkippable ? 'inline-block' : 'none';
   skillSelectSkip.innerText = 'スキップ';
   gameState.skillSelectSkipHandler = () => {
+    commitRateOnce();
     closeSkillSelectModal();
     onComplete?.(null);
   };
   choices.forEach(sk => {
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
+      commitRateOnce();
       closeSkillSelectModal();
       overlayHooks.acquireSkill(chosen, () => onComplete?.(chosen));
     }, true));
@@ -1216,12 +1288,19 @@ $('card-select-cancel').onclick = () => {
   cancelCb?.();
 };
 
-export function openCardRewardSequence(remainingRewards, onAllDone) {
+export function openCardRewardSequence(remainingRewards, onAllDone, options = {}) {
   if (remainingRewards <= 0) {
     onAllDone?.();
     return;
   }
-  const choices = drawRandomCardChoices(3);
+  const { tempRareBonus = undefined, advanceRate = true } = options;
+  const choices = drawRandomCardChoices(3, 1, { tempRareBonus, advanceRate: false });
+  let rateCommitted = false;
+  const commitRateOnce = () => {
+    if (rateCommitted || !advanceRate) return;
+    rateCommitted = true;
+    advanceRarityRate('card', choices, 'レアリティ');
+  };
   const isDouble = hasSkill(57);
   openCardSelectModal({
     title: isDouble ? `🃏 カード報酬（残り${remainingRewards}回）` : '🃏 カード報酬 - デッキに1枚追加',
@@ -1229,11 +1308,13 @@ export function openCardRewardSequence(remainingRewards, onAllDone) {
     items: choices.map((c, idx) => ({ cardData: c, ref: idx })),
     isRewardMode: true,
     onCancel: () => {
-      openCardRewardSequence(remainingRewards - 1, onAllDone);
+      commitRateOnce();
+      openCardRewardSequence(remainingRewards - 1, onAllDone, options);
     },
     onSelect: (_, chosenCard) => {
       gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
-      openCardRewardSequence(remainingRewards - 1, onAllDone);
+      commitRateOnce();
+      openCardRewardSequence(remainingRewards - 1, onAllDone, options);
     }
   });
 }
@@ -1311,8 +1392,14 @@ const clearRewardModal = $('clear-reward-modal');
 const clearRewardList = $('clear-reward-list');
 const clearRewardBonusBox = $('clear-reward-bonus-box');
 const clearRewardProceedBtn = $('clear-reward-proceed-btn');
+let activeClearRewardItems = [];
 
 export function closeClearRewardModal() {
+  const pendingItems = activeClearRewardItems;
+  activeClearRewardItems = [];
+  pendingItems.forEach(item => {
+    item?.commitRarityRate?.();
+  });
   hideKwTooltip();
   if (clearRewardModal) clearRewardModal.style.display = 'none';
   if (clearRewardList) clearRewardList.innerHTML = '';
@@ -1322,6 +1409,7 @@ export function closeClearRewardModal() {
 export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
   hideKwTooltip();
   closeSystemMenu();
+  activeClearRewardItems = Array.isArray(rewards) ? rewards : [];
   gameState.clearRewardOnProceed = onProceed;
   if (bonusLogs.length > 0) {
     clearRewardBonusBox.style.display = 'block';

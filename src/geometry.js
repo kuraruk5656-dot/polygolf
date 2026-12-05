@@ -240,8 +240,8 @@ export function triangulatePolygon(poly) {
   return tris.filter(t => abs(cross2(t[0], t[1], t[2])) >= GEOM_EPS);
 }
 
-/** 2つの三角形が正の面積で重なるか（辺・頂点の接触のみは重ならない扱い）を SAT で厳密判定する */
-function trianglesOverlap(t1, t2) {
+/** 2つの三角形が重なるか（margin > 0 なら辺・頂点接触を除外、margin < 0 なら接触も検出）を SAT で厳密判定する */
+function trianglesOverlap(t1, t2, margin = GEOM_EPS) {
   for (const tri of [t1, t2]) {
     for (let i = 0; i < 3; i++) {
       const a = tri[i];
@@ -263,7 +263,7 @@ function trianglesOverlap(t1, t2) {
         min2 = min(min2, d);
         max2 = max(max2, d);
       }
-      if (max1 <= min2 + GEOM_EPS || max2 <= min1 + GEOM_EPS) return false;
+      if (max1 <= min2 + margin || max2 <= min1 + margin) return false;
     }
   }
   return true;
@@ -276,24 +276,58 @@ const triBox = t => ({
   maxY: max(t[0].y, t[1].y, t[2].y),
 });
 
-/**
- * 2つの2D多角形 polyA と polyB の面積が重なるか（単なる辺・頂点接触は許容）判定する。
- * 耳切り法で三角形分割 → 全三角形ペアを SAT で判定するため、
- * 同一座標・同一形状の完全一致や、凹図形への包含でも偽陰性が発生しない（[P1-22]）。
- */
-export function polygonsIntersect(polyA, polyB) {
+function polygonsOverlapWithMargin(polyA, polyB, margin = GEOM_EPS) {
   if (!polyA || !polyB || polyA.length < 3 || polyB.length < 3) return false;
   const trisA = triangulatePolygon(polyA).map(t => ({ t, box: triBox(t) }));
   if (!trisA.length) return false;
   const trisB = triangulatePolygon(polyB).map(t => ({ t, box: triBox(t) }));
   for (const a of trisA) {
     for (const b of trisB) {
-      if (a.box.maxX <= b.box.minX + GEOM_EPS || b.box.maxX <= a.box.minX + GEOM_EPS) continue;
-      if (a.box.maxY <= b.box.minY + GEOM_EPS || b.box.maxY <= a.box.minY + GEOM_EPS) continue;
-      if (trianglesOverlap(a.t, b.t)) return true;
+      if (a.box.maxX <= b.box.minX + margin || b.box.maxX <= a.box.minX + margin) continue;
+      if (a.box.maxY <= b.box.minY + margin || b.box.maxY <= a.box.minY + margin) continue;
+      if (trianglesOverlap(a.t, b.t, margin)) return true;
     }
   }
   return false;
+}
+
+/**
+ * 2つの2D多角形 polyA と polyB の面積が重なるか（単なる辺・頂点接触は許容）判定する。
+ * 耳切り法で三角形分割 → 全三角形ペアを SAT で判定するため、
+ * 同一座標・同一形状の完全一致や、凹図形への包含でも偽陰性が発生しない（[P1-22]）。
+ */
+export function polygonsIntersect(polyA, polyB) {
+  return polygonsOverlapWithMargin(polyA, polyB, GEOM_EPS);
+}
+
+/**
+ * 2つの2D多角形 polyA と polyB が面積重複または辺・頂点接触しているか判定する（妨害フィールド回避用）
+ */
+export function polygonsTouchOrIntersect(polyA, polyB, touchEps = 0.05) {
+  return polygonsOverlapWithMargin(polyA, polyB, -abs(touchEps));
+}
+
+/**
+ * 多角形を重心方向へ微小量 inset だけ縮小したポリゴンを返す（穴4近傍などの緩和判定用）
+ */
+export function insetPolygonTowardCentroid(poly, inset = 0.08) {
+  if (!poly || poly.length < 3) return poly || [];
+  let cx = 0;
+  let cy = 0;
+  for (const p of poly) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= poly.length;
+  cy /= poly.length;
+  return poly.map(p => {
+    const dx = cx - p.x;
+    const dy = cy - p.y;
+    const len = M.sqrt(dx * dx + dy * dy);
+    if (len < 1e-6) return V2(p.x, p.y);
+    const step = min(inset, len * 0.35);
+    return V2(p.x + (dx / len) * step, p.y + (dy / len) * step);
+  });
 }
 
 /**
@@ -584,4 +618,235 @@ export function findValidRandomTeleportTransform(targetPanel, otherPanels, rng) 
   const pick = valid[min(valid.length - 1, M.floor(rng() * valid.length))];
   const pose = poses[pick.poseIdx];
   return { pos: V3(pick.x, 0, pick.z), quat: pose.quat.clone(), scale: pose.scale.clone() };
+}
+
+function polyAABB2D(pts) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+function polyCentroid2D(pts) {
+  let cx = 0;
+  let cy = 0;
+  for (const p of pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  return { x: cx / pts.length, y: cy / pts.length };
+}
+
+function boxOverlaps(a, b, pad = 0) {
+  return !(a.maxX <= b.minX - pad || b.maxX <= a.minX - pad || a.maxY <= b.minY - pad || b.maxY <= a.minY - pad);
+}
+
+/**
+ * 妨害フィールド定義（Mesh / 矩形 / 2D頂点配列）を 2D ポリゴン配列へ正規化する
+ */
+export function normalizeObstaclePolygons2D(obstacles) {
+  return (obstacles || []).map(obs => {
+    if (Array.isArray(obs)) {
+      return obs.map(p => V2(p.x ?? p[0], p.y ?? p.z ?? p[1]));
+    }
+    if (obs?.userData?.localPoints) {
+      return getPanelVertices(obs).map(v => V2(round(v.x), round(v.z)));
+    }
+    if (obs && typeof obs.x === 'number' && typeof obs.z === 'number' && typeof obs.width === 'number') {
+      const h = obs.height ?? obs.depth ?? 1;
+      return [V2(obs.x, obs.z), V2(obs.x + obs.width, obs.z), V2(obs.x + obs.width, obs.z + h), V2(obs.x, obs.z + h)];
+    }
+    if (obs && typeof obs.minX === 'number' && typeof obs.maxX === 'number') {
+      return [V2(obs.minX, obs.minZ), V2(obs.maxX, obs.minZ), V2(obs.maxX, obs.maxZ), V2(obs.minX, obs.maxZ)];
+    }
+    return null;
+  }).filter(p => p && p.length >= 3);
+}
+
+/**
+ * 穴（ゴール）の4近傍 (±1, 0), (0, ±1) について、少なくとも1方向が盤面内で妨害フィールドと重ならないか（緩和SAT判定）を検証する
+ */
+export function hasOpenHole4Neighbor(hVerts, obstacleEntries, gridLimit = 10) {
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (const [dx, dz] of dirs) {
+    const shifted = hVerts.map(v => V2(v.x + dx, v.y + dz));
+    const sb = polyAABB2D(shifted);
+    if (sb.minX < -gridLimit || sb.maxX > gridLimit || sb.minY < -gridLimit || sb.maxY > gridLimit) continue;
+    const relaxed = insetPolygonTowardCentroid(shifted, 0.08);
+    const blocked = obstacleEntries.some(o => boxOverlaps(sb, o.box, 0) && polygonsIntersect(relaxed, o.poly));
+    if (!blocked) return true;
+  }
+  return false;
+}
+
+const normalizeQuarterAngle = rad => {
+  const step = PI / 2;
+  const k = ((round(rad / step) % 4) + 4) % 4;
+  return [0, PI / 2, PI, -PI / 2][k];
+};
+
+function computeLocalShape2D(localPts, rot, isFlipped) {
+  const obj = new THREE.Object3D();
+  obj.rotation.set(PI / 2, 0, rot);
+  if (isFlipped) obj.scale.x = -1;
+  obj.position.set(0, 0, 0);
+  obj.userData = { localPoints: localPts };
+  obj.updateMatrixWorld(true);
+  return getPanelVertices(obj).map(v => V2(round(v.x), round(v.z)));
+}
+
+/**
+ * 初期自動配置ソルバー（距離3段階・妨害フィールド回避・穴4近傍緩和判定対応）
+ * @param {Array<{shapeKey: string, distanceBand: string, holeRotation?: number, holeMirror?: boolean}>} shapeSpecs
+ * @param {object} options
+ * @returns {Array<{shapeKey: string, initPos: {x:number, z:number}, rotP: number, holePos: {x:number, z:number}, rotH: number, isFlipped: boolean, pVerts: THREE.Vector2[], hVerts: THREE.Vector2[]}>}
+ */
+export function solveStagePlacements(shapeSpecs, options = {}) {
+  const {
+    rng,
+    existingPanels = [],
+    existingHoles = [],
+    obstacles = [],
+    shapeVerticesResolver,
+    distanceBands,
+    gridLimit = 10,
+  } = options;
+
+  if (typeof rng !== 'function') {
+    throw new TypeError('solveStagePlacements: rng（疑似乱数生成関数）の指定が必須です');
+  }
+  if (typeof shapeVerticesResolver !== 'function') {
+    throw new TypeError('solveStagePlacements: shapeVerticesResolver の指定が必須です');
+  }
+  if (!Array.isArray(shapeSpecs) || shapeSpecs.length === 0) return [];
+
+  const defaultBands = distanceBands || {
+    near: { minDist: 6, maxDist: 10 },
+    mid: { minDist: 11, maxDist: 16 },
+    far: { minDist: 17, maxDist: 26 },
+  };
+  const bandWeight = { far: 3, mid: 2, near: 1 };
+  const order = shapeSpecs.map((s, idx) => ({ s, idx })).sort((a, b) => (bandWeight[b.s.distanceBand] || 1) - (bandWeight[a.s.distanceBand] || 1));
+
+  const obstacleEntries = normalizeObstaclePolygons2D(obstacles).map(poly => ({ poly, box: polyAABB2D(poly) }));
+  const occupiedPanels = (existingPanels || [])
+    .filter(p => p && p.visible !== false)
+    .map(p => {
+      const poly = Array.isArray(p) ? p : getPanelVertices(p).map(v => V2(round(v.x), round(v.z)));
+      return { poly, box: polyAABB2D(poly) };
+    });
+  const occupiedHoles = (existingHoles || [])
+    .filter(h => h && h.visible !== false)
+    .map(h => {
+      const poly = Array.isArray(h) ? h : getPanelVertices(h).map(v => V2(round(v.x), round(v.z)));
+      return { poly, box: polyAABB2D(poly) };
+    });
+
+  const angles = [0, PI / 2, PI, -PI / 2];
+  const results = new Array(shapeSpecs.length);
+
+  for (const { s: spec, idx } of order) {
+    const rawVerts = shapeVerticesResolver(spec.shapeKey);
+    const localPts = rawVerts.map(p => V2(p.x ?? p[0], p.y ?? p[1]));
+    const rotP = angles[min(3, M.floor(rng() * 4))];
+    const isFlipped = Boolean(spec.holeMirror);
+    const holeRotRad = ((Number(spec.holeRotation) || 0) * PI) / 180;
+    const rotH = normalizeQuarterAngle((isFlipped ? -rotP : rotP) + holeRotRad);
+
+    const baseP = computeLocalShape2D(localPts, rotP, false);
+    const baseH = computeLocalShape2D(localPts, rotH, isFlipped);
+    const boxP = polyAABB2D(baseP);
+    const boxH = polyAABB2D(baseH);
+    const centP = polyCentroid2D(baseP);
+    const centH = polyCentroid2D(baseH);
+
+    const band = defaultBands[spec.distanceBand] || defaultBands.mid || { minDist: 6, maxDist: 16 };
+
+    const buildCandidates = (base, box, cent, checkBlockedFn) => {
+      const list = [];
+      for (let x = -gridLimit - box.minX; x <= gridLimit - box.maxX; x++) {
+        for (let z = -gridLimit - box.minY; z <= gridLimit - box.maxY; z++) {
+          const movedBox = { minX: box.minX + x, maxX: box.maxX + x, minY: box.minY + z, maxY: box.maxY + z };
+          const poly = base.map(v => V2(v.x + x, v.y + z));
+          if (checkBlockedFn(poly, movedBox)) continue;
+          list.push({ x, z, poly, box: movedBox, cx: cent.x + x, cz: cent.y + z });
+        }
+      }
+      return list;
+    };
+
+    const runPass = ({ touchObstacles, holeInset, requireNeighbor, distMargin }) => {
+      const pCands = buildCandidates(baseP, boxP, centP, (poly, b) => {
+        for (const o of obstacleEntries) {
+          if (boxOverlaps(b, o.box, touchObstacles ? 0.1 : 0)) {
+            if (touchObstacles ? polygonsTouchOrIntersect(poly, o.poly) : polygonsIntersect(poly, o.poly)) return true;
+          }
+        }
+        for (const ep of occupiedPanels) {
+          if (boxOverlaps(b, ep.box, 0) && polygonsIntersect(poly, ep.poly)) return true;
+        }
+        return false;
+      });
+      if (!pCands.length) return null;
+
+      const hCands = buildCandidates(baseH, boxH, centH, (poly, b) => {
+        for (const o of obstacleEntries) {
+          if (boxOverlaps(b, o.box, touchObstacles ? 0.1 : 0)) {
+            if (touchObstacles ? polygonsTouchOrIntersect(poly, o.poly) : polygonsIntersect(poly, o.poly)) return true;
+          }
+        }
+        const relaxedH = holeInset > 0 ? insetPolygonTowardCentroid(poly, holeInset) : poly;
+        for (const eh of occupiedHoles) {
+          if (boxOverlaps(b, eh.box, 0) && polygonsIntersect(relaxedH, eh.poly)) return true;
+        }
+        if (requireNeighbor && obstacleEntries.length > 0 && !hasOpenHole4Neighbor(poly, obstacleEntries, gridLimit)) {
+          return true;
+        }
+        return false;
+      });
+      if (!hCands.length) return null;
+
+      const minD = max(3.5, band.minDist - distMargin);
+      const maxD = band.maxDist + distMargin;
+      const validPairs = [];
+
+      for (const p of pCands) {
+        for (const h of hCands) {
+          const dist = abs(p.cx - h.cx) + abs(p.cz - h.cz);
+          if (dist < minD || dist > maxD) continue;
+          if (boxOverlaps(p.box, h.box, 0) && polygonsIntersect(p.poly, h.poly)) continue;
+          validPairs.push({ p, h });
+        }
+      }
+      if (!validPairs.length) return null;
+      return validPairs[min(validPairs.length - 1, M.floor(rng() * validPairs.length))];
+    };
+
+    const chosen =
+      runPass({ touchObstacles: true, holeInset: 0.06, requireNeighbor: true, distMargin: 0.5 }) ||
+      runPass({ touchObstacles: false, holeInset: 0.12, requireNeighbor: true, distMargin: 0.5 }) ||
+      runPass({ touchObstacles: false, holeInset: 0.15, requireNeighbor: false, distMargin: 4.0 }) ||
+      runPass({ touchObstacles: false, holeInset: 0.25, requireNeighbor: false, distMargin: 30.0 });
+
+    if (!chosen) return null;
+
+    occupiedPanels.push({ poly: chosen.p.poly, box: chosen.p.box });
+    occupiedHoles.push({ poly: chosen.h.poly, box: chosen.h.box });
+    results[idx] = {
+      shapeKey: spec.shapeKey,
+      initPos: { x: chosen.p.x, z: chosen.p.z },
+      rotP,
+      holePos: { x: chosen.h.x, z: chosen.h.z },
+      rotH,
+      isFlipped,
+      pVerts: chosen.p.poly,
+      hVerts: chosen.h.poly,
+    };
+  }
+
+  return results;
 }

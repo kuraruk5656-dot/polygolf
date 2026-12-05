@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { SHAPE_POLYGONS } from './masters.js';
+import { getShapeVertices } from './masters.js';
 import {
   playSE,
   playSound,
@@ -81,7 +81,8 @@ export function bindBattleViewHooks(hooks = {}) {
   Object.assign(viewHooks, hooks);
 }
 
-export const getShapePoints = key => (SHAPE_POLYGONS[key] || SHAPE_POLYGONS.P_ISO).map(([x, y]) => V2(x, y));
+const LEGACY_SHAPE_KEY_MAP = { P_ISO: 'TRI_ISO', P_CON: 'QUAD_CONCAVE' };
+export const getShapePoints = key => getShapeVertices(LEGACY_SHAPE_KEY_MAP[key] || key).map(([x, y]) => V2(x, y));
 
 export const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x050510, 0.015);
@@ -919,8 +920,52 @@ export function clearBoardMeshes() {
   };
   gameState.panelMeshes.forEach(disposeBoardObject);
   gameState.holeMeshes.forEach(disposeBoardObject);
+  (gameState.obstacleMeshes || []).forEach(disposeBoardObject);
   gameState.panelMeshes = [];
   gameState.holeMeshes = [];
+  gameState.obstacleMeshes = [];
+}
+
+/**
+ * 妨害フィールド（1×1 / 1×4 / 3×3 等の進入・重複禁止ゾーン）を盤面に生成する
+ */
+export function createObstacleFieldMesh(width, height, x, z) {
+  const pts = [V2(0, 0), V2(width, 0), V2(width, height), V2(0, height)];
+  const shape = new THREE.Shape(pts);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false });
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0xff4757,
+    emissive: 0xff3b30,
+    emissiveIntensity: 0.45,
+    metalness: 0.35,
+    roughness: 0.25,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.set(PI / 2, 0, 0);
+  mesh.position.set(x, 0, z);
+  const edgeLines = new THREE.LineSegments(
+    new THREE.EdgesGeometry(geo),
+    new THREE.LineBasicMaterial({ color: 0xff9f43, transparent: true, opacity: 0.9 })
+  );
+  const rim = createNeonFrameRibbon(pts, 0.08, 0.2, 0xff4757, 0.75);
+  rim.userData.surfaceHeight = 0.2;
+  mesh.add(edgeLines, rim);
+  mesh.userData = {
+    isObstacle: true,
+    width,
+    height,
+    localPoints: pts,
+    edgeLines,
+    rimRibbon: rim,
+  };
+  strictSnap(mesh);
+  scene.add(mesh);
+  if (!Array.isArray(gameState.obstacleMeshes)) gameState.obstacleMeshes = [];
+  gameState.obstacleMeshes.push(mesh);
+  return mesh;
 }
 export const sharedDotGeo = new THREE.RingGeometry(0.08, 0.17, 20);
 
@@ -1000,10 +1045,10 @@ export function createPanelAndHole(points, initPos, rotP, holePos, rotH, isFlipp
 export const titleDemoGroup = new THREE.Group();
 boardGroup.add(titleDemoGroup);
 [
-  { key: 'P_ISO', x: -6, z: 5, rot: 0, isFlipped: false, isPanel: true },
-  { key: 'P_ISO', x: 2, z: -2, rot: PI / 2, isFlipped: false, isPanel: false },
-  { key: 'P_CON', x: 6, z: 5, rot: PI, isFlipped: false, isPanel: true },
-  { key: 'P_CON', x: -2, z: -3, rot: 0, isFlipped: true, isPanel: false }
+  { key: 'TRI_ISO', x: -6, z: 5, rot: 0, isFlipped: false, isPanel: true },
+  { key: 'TRI_ISO', x: 2, z: -2, rot: PI / 2, isFlipped: false, isPanel: false },
+  { key: 'QUAD_CONCAVE', x: 6, z: 5, rot: PI, isFlipped: false, isPanel: true },
+  { key: 'QUAD_CONCAVE', x: -2, z: -3, rot: 0, isFlipped: true, isPanel: false }
 ].forEach(item => {
   const pts = getShapePoints(item.key);
   if (item.isPanel) {
@@ -2403,8 +2448,9 @@ export function applyRotateCenterSelectionUI(cur, u) {
   const rad = is180 ? PI : PI / 2;
   $('cw-btn').querySelector('span').innerText = `-${deg}°`;
   $('ccw-btn').querySelector('span').innerText = `${deg}°`;
-  const cwValid = checkRotateDirectionValid(gameState.selectedPanel, cur, -rad, u.hasPierce, gameState.panelMeshes);
-  const ccwValid = checkRotateDirectionValid(gameState.selectedPanel, cur, rad, u.hasPierce, gameState.panelMeshes);
+  const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
+  const cwValid = checkRotateDirectionValid(gameState.selectedPanel, cur, -rad, u.hasPierce, blockers);
+  const ccwValid = checkRotateDirectionValid(gameState.selectedPanel, cur, rad, u.hasPierce, blockers);
   if (cwValid && !ccwValid) {
     gameState.selectedRotDir = 'cw';
     $('cw-btn').classList.add('selected');

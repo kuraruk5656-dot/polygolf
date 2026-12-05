@@ -23,6 +23,9 @@ import {
   isStatusCard,
 } from './masters.js';
 import {
+  selectStageIdForNode,
+} from './battle-rules.js';
+import {
   hasSkill,
   countSkill,
   updateCreditsUI,
@@ -986,7 +989,7 @@ export function openShopScreen(node) {
   setDisp('skill-hud', 'flex');
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
-  $('stage-display').innerText = `${node.floor}F`;
+  $('stage-display').innerText = `${node.floor}F - SHOP`;
   const lineup = drawShopLineup();
   gameState.activeShopState = {
     floor: node.floor,
@@ -1174,7 +1177,7 @@ export function openRestScreen(node) {
   setDisp('skill-hud', 'flex');
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
-  $('stage-display').innerText = `${node.floor}F`;
+  $('stage-display').innerText = `${node.floor}F - REST`;
   isLeavingRest = false;
   gameState.activeRestState = { floor: node.floor, used: false, chosenId: null };
   const titleEl = $('rest-screen-title');
@@ -1608,7 +1611,7 @@ export function openEventScreen(node) {
   setDisp('skill-hud', 'flex');
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
-  $('stage-display').innerText = `${node.floor}F`;
+  $('stage-display').innerText = `${node.floor}F - EVENT`;
 
   const ev = selectEventForNode(node);
   gameState.activeEventState = { eventId: ev.id, resolved: false };
@@ -1682,7 +1685,7 @@ export function handleMapNodeEnter(node) {
   gameState.currentMapNodeId = node.id;
   gameState.currentMapFloor = node.floor;
   gameState.currentMapNodeType = node.type;
-  $('stage-display').innerText = `${node.floor}F`;
+  $('stage-display').innerText = `${node.floor}F - ${String(node.type || 'normal').toUpperCase()}`;
   const seMap = {
     normal: 'node_normal',
     hard: 'node_hard',
@@ -1698,22 +1701,25 @@ export function handleMapNodeEnter(node) {
     if (!gameState.isMapMode || gameState.currentMapNodeId !== node.id) return;
     switch (node.type) {
       case 'normal': {
-        const idx = node.floor === 1 ? 0 : pickStageIndexFromPool([0, 1, 2], gameState.lastNormalStageIdx);
-        gameState.lastNormalStageIdx = idx;
-        gameState.currentStageIdx = idx;
-        mapHooks.loadStage(idx, false);
+        const stageId = selectStageIdForNode(node, mapCore.totalFloors);
+        gameState.lastNormalStageIdx = stageId;
+        gameState.currentStageIdx = stageId;
+        mapHooks.loadStage(stageId, false);
         break;
       }
       case 'hard': {
-        const idx = pickStageIndexFromPool([3, 4, 5], gameState.lastHardStageIdx);
-        gameState.lastHardStageIdx = idx;
-        gameState.currentStageIdx = idx;
-        mapHooks.loadStage(idx, false);
+        const stageId = selectStageIdForNode(node, mapCore.totalFloors);
+        gameState.lastHardStageIdx = stageId;
+        gameState.currentStageIdx = stageId;
+        mapHooks.loadStage(stageId, false);
         break;
       }
-      case 'boss':
+      case 'boss': {
+        const stageId = selectStageIdForNode(node, mapCore.totalFloors);
+        gameState.currentStageIdx = stageId;
         mapHooks.startLastNodeBattle();
         break;
+      }
       case 'shop':
         openShopScreen(node);
         break;
