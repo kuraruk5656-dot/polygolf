@@ -391,10 +391,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: .86rem;
+  font-size: .81rem;
   font-weight: 800;
+  white-space: nowrap;
   background: rgba(10, 20, 42, .9);
   border: 1.5px solid #00d2d3;
   color: #ffffff;
@@ -493,7 +494,7 @@
   gap: 10px;
   pointer-events: auto;
   z-index: 32;
-  min-width: 210px
+  min-width: 240px
 }
 
 .boss-hud-card {
@@ -583,7 +584,7 @@
 .boss-hud-card.boss-rules-card {
   border-color: rgba(192, 132, 252, .68);
   box-shadow: 0 6px 22px rgba(0, 0, 0, .7), 0 0 14px rgba(192, 132, 252, .28), inset 0 0 10px rgba(192, 132, 252, .15);
-  max-width: 250px
+  max-width: 340px
 }
 
 .boss-rules-card .boss-hud-label {
@@ -599,12 +600,12 @@
 }
 
 .boss-rule-item {
-  font-size: .78rem;
-  line-height: 1.35;
+  font-size: .75rem;
+  line-height: 1.32;
   color: #f1f5f9;
   background: rgba(255, 255, 255, .06);
   border-left: 3px solid #c084fc;
-  padding: 4px 7px;
+  padding: 4px 8px;
   border-radius: 4px
 }
 
@@ -955,12 +956,12 @@
   z-index: 25;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .75), 0 0 20px rgba(0, 210, 211, .3);
   backdrop-filter: blur(6px);
-  min-width: 176px
+  min-width: 205px
 }
 
 .action-btn {
-  padding: 11px 18px;
-  font-size: 1rem;
+  padding: 10px 16px;
+  font-size: .92rem;
   font-weight: bold;
   border: none;
   border-radius: 8px;
@@ -1110,13 +1111,13 @@
 }
 
 #message {
-  font-size: .92rem;
+  font-size: .85rem;
   color: #e0ffff;
   text-shadow: 0 0 10px rgba(0, 255, 255, .75), 0 2px 4px rgba(0, 0, 0, .95);
   font-weight: 800;
   pointer-events: none;
   text-align: left;
-  line-height: 1.45;
+  line-height: 1.38;
   letter-spacing: .3px;
   margin: 0;
   padding: 0;
@@ -1135,8 +1136,8 @@
   display: none;
   align-items: center;
   gap: 11px;
-  max-width: min(460px, calc(100vw - 32px));
-  padding: 9px 14px;
+  max-width: min(700px, calc(100vw - 290px));
+  padding: 8px 14px;
   border-radius: 12px;
   background: rgba(7, 16, 34, .88);
   border: 1.5px solid rgba(0, 240, 255, .55);
@@ -1342,7 +1343,7 @@ body.shake {
   top: 114px;
   right: 25px;
   bottom: 115px;
-  width: 340px;
+  width: min(400px, 35vw);
   background: rgba(15, 23, 42, .85);
   border: 2px solid rgba(241, 196, 15, .7);
   border-radius: 15px;
@@ -1386,8 +1387,8 @@ body.shake {
 }
 
 #tutorial-text {
-  font-size: 1rem;
-  line-height: 1.7;
+  font-size: .91rem;
+  line-height: 1.6;
   margin: 0;
   color: #e2e8f0
 }
@@ -1405,9 +1406,10 @@ body.shake {
 }
 
 .tut-btn {
-  padding: 12px;
-  font-size: 1rem;
+  padding: 10px 14px;
+  font-size: .92rem;
   font-weight: bold;
+  white-space: nowrap;
   cursor: pointer;
   border: none;
   border-radius: 8px;

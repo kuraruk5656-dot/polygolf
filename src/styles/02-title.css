@@ -27,14 +27,15 @@
 }
 
 .title-menu {
-  gap: 15px;
-  width: 320px
+  gap: 13px;
+  width: min(440px, 92vw)
 }
 
 .title-btn {
-  padding: 16px;
-  font-size: 1.3rem;
+  padding: 13px 22px;
+  font-size: 1.12rem;
   font-weight: bold;
+  white-space: nowrap;
   border: 2px solid #00d2d3;
   border-radius: 50px;
   background: rgba(0, 0, 0, .6);
@@ -91,7 +92,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: .85rem;
+  max-width: min(780px, 94vw);
+  font-size: .82rem;
   color: #bae6fd;
   background: rgba(8, 22, 46, .78);
   border: 1px solid rgba(0, 240, 255, .32);
@@ -112,6 +114,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  max-width: min(780px, 94vw);
   margin-bottom: 16px;
   padding: 6px 16px;
   border-radius: 999px;
@@ -121,12 +124,12 @@
 
 .rank-pill {
   font-weight: 900;
-  font-size: .86rem;
+  font-size: .82rem;
   color: #facc15;
 }
 
 .rank-xp-text {
-  font-size: .82rem;
+  font-size: .8rem;
   color: #cbd5e1;
 }
 

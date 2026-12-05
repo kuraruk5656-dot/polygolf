@@ -1446,8 +1446,8 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
                         <div style="display:flex;align-items:center;gap:12px">
                             <span style="font-size:1.55rem;line-height:1">${item.icon}</span>
                             <div style="text-align:left">
-                                <div style="font-weight:900;font-size:1.02rem;color:${item.claimed ? '#94a3b8' : '#ffffff'}">${labelText}</div>
-                                <div style="font-size:.82rem;color:#cbd5e1;margin-top:2px">${descText}</div>
+                                <div style="font-weight:900;font-size:.96rem;color:${item.claimed ? '#94a3b8' : '#ffffff'}">${labelText}</div>
+                                <div style="font-size:.8rem;color:#cbd5e1;margin-top:2px;line-height:1.38">${descText}</div>
                             </div>
                         </div>
                         <span class="reward-item-badge" style="color:${item.claimed ? '#64748b' : (item.color || '#00ffff')}">

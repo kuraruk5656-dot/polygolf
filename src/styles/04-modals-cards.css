@@ -116,8 +116,8 @@
 }
 
 .pile-modal-box {
-  width: 92%;
-  max-width: min(1380px, 92vw);
+  width: 95%;
+  max-width: min(1440px, 95vw);
   max-height: 86vh;
   background: linear-gradient(160deg, #11203d 0%, #0b1528 100%);
   border: 2px solid #00d2d3;
@@ -125,7 +125,7 @@
   box-shadow: 0 0 40px rgba(0, 210, 211, .4);
   display: flex;
   flex-direction: column;
-  padding: 22px;
+  padding: 18px 22px;
   box-sizing: border-box
 }
 
@@ -141,8 +141,8 @@
 
 .pile-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 14px;
   overflow-y: auto;
   overflow-x: visible;
   padding: 14px 10px;
@@ -167,11 +167,11 @@
 
 .pile-card {
   border-radius: 14px;
-  padding: 12px 11px;
+  padding: 10px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 245px;
+  min-height: 228px;
   position: relative;
   background-color: #132442;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .65);
@@ -273,13 +273,15 @@
 }
 
 .pile-card-name {
-  font-size: .92rem;
+  font-size: .84rem;
   font-weight: 900;
   color: #ffffff;
   letter-spacing: .2px;
   line-height: 1.25;
   text-shadow: 0 1px 4px rgba(0, 0, 0, .8);
-  word-break: keep-all
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pile-card-emblem {
@@ -303,12 +305,12 @@
 }
 
 .pile-card-eff {
-  font-size: .76rem;
+  font-size: .72rem;
   font-weight: 700;
-  line-height: 1.45;
+  line-height: 1.38;
   color: #ffffff;
   background: rgba(8, 16, 32, .94);
-  padding: 8px 8px;
+  padding: 7px 8px;
   border-radius: 9px;
   border: 1.5px solid var(--kind-color, #38bdf8);
   flex: 1;
@@ -373,20 +375,20 @@
 
 .skill-choice-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 14px;
   overflow: visible;
-  padding: 20px 14px;
+  padding: 16px 10px;
   flex: 1
 }
 
 .skill-card {
   border-radius: 16px;
-  padding: 18px 16px;
+  padding: 15px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 242px;
+  min-height: 224px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .65);
   cursor: pointer;
   transition: all .22s cubic-bezier(.175, .885, .32, 1.275);
@@ -464,21 +466,24 @@
 }
 
 .skill-card-title {
-  font-size: 1.1rem;
+  font-size: .98rem;
   font-weight: 900;
   text-align: center;
   color: #ffffff;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-shadow: 0 2px 6px rgba(0, 0, 0, .85)
 }
 
 .skill-card-desc {
-  font-size: .86rem;
+  font-size: .8rem;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 1.44;
   color: #f1f5f9;
   background: rgba(7, 14, 28, .9);
-  padding: 11px 10px;
+  padding: 9px 11px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, .16);
   text-align: center;
@@ -688,25 +693,25 @@
   background: linear-gradient(165deg, #0f1b38 0%, #080f22 100%);
   border: 2px solid #ff7675;
   border-radius: 18px;
-  padding: 26px 32px;
-  max-width: 400px;
-  width: 90%;
+  padding: 24px 30px;
+  max-width: 470px;
+  width: 92%;
   text-align: center;
   box-shadow: 0 0 36px rgba(255, 118, 117, .45), 0 14px 40px rgba(0, 0, 0, .85)
 }
 
 .confirm-quit-title {
-  font-size: 1.28rem;
+  font-size: 1.24rem;
   font-weight: 900;
   color: #ff9ff3;
   margin: 0 0 10px
 }
 
 .confirm-quit-desc {
-  font-size: .94rem;
+  font-size: .88rem;
   color: #e2e8f0;
-  line-height: 1.6;
-  margin: 0 0 22px
+  line-height: 1.55;
+  margin: 0 0 20px
 }
 
 .confirm-quit-actions {
@@ -717,10 +722,11 @@
 
 .confirm-quit-btn {
   flex: 1;
-  padding: 11px 16px;
+  padding: 10px 14px;
   border-radius: 10px;
-  font-size: .96rem;
+  font-size: .9rem;
   font-weight: bold;
+  white-space: nowrap;
   cursor: pointer;
   transition: .2s;
   border: 1.5px solid
@@ -788,14 +794,14 @@
   position: fixed;
   z-index: 600;
   display: none;
-  max-width: 340px;
-  padding: 11px 15px;
+  max-width: 430px;
+  padding: 10px 14px;
   background: rgba(8, 18, 38, .96);
   border: 2px solid #00ffff;
   border-radius: 12px;
   color: #fff;
-  font-size: .95rem;
-  line-height: 1.55;
+  font-size: .85rem;
+  line-height: 1.46;
   box-shadow: 0 8px 26px rgba(0, 0, 0, .85), 0 0 18px rgba(0, 255, 255, .45);
   pointer-events: none;
   backdrop-filter: blur(8px)

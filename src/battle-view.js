@@ -2327,15 +2327,15 @@ export function createCyberCardTexture(card, options = {}) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(7, 15, 30, 0.92)';
   ctx.beginPath();
-  ctx.roundRect(30, 84, 340, 62, 12);
+  ctx.roundRect(20, 84, 360, 58, 12);
   ctx.fill();
   ctx.strokeStyle = themeColor;
   ctx.lineWidth = 2.5;
   ctx.stroke();
   const cardName = card['カード名'] || 'UNKNOWN';
-  let titleFontSize = 27;
+  let titleFontSize = 25;
   ctx.font = `900 ${titleFontSize}px "Noto Sans JP", sans-serif`;
-  while (ctx.measureText(cardName).width > 316 && titleFontSize > 17) {
+  while (ctx.measureText(cardName).width > 340 && titleFontSize > 15) {
     titleFontSize -= 1;
     ctx.font = `900 ${titleFontSize}px "Noto Sans JP", sans-serif`;
   }
@@ -2344,24 +2344,24 @@ export function createCyberCardTexture(card, options = {}) {
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
   ctx.shadowBlur = 4;
-  ctx.fillText(cardName, 200, 116);
+  ctx.fillText(cardName, 200, 113);
   ctx.shadowBlur = 0;
   drawConfirmedCardCenterCircle3D(ctx, isStatus ? 'status' : rar, themeColor, centerSymbol);
   ctx.fillStyle = 'rgba(8, 16, 32, 0.94)';
   ctx.beginPath();
-  ctx.roundRect(30, 328, 340, 236, 14);
+  ctx.roundRect(20, 326, 360, 244, 14);
   ctx.fill();
   ctx.strokeStyle = themeColor;
   ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.fillStyle = themeColor;
   ctx.beginPath();
-  ctx.roundRect(140, 325, 120, 6, 3);
+  ctx.roundRect(140, 323, 120, 6, 3);
   ctx.fill();
   const effText = card['効果'] || '';
-  const maxLineWidth = 304;
-  let effFontSize = effText.length > 42 ? 20 : 24;
-  const lineHeight = effFontSize + 10;
+  const maxLineWidth = 336;
+  const effFontSize = effText.length > 56 ? 16.5 : effText.length > 38 ? 18 : effText.length > 22 ? 19.5 : 21;
+  const lineHeight = Math.round(effFontSize * 1.38);
   ctx.font = `bold ${effFontSize}px "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif`;
   const tokens = effText.split(/(【[^】]+】)/g).filter(Boolean).map(text => ({ text, isKw: /^【[^】]+】$/.test(text) }));
   const lines = [];
@@ -2389,7 +2389,7 @@ export function createCyberCardTexture(card, options = {}) {
   }
   if (curLine.length) lines.push({ parts: curLine, width: curWidth });
   const totalTextHeight = lines.length * lineHeight;
-  let startY = 328 + (236 - totalTextHeight) / 2 + lineHeight * 0.5;
+  let startY = 326 + (244 - totalTextHeight) / 2 + lineHeight * 0.5;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const keywordRects = [];

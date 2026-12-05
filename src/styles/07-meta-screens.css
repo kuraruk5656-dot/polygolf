@@ -9,7 +9,7 @@
 
 .briefing-container {
   width: 100%;
-  max-width: 980px;
+  max-width: min(1240px, 96vw);
   margin: 0 auto;
 }
 
@@ -38,8 +38,8 @@
 
 .briefing-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  gap: 16px;
 }
 
 .briefing-panel {
@@ -92,7 +92,8 @@
   justify-content: space-between;
   gap: 12px;
   text-align: left;
-  padding: 12px 14px;
+  padding: 10px 14px;
+  font-size: .86rem;
   border-radius: 10px;
   background: rgba(15, 23, 42, .9);
   border: 1.5px solid rgba(148, 163, 184, .35);
@@ -116,9 +117,9 @@
   background: rgba(6, 12, 26, .85);
   border: 1px solid rgba(56, 189, 248, .3);
   border-radius: 10px;
-  padding: 12px 14px;
-  font-size: .88rem;
-  line-height: 1.75;
+  padding: 11px 14px;
+  font-size: .83rem;
+  line-height: 1.6;
   color: #e2e8f0;
 }
 
@@ -155,7 +156,7 @@
 
 .archive-ach-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 14px;
 }
 

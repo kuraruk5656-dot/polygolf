@@ -1651,9 +1651,9 @@ export function openEventScreen(node) {
       const selectable = evalEventCondition(ch.condition) && evalEventEffectsFeasible(ch.effects);
       btn.disabled = !selectable;
       btn.innerHTML = `
-        <div style="font-weight:900;font-size:1.02rem;color:#f5d0fe">${escHtml(ch.label)}</div>
-        <div style="font-size:.86rem;color:#e2e8f0;line-height:1.45">${escHtml(ch.effectText)}</div>
-        <div style="font-size:.76rem;font-weight:800;color:${selectable ? '#7dd3fc' : '#f87171'};margin-top:auto">${selectable ? '選択可能' : '条件を満たしていません'}</div>
+        <div style="font-weight:900;font-size:.93rem;color:#f5d0fe;line-height:1.35">${escHtml(ch.label)}</div>
+        <div style="font-size:.8rem;color:#e2e8f0;line-height:1.38">${escHtml(ch.effectText)}</div>
+        <div style="font-size:.74rem;font-weight:800;color:${selectable ? '#7dd3fc' : '#f87171'};margin-top:auto">${selectable ? '選択可能' : '条件を満たしていません'}</div>
       `;
       btn.onclick = () => {
         if (resolved || btn.disabled) return;
