@@ -81,6 +81,7 @@ import {
   renderMapScreen,
   renderShopScreen,
   scrollToMapActiveFloor,
+  resetMapTransientState,
 } from './map-screens.js';
 import {
   loadProfileFromStorage,
@@ -239,6 +240,7 @@ function resumeSavedRun() {
   if (!saved) return false;
   clearStageTimers();
   applyRunSaveToGameState(saved);
+  resetMapTransientState();
   initMapSystemIfNeeded();
   if (saved.mapCore && typeof mapCore.restoreFromSerialized === 'function') {
     mapCore.restoreFromSerialized(saved.mapCore);

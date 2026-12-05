@@ -904,14 +904,18 @@ export function closeSkillSelectModal() {
   gameState.skillSelectSkipHandler = null;
 }
 
-export function openSkillDraftModal({ title = '✨ スキルを選択', sub = '獲得するスキルを1つ選んでください（スキップ可）', onComplete = null }) {
+export function openSkillDraftModal({ title = '✨ スキルを選択', sub = '獲得するスキルを1つ選んでください（スキップ可）', onComplete = null, choices: presetChoices = null, isSkippable = true }) {
   hideKwTooltip();
   closeSystemMenu();
-  const choices = drawRandomSkillChoices(3);
+  const choices = presetChoices || drawRandomSkillChoices(3);
+  if (!choices.length && !isSkippable) {
+    onComplete?.(null);
+    return;
+  }
   skillSelectTitle.innerText = title;
   skillSelectSub.innerText = sub;
   skillSelectGrid.innerHTML = '';
-  skillSelectSkip.style.display = 'inline-block';
+  skillSelectSkip.style.display = isSkippable ? 'inline-block' : 'none';
   skillSelectSkip.innerText = 'スキップ';
   gameState.skillSelectSkipHandler = () => {
     closeSkillSelectModal();
@@ -953,7 +957,7 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
   skillSelectModal.style.display = 'flex';
 }
 
-export function openSkillRemoveModal(onDone = null) {
+export function openSkillRemoveModal(onDone = null, isCancellable = true) {
   if (!gameState.ownedSkills.length) {
     overlayHooks.showMessage('削除できる所持スキルがありません', true);
     onDone?.(null);
@@ -964,7 +968,7 @@ export function openSkillRemoveModal(onDone = null) {
   skillSelectTitle.innerText = '🗑️ スキルを1つ削除';
   skillSelectSub.innerText = '破棄するスキルを選択してください';
   skillSelectGrid.innerHTML = '';
-  skillSelectSkip.style.display = 'inline-block';
+  skillSelectSkip.style.display = isCancellable ? 'inline-block' : 'none';
   skillSelectSkip.innerText = 'キャンセル';
   gameState.skillSelectSkipHandler = () => {
     closeSkillSelectModal();
