@@ -826,3 +826,17 @@
   border-width: 0 8px 9px;
   border-color: transparent transparent #00ffff
 }
+
+/* 一時カード（temporary）の視覚区別 [P3-3] */
+.temp-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: .7em;
+  font-weight: 800;
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, .6);
+  border-radius: 4px;
+  vertical-align: middle;
+  white-space: nowrap;
+}

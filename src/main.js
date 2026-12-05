@@ -2418,6 +2418,7 @@ bindMapScreenHooks({
   clearBoardMeshes,
   clearHandCards,
   persistCurrentRunSnapshot,
+  applySkillImmediateOnGain,
 });
 
 initBattlePointerListeners();

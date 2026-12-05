@@ -825,7 +825,8 @@ export function renderShopScreen() {
         if (gameState.ownedSkills.length < MAX_SKILLS) {
           if (!debugState.infiniteCredits) gameState.playerCredits -= item.price;
           gameState.ownedSkills.push(skCopy);
-          mapHooks.applySkillImmediateOnGain(skCopy);
+          mapHooks.applySkillImmediateOnGain(skCopy, true);
+          updateHPUI();
           flashSkillHUD(skCopy.id);
           item.sold = true;
           setShopStatusMessage(`スキル「${skCopy['スキル名']}」を獲得しました（-${item.price} C）`);
@@ -835,6 +836,7 @@ export function renderShopScreen() {
             if (replaced) {
               if (!debugState.infiniteCredits) gameState.playerCredits -= item.price;
               item.sold = true;
+              updateHPUI();
               setShopStatusMessage(`スキル「${skCopy['スキル名']}」に入れ替えました（-${item.price} C）`);
             } else {
               setShopStatusMessage(`スキル「${skCopy['スキル名']}」の購入をキャンセルしました`);
@@ -889,7 +891,7 @@ export function renderShopScreen() {
     skService.appendChild(skRemBtn);
     serviceGrid.appendChild(skService);
     const cardRemoveSold = Boolean(gameState.activeShopState.cardRemoveSold);
-    const canRemoveCard = !cardRemoveSold && gameState.persistentDeck.length > 0 && (debugState.infiniteCredits || gameState.playerCredits >= SHOP_REMOVE_PRICE);
+    const canRemoveCard = !cardRemoveSold && gameState.persistentDeck.length > 1 && (debugState.infiniteCredits || gameState.playerCredits >= SHOP_REMOVE_PRICE);
     const cdService = document.createElement('div');
     cdService.className = 'shop-service-card' + (cardRemoveSold ? ' sold-out' : (canRemoveCard ? ' can-buy' : ''));
     cdService.innerHTML = `
@@ -908,11 +910,11 @@ export function renderShopScreen() {
       cdService.appendChild(soldTag);
     }
     const cdRemBtn = document.createElement('button');
-    cdRemBtn.className = 'shop-price-btn' + (!cardRemoveSold && !canRemoveCard && gameState.persistentDeck.length > 0 ? ' unaffordable' : '');
-    cdRemBtn.disabled = cardRemoveSold || gameState.persistentDeck.length === 0;
-    cdRemBtn.innerHTML = cardRemoveSold ? '✓ SOLD OUT' : (gameState.persistentDeck.length === 0 ? 'デッキにカードがありません' : `🪙 ${SHOP_REMOVE_PRICE} C でカード削除`);
+    cdRemBtn.className = 'shop-price-btn' + (!cardRemoveSold && !canRemoveCard && gameState.persistentDeck.length > 1 ? ' unaffordable' : '');
+    cdRemBtn.disabled = cardRemoveSold || gameState.persistentDeck.length <= 1;
+    cdRemBtn.innerHTML = cardRemoveSold ? '✓ SOLD OUT' : (gameState.persistentDeck.length <= 1 ? 'デッキが1枚以下のため削除できません' : `🪙 ${SHOP_REMOVE_PRICE} C でカード削除`);
     cdRemBtn.onclick = () => {
-      if (cardRemoveSold || gameState.persistentDeck.length === 0) return;
+      if (cardRemoveSold || gameState.persistentDeck.length <= 1) return;
       if (!debugState.infiniteCredits && gameState.playerCredits < SHOP_REMOVE_PRICE) {
         playErrorSound();
         setShopStatusMessage(`クレジットが不足しています（必要：${SHOP_REMOVE_PRICE} C / 所持：${gameState.playerCredits} C）`, true);
@@ -1067,14 +1069,14 @@ export function renderRestScreen() {
       id: 'card_remove',
       icon: '🧹',
       title: 'カードを1枚削除',
-      desc: gameState.persistentDeck.length > 0
+      desc: gameState.persistentDeck.length > 1
       ? `デッキ（現在 ${gameState.persistentDeck.length} 枚）から不要なカードを1枚永続削除します。`
-      : '削除できるデッキカードがありません。',
-      disabled: used || gameState.persistentDeck.length === 0,
+      : 'デッキが1枚以下のため削除できません。',
+      disabled: used || gameState.persistentDeck.length <= 1,
       onChoose: () => {
-        if (!gameState.persistentDeck.length) {
+        if (gameState.persistentDeck.length <= 1) {
           playErrorSound();
-          setRestStatusMessage('削除できるデッキカードがありません', true);
+          setRestStatusMessage('デッキが1枚以下のためカードを削除できません', true);
           return;
         }
         playSelectSound();
@@ -1139,6 +1141,7 @@ export function openRestScreen(node) {
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
   $('stage-display').innerText = `${node.floor}F`;
+  isLeavingRest = false;
   gameState.activeRestState = { floor: node.floor, used: false, chosenId: null };
   const titleEl = $('rest-screen-title');
   if (titleEl) titleEl.innerText = `✚ 休憩所（${node.floor}F）`;
@@ -1206,8 +1209,8 @@ const EVENT_SCENARIO_LIST = [
       {
         title: '🧹 不要コードのパージ',
         desc: 'デッキから不要なカードを1枚永続的に削除します。',
-        risk: 'デッキ圧縮（デッキ1枚以上で選択可）',
-        canSelect: () => gameState.persistentDeck.length > 0,
+        risk: 'デッキ圧縮（デッキ2枚以上で選択可）',
+        canSelect: () => gameState.persistentDeck.length > 1,
         execute: done => {
           openDeckCardRemoveModal({
             title: '🧹 量子パージ - カード削除',
@@ -1403,8 +1406,10 @@ export function handleMapNodeEnter(node) {
   }, 240);
 }
 
+let isLeavingRest = false;
 const leaveRestScreen = () => {
-  if (gameState.isReturningToMap) return;
+  if (isLeavingRest || gameState.isReturningToMap) return;
+  isLeavingRest = true;
   playSelectSound();
   setDisp('rest-screen', 'none');
   gameState.activeRestState = null;

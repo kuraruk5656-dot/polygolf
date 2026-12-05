@@ -1009,7 +1009,7 @@ export function createModalCardElement(card, selectable = false, onSelect = null
                             <span class="pile-card-cost">${costLabel}</span>
                         </div>
                         <div class="pile-card-header-band">
-                            <div class="pile-card-name">${card['カード名']}</div>
+                            <div class="pile-card-name">${card['カード名']}${card.temporary ? '<span class="temp-badge">(一時)</span>' : ''}</div>
                         </div>
                         <div class="pile-card-emblem">
                             ${buildRingEmblemSvg(rar, themeColor, false)}
@@ -1069,6 +1069,7 @@ const cardSelectModal = $('card-select-modal'), cardSelectTitle = $('card-select
 
 export function closeCardSelectModal() {
   hideKwTooltip();
+  $('card-select-cancel').style.display = '';
   cardSelectModal.style.display = 'none';
   cardSelectGrid.innerHTML = '';
   gameState.cardSelectCancelHandler = null;
@@ -1179,10 +1180,14 @@ export function openCardSelectModal({
   items,
   onSelect,
   onCancel,
-  isRewardMode = false
+  isRewardMode = false,
+  selectable = true,
+  isCancellable = true
 }) {
   hideKwTooltip();
   closeSystemMenu();
+  // キャンセル不可の場合はキャンセルボタンを隠す（選択不能で詰まないよう、selectable=false 時は常に表示）
+  $('card-select-cancel').style.display = (isCancellable || !selectable) ? '' : 'none';
   cardSelectTitle.innerText = title;
   cardSelectSub.innerText = sub;
   cardSelectGrid.innerHTML = '';
@@ -1194,7 +1199,7 @@ export function openCardSelectModal({
       closeCardSelectModal();
       cb(ref, cardData);
     };
-    cardSelectGrid.appendChild(isRewardMode ? createRewardCanvasCardElement(cardData, handleChoose) : createModalCardElement(cardData, true, handleChoose));
+    cardSelectGrid.appendChild(isRewardMode ? createRewardCanvasCardElement(cardData, handleChoose) : createModalCardElement(cardData, selectable, handleChoose));
   });
   cardSelectModal.style.display = 'flex';
   cardSelectModal.scrollTop = 0;
@@ -1233,7 +1238,8 @@ export function openDeckCardRemoveModal({
   title = '🧹 メモリリリース - デッキからカードを1枚削除',
   sub = 'デッキから永続的に削除するカードを1枚選んでください（スキップ可）',
   onRemoved = null,
-  onCancel = null
+  onCancel = null,
+  isCancellable = true
 } = {}) {
   if (!gameState.persistentDeck.length) {
     onCancel?.();
@@ -1245,6 +1251,8 @@ export function openDeckCardRemoveModal({
     cardData: parseCardAttributes(CARD_MASTER.find(c => c.id === entry.cardId) || CARD_MASTER[0]),
     ref: entry.uid
   })).sort((a, b) => a.cardData.id - b.cardData.id);
+  // 規約R6：デッキが1枚以下の場合は削除不可（カード選択を無効化し警告を表示）
+  const canRemove = gameState.persistentDeck.length > 1;
   let finished = false;
   const finishOnce = (removedCard = null) => {
     if (finished) return;
@@ -1257,11 +1265,14 @@ export function openDeckCardRemoveModal({
   };
   openCardSelectModal({
     title,
-    sub,
+    sub: canRemove ? sub : '⚠ デッキが1枚以下のため、カードを削除できません（規約R6）',
     items: deckItems,
     isRewardMode: false,
+    selectable: canRemove,
+    isCancellable,
     onCancel: () => finishOnce(null),
     onSelect: (targetUid, cardData) => {
+      if (gameState.persistentDeck.length <= 1) return finishOnce(null);
       // Q1 インスタンスの uid で一意に特定して削除する
       const resolvedIdx = gameState.persistentDeck.findIndex(e => e.uid === targetUid);
       if (resolvedIdx !== -1) {
