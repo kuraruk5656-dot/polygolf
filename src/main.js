@@ -1601,7 +1601,10 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
   const u = usedCard.userData;
   const id = u.id;
   if (id === 60) {
-    const dest = findValidRandomTeleportTransform(targetPanel, gameState.panelMeshes, sRnd);
+    // キャッシュ済み（プレビュー時算出）の転送先があれば再利用し、乱数を再消費しない [P1-25]
+    const dest = (ctxOverride?.teleportDest && ctxOverride.targetPanel === targetPanel)
+      ? ctxOverride.teleportDest
+      : findValidRandomTeleportTransform(targetPanel, gameState.panelMeshes, sRnd);
     if (!dest) {
       showMessage('有効な転送先が見つかりませんでした', true);
       playErrorSound();
@@ -1909,7 +1912,8 @@ function handleCardClick(clicked) {
         }
         gameState.selectedPanel = visiblePanels[0];
         highlightTargetPanel(gameState.selectedPanel);
-        gameState.pendingSpecialExec = { card: clicked, targetPanel: visiblePanels[0] };
+        // [P1-25] プレビュー時の転送先をキャッシュして確定時に再利用する
+        gameState.pendingSpecialExec = { card: clicked, targetPanel: visiblePanels[0], teleportDest: dest };
         gameState.currentPhase = PHASE.CONFIRM_CARD;
         showConfirmCardActionUI('この図形を転送する（確定）');
         showMessage('転送を実行します。確定ボタンを押してください');

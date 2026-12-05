@@ -99,6 +99,26 @@ export function strictSnap(mesh) {
   mesh.position.set(round(mesh.position.x), 0, round(mesh.position.z));
   snapRotation(mesh);
   mesh.updateMatrixWorld(true);
+  syncPanelSurfaceHeight(mesh);
+}
+
+/**
+ * パネルの押し出し本体・縁リボン（rimRibbon）が、姿勢（鏡像による scale.z 反転を含む）に関わらず
+ * 常に床上（本体上面 y=0、リボンは y=+surfaceHeight）に位置するよう補正する（[P1-24]）。
+ * ローカルZ方向のワールドY成分（matrixWorld.elements[9]）の符号で、押し出し方向の上下を判定する。
+ */
+export function syncPanelSurfaceHeight(mesh) {
+  const rim = mesh?.userData?.rimRibbon;
+  if (!rim) return;
+  mesh.updateMatrixWorld(true);
+  const dYdZ = mesh.matrixWorld.elements[9];
+  if (abs(dYdZ) < 1e-6) return;
+  const depth = mesh.geometry?.parameters?.options?.depth ?? 0.3;
+  const rimHeight = rim.userData.surfaceHeight ?? 0.34;
+  // 押し出しが上向き（dYdZ > 0）になる姿勢では、本体を depth 分だけ下げて床下側に収める
+  mesh.position.y = dYdZ > 0 ? -depth * dYdZ : 0;
+  rim.position.z = (rimHeight - mesh.position.y) / dYdZ;
+  mesh.updateMatrixWorld(true);
 }
 
 /**
@@ -144,40 +164,136 @@ export function isPointStrictlyInsidePolygon(pt, poly) {
   return inside;
 }
 
+// ---- 多角形の面積交差判定（耳切り法による三角形分割 ＋ 分離軸定理 SAT）-------------
+
+const GEOM_EPS = 1e-5;
+
+const polyArea2 = pts => {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return s / 2;
+};
+
+const cross2 = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+/** 点 p が反時計回り三角形 (a,b,c) の内部または辺上にあるか（頂点座標と一致する点は含めない） */
+function pointBlocksEar(p, a, b, c) {
+  const same = q => abs(p.x - q.x) < GEOM_EPS && abs(p.y - q.y) < GEOM_EPS;
+  if (same(a) || same(b) || same(c)) return false;
+  return cross2(a, b, p) >= -GEOM_EPS && cross2(b, c, p) >= -GEOM_EPS && cross2(c, a, p) >= -GEOM_EPS;
+}
+
 /**
- * 2つの2D多角形 polyA と polyB の面積が重なるか（単なる辺・頂点接触は許容）判定する
+ * 単純多角形（凸・凹）を耳切り法で三角形分割する。頂点の巻き方向は問わない。
+ * 同一直線上の頂点は面積ゼロの三角形を作らず除去する。
+ * @returns {{x:number,y:number}[][]} 反時計回り三角形の配列
+ */
+export function triangulatePolygon(poly) {
+  let pts = poly.map(p => ({ x: p.x, y: p.y }));
+  if (pts.length < 3) return [];
+  if (polyArea2(pts) < 0) pts = pts.reverse();
+  const tris = [];
+  let guard = pts.length * pts.length + 16;
+  while (pts.length > 3 && guard-- > 0) {
+    const n = pts.length;
+    let clipped = false;
+    for (let i = 0; i < n; i++) {
+      const prev = pts[(i - 1 + n) % n];
+      const cur = pts[i];
+      const next = pts[(i + 1) % n];
+      const cr = cross2(prev, cur, next);
+      if (abs(cr) < GEOM_EPS) {
+        pts.splice(i, 1);
+        clipped = true;
+        break;
+      }
+      if (cr < 0) continue;
+      let isEar = true;
+      for (let j = 0; j < n; j++) {
+        if (j === i || j === (i - 1 + n) % n || j === (i + 1) % n) continue;
+        if (pointBlocksEar(pts[j], prev, cur, next)) {
+          isEar = false;
+          break;
+        }
+      }
+      if (isEar) {
+        tris.push([prev, cur, next]);
+        pts.splice(i, 1);
+        clipped = true;
+        break;
+      }
+    }
+    if (!clipped) {
+      // 数値誤差で耳が見つからない場合の保険：先頭頂点を強制的に切り落として進行を保証する
+      const n2 = pts.length;
+      tris.push([pts[n2 - 1], pts[0], pts[1]]);
+      pts.splice(0, 1);
+    }
+  }
+  if (pts.length === 3 && abs(cross2(pts[0], pts[1], pts[2])) >= GEOM_EPS) {
+    tris.push(cross2(pts[0], pts[1], pts[2]) > 0 ? pts : [pts[0], pts[2], pts[1]]);
+  }
+  return tris.filter(t => abs(cross2(t[0], t[1], t[2])) >= GEOM_EPS);
+}
+
+/** 2つの三角形が正の面積で重なるか（辺・頂点の接触のみは重ならない扱い）を SAT で厳密判定する */
+function trianglesOverlap(t1, t2) {
+  for (const tri of [t1, t2]) {
+    for (let i = 0; i < 3; i++) {
+      const a = tri[i];
+      const b = tri[(i + 1) % 3];
+      let nx = -(b.y - a.y);
+      let ny = b.x - a.x;
+      const len = M.sqrt(nx * nx + ny * ny);
+      if (len < 1e-12) continue;
+      nx /= len;
+      ny /= len;
+      let min1 = Infinity, max1 = -Infinity, min2 = Infinity, max2 = -Infinity;
+      for (const v of t1) {
+        const d = v.x * nx + v.y * ny;
+        min1 = min(min1, d);
+        max1 = max(max1, d);
+      }
+      for (const v of t2) {
+        const d = v.x * nx + v.y * ny;
+        min2 = min(min2, d);
+        max2 = max(max2, d);
+      }
+      if (max1 <= min2 + GEOM_EPS || max2 <= min1 + GEOM_EPS) return false;
+    }
+  }
+  return true;
+}
+
+const triBox = t => ({
+  minX: min(t[0].x, t[1].x, t[2].x),
+  maxX: max(t[0].x, t[1].x, t[2].x),
+  minY: min(t[0].y, t[1].y, t[2].y),
+  maxY: max(t[0].y, t[1].y, t[2].y),
+});
+
+/**
+ * 2つの2D多角形 polyA と polyB の面積が重なるか（単なる辺・頂点接触は許容）判定する。
+ * 耳切り法で三角形分割 → 全三角形ペアを SAT で判定するため、
+ * 同一座標・同一形状の完全一致や、凹図形への包含でも偽陰性が発生しない（[P1-22]）。
  */
 export function polygonsIntersect(polyA, polyB) {
-  if (
-    polyA.length === polyB.length &&
-    polyA.every(va => polyB.some(vb => abs(va.x - vb.x) < 1e-4 && abs(va.y - vb.y) < 1e-4))
-  ) {
-    return true;
-  }
-
-  for (let i = 0; i < polyA.length; i++) {
-    const a1 = polyA[i];
-    const a2 = polyA[(i + 1) % polyA.length];
-    for (let j = 0; j < polyB.length; j++) {
-      if (doLineSegmentsIntersect(a1, a2, polyB[j], polyB[(j + 1) % polyB.length])) {
-        return true;
-      }
+  if (!polyA || !polyB || polyA.length < 3 || polyB.length < 3) return false;
+  const trisA = triangulatePolygon(polyA).map(t => ({ t, box: triBox(t) }));
+  if (!trisA.length) return false;
+  const trisB = triangulatePolygon(polyB).map(t => ({ t, box: triBox(t) }));
+  for (const a of trisA) {
+    for (const b of trisB) {
+      if (a.box.maxX <= b.box.minX + GEOM_EPS || b.box.maxX <= a.box.minX + GEOM_EPS) continue;
+      if (a.box.maxY <= b.box.minY + GEOM_EPS || b.box.maxY <= a.box.minY + GEOM_EPS) continue;
+      if (trianglesOverlap(a.t, b.t)) return true;
     }
   }
-
-  const checkInside = (p1, p2) => {
-    if (p1.some(v => isPointStrictlyInsidePolygon(v, p2))) return true;
-    for (let i = 0; i < p1.length; i++) {
-      const next = p1[(i + 1) % p1.length];
-      if (isPointStrictlyInsidePolygon(V2((p1[i].x + next.x) / 2, (p1[i].y + next.y) / 2), p2)) {
-        return true;
-      }
-    }
-    const c = p1.reduce((acc, v) => acc.add(v), V2(0, 0)).divideScalar(p1.length);
-    return isPointStrictlyInsidePolygon(c, p2);
-  };
-
-  return checkInside(polyA, polyB) || checkInside(polyB, polyA);
+  return false;
 }
 
 /**
@@ -244,7 +360,14 @@ export function checkSweepCollision(
   if (!visibleOthers.length) return false;
 
   const moveDist = startPos.distanceTo(endPos);
-  const steps = max(36, M.ceil(max(abs(rotAngle) * 24, moveDist * 6)));
+  // 大半径回転でも弧長 0.25 以下の刻みになるよう、最遠頂点の回転半径からステップ数を細分化する（[P1-23]）
+  let maxRadius = 0;
+  if (rotPivot) {
+    getPanelVertices(movingPanel).forEach(v => {
+      maxRadius = max(maxRadius, hypot2D(v.x - rotPivot.x, v.z - rotPivot.z));
+    });
+  }
+  const steps = max(36, M.ceil(max(abs(rotAngle) * 24, moveDist * 6, (maxRadius * abs(rotAngle)) / 0.25)));
   const origPos = movingPanel.position.clone();
   const origQuat = movingPanel.quaternion.clone();
   let collided = false;
@@ -369,84 +492,96 @@ export function overlapsAnyBoardPolygon(testVerts2D, activePanels, activeHoles =
 }
 
 /**
- * 特殊カード『転送』用：盤面内かつ他パネルと重ならない有効配置をランダムに1つ選出する（[P1-1]厚み維持対応）
+ * 『転送』用の姿勢（回転 ang・鏡像 isFlipped）を生成する。
+ * 鏡像は battle-view / 対称移動と同一の computeMirrorTransform（scale.z 反転＋回転補正）で表現する。
  */
-export function findValidRandomTeleportTransform(targetPanel, otherPanels, randFn = Math.random) {
+export function computeTeleportPose(ang, isFlipped, baseScale) {
+  let quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(PI / 2, 0, ang, 'YXZ'));
+  let scale = V3(abs(baseScale.x), abs(baseScale.y), abs(baseScale.z));
+  if (isFlipped) {
+    const mirrored = computeMirrorTransform(quat, scale, V3(1, 0, 0));
+    quat = mirrored.endQuat;
+    scale = mirrored.endScale;
+  }
+  return { quat, scale };
+}
+
+/**
+ * 特殊カード『転送』用：盤面内かつ他パネルと重ならない有効配置をランダムに1つ選出する。
+ * 暗黙の Math.random フォールバックは廃止し、rng（0以上1未満を返す疑似乱数関数）の明示指定を必須とする（[P2-19]）。
+ * 軽量 probe 方式：姿勢ごとの頂点変換は1回のみ。以降は整数平行移動＋AABB事前判定で候補を弾く。
+ */
+export function findValidRandomTeleportTransform(targetPanel, otherPanels, rng) {
+  if (typeof rng !== 'function') {
+    throw new TypeError('findValidRandomTeleportTransform: rng（疑似乱数生成関数）の指定が必須です');
+  }
   const origPos = targetPanel.position.clone();
   const origQuat = targetPanel.quaternion.clone();
   const origScale = targetPanel.scale.clone();
-  const origVerts = getPanelVertices(targetPanel).map(v => ({ x: round(v.x), z: round(v.z) }));
+  const origKeys = new Set(getPanelVertices(targetPanel).map(v => `${round(v.x)},${round(v.z)}`));
 
-  const validTransforms = [];
+  const aabb = pts => ({
+    minX: min(...pts.map(p => p.x)),
+    maxX: max(...pts.map(p => p.x)),
+    minY: min(...pts.map(p => p.y)),
+    maxY: max(...pts.map(p => p.y)),
+  });
+  const others = (otherPanels || [])
+    .filter(o => o !== targetPanel && o.visible)
+    .map(o => {
+      const poly = getPanelVertices(o).map(v => V2(round(v.x), round(v.z)));
+      return { poly, box: aabb(poly) };
+    });
+
+  const poses = [];
+  const valid = [];
+  const BOUND = 10;
   const angles = [0, PI / 2, PI, -PI / 2];
 
-  for (const isFlipped of [false, true]) {
-    for (const ang of angles) {
-      let qBase = new THREE.Quaternion().setFromEuler(new THREE.Euler(PI / 2, 0, ang, 'YXZ'));
-      let sBase = V3(abs(origScale.x), abs(origScale.y), abs(origScale.z));
-      if (isFlipped) {
-        const mirrored = computeMirrorTransform(qBase, sBase, V3(1, 0, 0));
-        qBase = mirrored.endQuat;
-        sBase = mirrored.endScale;
-      }
+  try {
+    for (const isFlipped of [false, true]) {
+      for (const ang of angles) {
+        const pose = computeTeleportPose(ang, isFlipped, origScale);
+        targetPanel.position.set(0, 0, 0);
+        targetPanel.quaternion.copy(pose.quat);
+        targetPanel.scale.copy(pose.scale);
+        targetPanel.updateMatrixWorld(true);
 
-      targetPanel.position.set(0, 0, 0);
-      targetPanel.quaternion.copy(qBase);
-      targetPanel.scale.copy(sBase);
-      targetPanel.updateMatrixWorld(true);
+        const base = getPanelVertices(targetPanel).map(v => V2(round(v.x), round(v.z)));
+        const box = aabb(base);
+        const poseIdx = poses.push(pose) - 1;
 
-      const localVerts = getPanelVertices(targetPanel);
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      localVerts.forEach(v => {
-        minX = min(minX, v.x);
-        maxX = max(maxX, v.x);
-        minZ = min(minZ, v.z);
-        maxZ = max(maxZ, v.z);
-      });
+        // 原点（平行移動量）の探索範囲：丸め後の頂点が盤面 [-10, 10] に収まる整数オフセット全域
+        for (let x = -BOUND - box.minX; x <= BOUND - box.maxX; x++) {
+          for (let z = -BOUND - box.minY; z <= BOUND - box.maxY; z++) {
+            const moved = { minX: box.minX + x, maxX: box.maxX + x, minY: box.minY + z, maxY: box.maxY + z };
+            const sameAsOrig = base.length === origKeys.size && base.every(p => origKeys.has(`${p.x + x},${p.y + z}`));
+            if (sameAsOrig) continue;
 
-      const xStart = M.ceil(-10 - minX);
-      const xEnd = M.floor(10 - maxX);
-      const zStart = M.ceil(-10 - minZ);
-      const zEnd = M.floor(10 - maxZ);
-
-      for (let x = xStart; x <= xEnd; x++) {
-        for (let z = zStart; z <= zEnd; z++) {
-          targetPanel.position.set(x, 0, z);
-          targetPanel.updateMatrixWorld(true);
-
-          const rawVerts = getPanelVertices(targetPanel);
-          const testVerts2D = rawVerts.map(v => V2(round(v.x), round(v.z)));
-          const isIdentical =
-            origVerts.length === rawVerts.length &&
-            origVerts.every(ov => rawVerts.some(nv => round(nv.x) === ov.x && round(nv.z) === ov.z));
-          if (isIdentical) continue;
-
-          const overlapsOther = (otherPanels || []).some(other => {
-            if (other === targetPanel || !other.visible) return false;
-            const otherVerts = getPanelVertices(other).map(v => V2(round(v.x), round(v.z)));
-            return polygonsIntersect(testVerts2D, otherVerts);
-          });
-
-          if (!overlapsOther) {
-            validTransforms.push({
-              pos: V3(x, 0, z),
-              quat: targetPanel.quaternion.clone(),
-              scale: targetPanel.scale.clone(),
-            });
+            let blocked = false;
+            for (const o of others) {
+              // probe：AABB が重ならなければ精密判定を省略
+              if (moved.maxX <= o.box.minX || o.box.maxX <= moved.minX || moved.maxY <= o.box.minY || o.box.maxY <= moved.minY) continue;
+              const cand = base.map(p => V2(p.x + x, p.y + z));
+              if (polygonsIntersect(cand, o.poly)) {
+                blocked = true;
+                break;
+              }
+            }
+            if (!blocked) valid.push({ x, z, poseIdx });
           }
         }
       }
     }
+  } finally {
+    targetPanel.position.copy(origPos);
+    targetPanel.quaternion.copy(origQuat);
+    targetPanel.scale.copy(origScale);
+    targetPanel.updateMatrixWorld(true);
   }
 
-  targetPanel.position.copy(origPos);
-  targetPanel.quaternion.copy(origQuat);
-  targetPanel.scale.copy(origScale);
-  targetPanel.updateMatrixWorld(true);
-
-  if (!validTransforms.length) return null;
-  return validTransforms[M.floor(randFn() * validTransforms.length)];
+  if (!valid.length) return null;
+  const pick = valid[min(valid.length - 1, M.floor(rng() * valid.length))];
+  const pose = poses[pick.poseIdx];
+  return { pos: V3(pick.x, 0, pick.z), quat: pose.quat.clone(), scale: pose.scale.clone() };
 }

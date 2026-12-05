@@ -30,6 +30,7 @@ import {
   getPanelVertices,
   clampMeshToGrid,
   strictSnap,
+  syncPanelSurfaceHeight,
   isPointStrictlyInsidePolygon,
   distToSegment2D,
   isNearPanel,
@@ -905,28 +906,22 @@ export function createNeonFrameRibbon(points2D, halfWidth, yHeight, colorHex, op
 }
 
 export function clearBoardMeshes() {
-  gameState.panelMeshes.forEach(m => {
-    scene.remove(m);
-    m.geometry?.dispose();
-    m.material?.dispose();
-    m.children.forEach(c => {
-      c.geometry?.dispose();
-      c.material?.dispose();
+  // 共有ジオメトリ（sharedDotGeo）は全ホール枠で使い回すため、誤って dispose しない [P2-21]
+  const disposeBoardObject = obj => {
+    scene.remove(obj);
+    obj.traverse(c => {
+      if (c.geometry && c.geometry !== sharedDotGeo) c.geometry.dispose();
+      if (c.material) {
+        if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+        else c.material.dispose();
+      }
     });
-  });
-  gameState.holeMeshes.forEach(m => {
-    scene.remove(m);
-    m.geometry?.dispose();
-    m.material?.dispose();
-    m.children.forEach(c => {
-      c.geometry?.dispose();
-      c.material?.dispose();
-    });
-  });
+  };
+  gameState.panelMeshes.forEach(disposeBoardObject);
+  gameState.holeMeshes.forEach(disposeBoardObject);
   gameState.panelMeshes = [];
   gameState.holeMeshes = [];
 }
-
 export const sharedDotGeo = new THREE.RingGeometry(0.08, 0.17, 20);
 
 export function createGoalFrameGroup(points, x, z, rot, isFlipped) {
@@ -985,6 +980,7 @@ export function createPanelAndHole(points, initPos, rotP, holePos, rotH, isFlipp
   pMesh.position.set(initPos.x, 0, initPos.z);
   const pEdgeLines = new THREE.LineSegments(new THREE.EdgesGeometry(pMesh.geometry), new THREE.LineBasicMaterial({ color: 0xffa500, linewidth: 2, transparent: true, opacity: 0 }));
   const rimRibbon = createNeonFrameRibbon(points, 0.12, 0.34, 0x00ffff, 0.0);
+  rimRibbon.userData.surfaceHeight = 0.34; // 床上（上面 y=0）からのリボン高さ。姿勢に応じて syncPanelSurfaceHeight が補正する
   pMesh.add(pEdgeLines, rimRibbon);
   pMesh.userData = {
     id,
@@ -1063,6 +1059,9 @@ export function playHoleInAnimation(pMesh, hMesh, onComplete = null) {
   }));
   const dRim = createNeonFrameRibbon(pMesh.userData.localPoints, 0.12, 0.34, 0x00ffff, 0.0);
   dPanel.add(dEdge, dRim);
+  dRim.userData.surfaceHeight = 0.34;
+  dPanel.userData = { rimRibbon: dRim };
+  syncPanelSurfaceHeight(dPanel); // 鏡像姿勢のクローンでも縁リボンを床上に保つ [P1-24]
   scene.add(dPanel);
   const dHole = new THREE.Group();
   dHole.position.copy(hMesh.position);
@@ -2214,7 +2213,8 @@ export function initBattlePointerListeners() {
             viewHooks.showMessage('有効な転送先が見つからないため使用できません', true);
             return;
           }
-          gameState.pendingSpecialExec = { card: gameState.selectedCard, targetPanel: gameState.selectedPanel };
+          // [P1-25] プレビュー時に算出した転送先をキャッシュし、確定時はそれを使い回す（乱数の二重消費を防ぐ）
+          gameState.pendingSpecialExec = { card: gameState.selectedCard, targetPanel: gameState.selectedPanel, teleportDest: dest };
           gameState.currentPhase = PHASE.CONFIRM_CARD;
           showConfirmCardActionUI('この図形を転送する（確定）');
           viewHooks.showMessage('転送対象の図形を選択しました。確定ボタンを押してください');
