@@ -212,25 +212,33 @@ export function parseCardAttributes(base) {
   parsed.costDiscount = parsed.costDiscount || 0;
   if (kind === '平行移動') {
     parsed.type = 'translate';
-    if (name.includes('←→')) parsed.dirMode = 'horizontal';
-    else if (name.includes('↓↑')) parsed.dirMode = 'vertical';
-    else parsed.dirMode = 'any';
-    if (parsed.id === 23 || name.includes('<=X')) {
+    if (!parsed.dirMode) {
+      if (name.includes('←→')) parsed.dirMode = 'horizontal';
+      else if (name.includes('↑↓') || name.includes('↓↑')) parsed.dirMode = 'vertical';
+      else parsed.dirMode = 'any';
+    }
+    if (parsed.id === 23 || name.includes('≦X') || name.includes('<=X')) {
       parsed.distMode = 'x_max';
       parsed.limit = null;
-    } else if (name.includes('<=')) {
-      parsed.distMode = 'lte';
-      parsed.limit = parseJpNumber(name, 3);
+    } else if (name.includes('≦') || name.includes('<=')) {
+      parsed.distMode = parsed.distMode || 'lte';
+      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
     } else {
-      parsed.distMode = 'exact';
-      parsed.limit = parseJpNumber(name, 3);
+      parsed.distMode = parsed.distMode || 'exact';
+      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
     }
   } else if (kind === '回転移動') {
     parsed.type = 'rotate';
-    parsed.angle = (name.includes('180') || name.includes('１８０')) ? 180 : 90;
+    parsed.angle = parsed.angle ?? ((name.includes('180') || name.includes('１８０')) ? 180 : 90);
   } else if (kind === '対称移動') {
     parsed.type = 'reflect';
-    parsed.axisType = ['ー', '|', '／', '＼'].find(s => name.includes(s))?.replace('ー', '-').replace('／', '/').replace('＼', '\\') || '|';
+    if (!parsed.axisType) {
+      if (/[―ー－-]/.test(name)) parsed.axisType = '-';
+      else if (/[｜|]/.test(name)) parsed.axisType = '|';
+      else if (/[／/]/.test(name)) parsed.axisType = '/';
+      else if (/[＼\\]/.test(name)) parsed.axisType = '\\';
+      else parsed.axisType = '|';
+    }
   } else if (kind === '状態異常') {
     parsed.type = 'status';
   } else {

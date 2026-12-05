@@ -31,10 +31,10 @@ export function getPanelVertices(mesh) {
 }
 
 /**
- * 対称移動（鏡映）完了後のパネル表裏反転・厚み補正を行う（[P1-1]対応）
- * ExtrudeGeometry が初期姿勢(rotation.x = PI/2)で y: 0 -> -0.3 に配置されているため、
- * XZ平面内の対称軸で PI 回転した後に local Z 反転（scale.z *= -1）と回転補正を組み合わせることで
- * ワールドYの厚み範囲(0 .. -0.3)およびネオンリムの上面位置を常に維持する。
+ * 対称移動（鏡映）完了後のパネル姿勢と表裏反転を計算する（[P1-1]対応）
+ * XZ平面内の対称軸まわりで PI 回転したクォータニオン（endQuat）を求めつつ、
+ * local Z反転（scale.z *= -1）により法線・厚み方向を切り替える。
+ * 押し出し本体・縁リボンのワールドY高さ補正は strictSnap() 内の syncPanelSurfaceHeight() が担当する。
  *
  * @param {THREE.Quaternion} currentQuat 現在のクォータニオン
  * @param {THREE.Vector3} currentScale 現在のスケール
@@ -43,11 +43,7 @@ export function getPanelVertices(mesh) {
  */
 export function computeMirrorTransform(currentQuat, currentScale, axisVec) {
   const qMirror = new THREE.Quaternion().setFromAxisAngle(axisVec, PI);
-  const flippedQuat = currentQuat.clone().premultiply(qMirror);
-  // ローカルZ軸まわり(法線方向)にPI回転して厚み・リムの表裏を上面側へ戻しつつ、
-  // local Z反転(scale.z *= -1)と組み合わせて2D上の鏡映形状を正確に保つ
-  const qLocalZPi = new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), PI);
-  const endQuat = flippedQuat.multiply(qLocalZPi);
+  const endQuat = currentQuat.clone().premultiply(qMirror);
   const endScale = currentScale.clone();
   endScale.z *= -1;
   return { endQuat, endScale };
