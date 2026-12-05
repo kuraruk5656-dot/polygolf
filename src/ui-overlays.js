@@ -17,6 +17,8 @@ import {
   PHASE,
   debugState,
   gameState,
+  createDeckEntry,
+  normalizeDeckEntries,
 } from './state.js';
 
 const $ = id => document.getElementById(id), M = Math, PI = M.PI, round = M.round, abs = M.abs, min = M.min, max = M.max;
@@ -229,7 +231,9 @@ export function parseCardAttributes(base) {
 
 export const getCardMasterById = id => CARD_MASTER.find(c => c.id === id) || (console.warn('Unknown cardId:', id), CARD_MASTER[0]);
 
-export function createCardInstance(cardId, uidSuffix = '') {
+export { createDeckEntry };
+
+export function createCardInstance(cardId, uidSuffix = '', entry = null) {
   const base = getCardMasterById(cardId);
   const parsed = parseCardAttributes(base);
   parsed.uid = `card_${cardId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
@@ -1032,7 +1036,7 @@ export function openPileModal(type) {
   closeSystemMenu();
   pileModalGrid.innerHTML = '';
   const isDraw = type === 'draw';
-  const list = isDraw ? (gameState.isMapMode ? gameState.persistentDeck.map((cid, idx) => createCardInstance(cid, idx + 1)).sort((a, b) => a.id - b.id) : [...gameState.drawPile].sort((a, b) => a.id - b.id || (a.uid || '').localeCompare(b.uid || ''))) : [...gameState.discardPile].reverse();
+  const list = isDraw ? (gameState.isMapMode ? normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) => createCardInstance(entry.cardId, idx + 1, entry)).sort((a, b) => a.id - b.id) : [...gameState.drawPile].sort((a, b) => a.id - b.id || (a.uid || '').localeCompare(b.uid || ''))) : [...gameState.discardPile].reverse();
   pileModalTitle.innerText = isDraw ? (gameState.isMapMode ? `📚 現在のデッキ一覧（全 ${gameState.persistentDeck.length}枚）` : `📚 山札の内容（残り ${gameState.drawPile.length}枚）`) : `🗑️ 捨て札の内容（${gameState.discardPile.length}枚）`;
   pileModalTitle.style.color = isDraw ? '#00ffff' : '#ff9ff3';
   pileModalSub.innerText = isDraw ? (gameState.isMapMode ? '※現在の所持デッキをカードNo順で表示しています' : '※ドロー順が分からないようカードNo順で表示しています（実際の山札はシャッフルされています）') : '※最近捨てられたカードから順に表示しています（山札が尽きるとシャッフルして山札に戻ります）';
@@ -1219,7 +1223,7 @@ export function openCardRewardSequence(remainingRewards, onAllDone) {
       openCardRewardSequence(remainingRewards - 1, onAllDone);
     },
     onSelect: (_, chosenCard) => {
-      gameState.persistentDeck.push(chosenCard.id);
+      gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
       openCardRewardSequence(remainingRewards - 1, onAllDone);
     }
   });
@@ -1235,10 +1239,8 @@ export function openDeckCardRemoveModal({
     onCancel?.();
     return;
   }
-  const deckEntries = gameState.persistentDeck.map((cardId, idx) => ({
-    uid: `rem_${idx}_${cardId}_${Math.random().toString(36).slice(2, 7)}`,
-    cardId
-  }));
+  gameState.persistentDeck = normalizeDeckEntries(gameState.persistentDeck);
+  const deckEntries = gameState.persistentDeck.map(entry => ({ uid: entry.uid, cardId: entry.cardId }));
   const deckItems = deckEntries.map(entry => ({
     cardData: parseCardAttributes(CARD_MASTER.find(c => c.id === entry.cardId) || CARD_MASTER[0]),
     ref: entry.uid
@@ -1260,12 +1262,9 @@ export function openDeckCardRemoveModal({
     isRewardMode: false,
     onCancel: () => finishOnce(null),
     onSelect: (targetUid, cardData) => {
-      const targetIdx = deckEntries.findIndex(e => e.uid === targetUid);
-      const resolvedIdx = (targetIdx !== -1 && gameState.persistentDeck[targetIdx] === cardData.id)
-        ? targetIdx
-        : gameState.persistentDeck.indexOf(cardData.id);
+      // Q1 インスタンスの uid で一意に特定して削除する
+      const resolvedIdx = gameState.persistentDeck.findIndex(e => e.uid === targetUid);
       if (resolvedIdx !== -1) {
-        if (targetIdx !== -1) deckEntries.splice(targetIdx, 1);
         gameState.persistentDeck.splice(resolvedIdx, 1);
         finishOnce(cardData);
       } else {

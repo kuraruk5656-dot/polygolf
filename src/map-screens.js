@@ -12,6 +12,7 @@ import {
   PHASE,
   debugState,
   gameState,
+  createDeckEntry,
 } from './state.js';
 import {
   hasSkill,
@@ -759,7 +760,7 @@ export function renderShopScreen() {
         }
         playSelectSound();
         if (!debugState.infiniteCredits) gameState.playerCredits -= item.price;
-        gameState.persistentDeck.push(card.id);
+        gameState.persistentDeck.push(createDeckEntry(card.id, false));
         item.sold = true;
         setShopStatusMessage(`カード「${card['カード名']}」をデッキに加えました（-${item.price} C）`);
         renderShopScreen();

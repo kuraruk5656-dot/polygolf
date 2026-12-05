@@ -217,3 +217,36 @@ export function restoreGameStateSnapshot(snapshot) {
 export function cloneDeck(deck) {
   return JSON.parse(JSON.stringify(deck || []));
 }
+
+let deckEntrySeq = 0;
+
+/**
+ * 永続デッキ用の統一インスタンス（Q1仕様）を生成する
+ * 構造: { uid, cardId, temporary, tempKeywords }
+ */
+export function createDeckEntry(cardId, isTemp = false) {
+  deckEntrySeq += 1;
+  return {
+    uid: `deck_${cardId}_${Date.now().toString(36)}_${deckEntrySeq}_${Math.floor(Math.random() * 1e6)}`,
+    cardId,
+    temporary: Boolean(isTemp),
+    tempKeywords: [],
+  };
+}
+
+/**
+ * 旧形式（カードID単体・不完全なオブジェクト）を Q1 インスタンス配列へ正規化する（旧セーブ互換）
+ */
+export function normalizeDeckEntries(deck) {
+  return (Array.isArray(deck) ? deck : []).map((e) => {
+    if (e !== null && typeof e === 'object' && e.cardId !== undefined) {
+      return {
+        uid: e.uid || createDeckEntry(e.cardId).uid,
+        cardId: e.cardId,
+        temporary: Boolean(e.temporary),
+        tempKeywords: Array.isArray(e.tempKeywords) ? [...e.tempKeywords] : [],
+      };
+    }
+    return createDeckEntry(e !== null && typeof e === 'object' ? e.id : e, false);
+  });
+}

@@ -3,7 +3,7 @@
 // ※ Layer 2 ドメインロジック：DOM および Three.js への依存禁止
 
 import { CARD_MASTER, SKILL_MASTER } from './masters.js';
-import { gameState } from './state.js';
+import { gameState, normalizeDeckEntries } from './state.js';
 import { getGameSeed, setGameSeed, getStageStartSeed, setStageStartSeed } from './prng.js';
 
 export const SAVE_SCHEMA_VERSION = 1;
@@ -591,6 +591,11 @@ export function applyRunSaveToGameState(runSave) {
       gameState[key] = deepClone(runSave.state[key]);
     }
   }
+  // 旧セーブ互換：カードID単体を Q1 インスタンスへ正規化／seenEventIds 欠落時は空配列
+  gameState.persistentDeck = normalizeDeckEntries(gameState.persistentDeck);
+  gameState.stageStartDeck = normalizeDeckEntries(gameState.stageStartDeck);
+  if (!Array.isArray(gameState.seenEventIds)) gameState.seenEventIds = [];
+  gameState.activeEventState = null;
 
   setStageStartSeed(runSave.seeds.stageStartSeed ?? runSave.seeds.gameSeed, false);
   setGameSeed(runSave.seeds.gameSeed);

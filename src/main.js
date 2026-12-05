@@ -116,7 +116,7 @@ import {
   getEffectiveTranslateLimit,
   isValidTranslateVector,
   canPlayAnyHandCard,
-  buildInitialDeckIds,
+  buildInitialDeck,
   initDeck,
   getCurrentStageData,
   hasBossRule,
@@ -140,6 +140,7 @@ import {
   captureGameStateSnapshot,
   restoreGameStateSnapshot,
   cloneDeck,
+  createDeckEntry,
 } from './state.js';
 import {
   V3,
@@ -623,7 +624,7 @@ function showStageClear() {
                 isRewardMode: true,
                 onCancel: () => {},
                 onSelect: (_, chosenCard) => {
-                  gameState.persistentDeck.push(chosenCard.id);
+                  gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
                   markClaimed();
                 }
               });
@@ -874,6 +875,9 @@ $('btn-single').onclick = () => {
   gameState.lastHardStageIdx = -1;
   gameState.stageStartBossRules = [];
   gameState.currentStageIdx = 0;
+  // 新規ラン開始：イベント関連の状態をリセット
+  gameState.seenEventIds = [];
+  gameState.activeEventState = null;
   setStageStartSeed(Date.now());
   gameState.maxUndoCount = 3;
   gameState.totalUndoCount = 3;
@@ -893,7 +897,7 @@ $('btn-single').onclick = () => {
   gameState.stageStartSkills = [];
   gameState.destroyCounter = 0;
   gameState.stageStartDestroyCounter = 0;
-  gameState.persistentDeck = buildInitialDeckIds();
+  gameState.persistentDeck = buildInitialDeck();
   gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
   gameState.undoStack = [];
   gameState.hasUsedUndoInStage = false;
@@ -1236,7 +1240,7 @@ function startTutorial() {
   $('pass-btn').disabled = false;
   $('tut-quit-btn').innerText = 'タイトルへ戻る';
   Object.assign($('tut-quit-btn').style, { background: 'linear-gradient(45deg, #d63031, #e84393)', color: '#fff' });
-  gameState.persistentDeck = buildInitialDeckIds();
+  gameState.persistentDeck = buildInitialDeck();
   initDeck();
   setupTutorialStep();
 }
@@ -2313,7 +2317,9 @@ function startLastNodeBattle() {
     gameState.maxUndoCount = 3;
     gameState.totalUndoCount = 3;
     gameState.totalMulliganCount = 3;
-    gameState.persistentDeck = buildInitialDeckIds();
+    gameState.persistentDeck = buildInitialDeck();
+    gameState.seenEventIds = [];
+    gameState.activeEventState = null;
     gameState.ownedSkills = [];
     gameState.destroyCounter = 0;
     startGame();

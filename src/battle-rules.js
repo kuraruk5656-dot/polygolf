@@ -23,6 +23,8 @@ import {
   PHASE,
   debugState,
   gameState,
+  createDeckEntry,
+  normalizeDeckEntries,
 } from './state.js';
 
 const M = Math;
@@ -175,23 +177,23 @@ export function buildInitialDeckIds() {
   return ids;
 }
 
+/** 初期デッキを Q1 インスタンス配列（{ uid, cardId, temporary, tempKeywords }）として生成する */
+export function buildInitialDeck() {
+  return buildInitialDeckIds().map((id) => createDeckEntry(id, false));
+}
+
 export function initDeck() {
   gameState.drawPile = [];
   gameState.discardPile = [];
   if (!gameState.persistentDeck.length) {
-    gameState.persistentDeck = buildInitialDeckIds();
+    gameState.persistentDeck = buildInitialDeck();
   }
+  // 旧形式（カードID単体）が混在していても Q1 インスタンスへ正規化する
+  gameState.persistentDeck = normalizeDeckEntries(gameState.persistentDeck);
+  // STAGE_LOCAL_DEEP_COPY：バトル用インスタンスは永続エントリと参照を共有しない
   let seq = 0;
-  // 永続デッキ（STAGE_LOCAL_DEEP_COPY）：バトル用インスタンスは永続側と参照を共有させない。
-  // 要素は通常カードID。オブジェクト形式（temporary 等を持つ）の場合も全プロパティを明示コピーする。
   gameState.persistentDeck.forEach((entry) => {
-    const isObj = entry !== null && typeof entry === 'object';
-    const inst = createCardInstance(isObj ? entry.id : entry, ++seq);
-    if (isObj) {
-      Object.assign(inst, JSON.parse(JSON.stringify(entry)), { uid: inst.uid });
-    }
-    inst.temporary = Boolean(isObj ? entry.temporary : inst.temporary);
-    gameState.drawPile.push(inst);
+    gameState.drawPile.push(createCardInstance(entry.cardId, ++seq, entry));
   });
   shuffleArray(gameState.drawPile);
   ruleHooks.updateDeckUI();
