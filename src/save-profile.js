@@ -313,11 +313,6 @@ function resolveStatusCardIdByName(name) {
   return card && isStatusCard(card) ? card.id : null;
 }
 
-/** 同一系統（「契約」と「契約+」）の識別キー。同系統は排他選択とする */
-function getSupportFamilyKey(sup) {
-  return String(sup?.['アップグレード名'] ?? sup?.id ?? '').replace(/\+$/, '');
-}
-
 /**
  * 支援アップグレード25種の効果を合成する（数値は加算、xpMult は乗算、真偽値は OR）
  * @param {string[]} upgradeIds
@@ -346,7 +341,7 @@ export function aggregateSupportEffects(upgradeIds) {
 /**
  * 選択中の支援アップグレードID配列がリソース上限内に収まっているか検証・計算する
  * - コストは masters.js の getSupportCostPt 経由で取得
- * - 未開放（isDefault でなく未解除）・同系統重複・上限超過は除外
+ * - 未開放（isDefault でなく未解除）・同一ID重複・上限超過は除外（系統間の排他制限なし）
  */
 export function evaluateSupportLoadout(selectedUpgradeIds, profile) {
   const rankInfo = getProfileRankInfo(profile);
@@ -355,21 +350,20 @@ export function evaluateSupportLoadout(selectedUpgradeIds, profile) {
   const resourceCap = isFreePlay ? 99 : rankInfo.resourceCap;
 
   const validUpgrades = [];
-  const usedFamilies = new Set();
+  const seenIds = new Set();
   let usedCost = 0;
   let allValid = true;
 
   for (const id of selectedUpgradeIds || []) {
     const upg = getSupportUpgradeById(id);
-    const family = getSupportFamilyKey(upg);
     const cost = getSupportCostPt(upg);
     const locked = !isFreePlay && !isEntityDefaultUnlocked(upg) && !unlockedSet.has(id);
-    if (!upg || locked || usedFamilies.has(family) || usedCost + cost > resourceCap) {
+    if (!upg || locked || seenIds.has(id) || usedCost + cost > resourceCap) {
       allValid = false;
       continue;
     }
     validUpgrades.push(upg);
-    usedFamilies.add(family);
+    seenIds.add(id);
     usedCost += cost;
   }
 

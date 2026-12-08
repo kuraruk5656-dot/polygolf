@@ -268,6 +268,7 @@ import {
   applyReflectCenterSelectionUI,
   playBoardShatterEffect,
   playBossSpawnEffect,
+  playBossCoreNormalizationEffect,
   renderBattleFrame,
   setRenderQuality,
   spawnGeometricMoveHighlight,
@@ -710,7 +711,10 @@ function triggerHardNodeEntryFlash() {
 }
 
 function triggerBossWarningTelop() {
-  playBgm('battle_boss');
+  stopBgm(300);
+  scheduleStageTimer(() => {
+    playBgm('battle_boss', { fadeMs: 0 });
+  }, 2000);
   playSE('boss_06');
   scheduleStageTimer(() => playSE('boss_06'), 1300);
   const overlayEl = $('overlay');
@@ -823,6 +827,10 @@ async function runStageClearSequence() {
   updateMulliganUI();
   updateUndoUI();
   if (!gameState.isTutorialMode) {
+    if (gameState.isBossStage) {
+      stopBgm(1000);
+      playBgm('result', { fadeMs: 0 });
+    }
     showEuclidDirectMessage(
       gameState.isBossStage ? '💥 暴走AI中枢コアを破壊！' : '💥 防壁突破！セキュリティ座標平面を破壊！',
       { expression: 'JOY', isGood: true, layout: 'battle' }
@@ -841,10 +849,14 @@ function showStageClear() {
   gameState.currentPhase = PHASE.CLEARED;
   updateMulliganUI();
   showEuclidMessage('battle_clear', 'JOY', {}, { layout: 'battle', duration: 0 });
-  if (gameState.isBossStage) {
+  if (!gameState.isTutorialMode && !gameState.isBossStage) {
     stopBgm(500);
   }
-  playStageClearFanfare();
+  if (!gameState.isBossStage) {
+    playStageClearFanfare();
+  } else {
+    playBgm('result', { fadeMs: 0 });
+  }
   const { earnedCredits, clearHealData, bonusLogs, isHardNode } = calculateStageClearRewards();
   if (!gameState.isTutorialMode) {
     const stageData = getCurrentStageData();
@@ -883,7 +895,7 @@ function showStageClear() {
       gameState.tutorialStep++;
       setupTutorialStep();
     } else if (gameState.isBossStage) {
-      playSE('last_node_clear');
+      playBgm('result', { fadeMs: 0 });
       const runResult = finalizeRunAndRecordResult(true);
       const reachedFloor = gameState.currentMapFloor || mapCore.totalFloors || 12;
       const recapHistory = Array.isArray(gameState.runPlayHistory) ? [...gameState.runPlayHistory] : [];
@@ -893,9 +905,6 @@ function showStageClear() {
       const credits = gameState.playerCredits;
       const difficulty = gameState.runDifficulty ?? 1;
       const totalFloors = gameState.runTotalFloors || mapCore.totalFloors || 12;
-      gameState.isBossStage = false;
-      updateBossHUD();
-      clearBoardMeshes();
       clearHandCards();
       resetTargetingUI();
       gameState.currentStageIdx = 0;
@@ -910,6 +919,13 @@ function showStageClear() {
         credits,
         playHistory: recapHistory,
         ownedSkills: ownedSkillsSnap,
+        crossfadeMs: 2000,
+        onCrossfadeDone: () => {
+          if (gameState.currentPhase !== PHASE.CLEARED) return;
+          gameState.isBossStage = false;
+          updateBossHUD();
+          clearBoardMeshes();
+        },
       });
     } else if (!gameState.isTutorialMode && gameState.currentMapNodeId) {
       const rewards = [];
@@ -1051,6 +1067,7 @@ function showStageClear() {
           completeCurrentMapNodeAndReturn();
         }
       });
+      playBgm('map', { fadeMs: 1200 });
     } else {
       const nonBossStages = STAGE_DATA.filter(s => s.nodeType === 'normal' || s.nodeType === 'hard');
       const curPos = nonBossStages.findIndex(s => s.id === gameState.currentStageIdx);
@@ -1086,13 +1103,25 @@ function showStageClear() {
     }
   }, STAGE_CLEAR_SKIP_WAIT_MS);
 
-  scheduleStageTimer(() => {
-    if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
-    $('clear-text').classList.remove('show');
+  if (gameState.isBossStage) {
+    const playCoreNorm = viewHooks?.playBossCoreNormalizationEffect || playBossCoreNormalizationEffect;
     scheduleStageTimer(() => {
+      if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
+      $('clear-text')?.classList.remove('show');
+    }, 2500);
+    void playCoreNorm(5000, 3000).then(() => {
+      if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
       completeStageClear();
-    }, STAGE_CLEAR_FADE_WAIT_MS);
-  }, STAGE_CLEAR_TEXT_WAIT_MS);
+    });
+  } else {
+    scheduleStageTimer(() => {
+      if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
+      $('clear-text').classList.remove('show');
+      scheduleStageTimer(() => {
+        completeStageClear();
+      }, STAGE_CLEAR_FADE_WAIT_MS);
+    }, STAGE_CLEAR_TEXT_WAIT_MS);
+  }
 }
 
 /**
@@ -1193,7 +1222,7 @@ function showGameOver(options = {}) {
  * @param {{ difficulty: number, activeUpgradeIds: string[], bossRules: object[], mapSeed: number, totalFloors: number, freeplay?: boolean }} config
  */
 function startNewRunFromBriefing(config) {
-  playSonarSound();
+  if (!config?.skipSonar) playSonarSound();
   clearStageTimers();
   gameState.gameMode = 'single';
   gameState.isTutorialMode = false;
@@ -1322,11 +1351,17 @@ function startNewRunFromBriefing(config) {
     }
   };
   // 開始時選択の競合時は「カード入手(sup_16) → スキル入手(sup_17) → 削除(sup_21)」の順で処理
-  if (effects.startCardChoice > 0) {
-    openCardRewardSequence(1, runSkillStep, { tempRareBonus: 0, advanceRate: false });
-  } else {
-    runSkillStep();
+  const runInitialSelections = () => {
+    if (effects.startCardChoice > 0) {
+      openCardRewardSequence(1, runSkillStep, { tempRareBonus: 0, advanceRate: false });
+    } else {
+      runSkillStep();
+    }
+  };
+  if (config?.deferStartSelection) {
+    return runInitialSelections;
   }
+  runInitialSelections();
 }
 
 /** チュートリアル開始（タイトル画面メニューから呼ばれる） */
@@ -1713,7 +1748,8 @@ function startGame() {
   enforceTopDownHorizontalBoard();
 }
 
-function returnToTitle() {
+function returnToTitle(options = {}) {
+  const { skipBgm = false } = options || {};
   gameState.isBossStage = false;
   gameState.isMapMode = false;
   gameState.currentMapNodeId = null;
@@ -1745,7 +1781,7 @@ function returnToTitle() {
   setDisp('title-screen', 'flex');
   setDisp('tutorial-dialog', 'none');
   setupTitleBackdrop();
-  playBgm('home');
+  if (!skipBgm) playBgm('title');
 }
 
 function formatStageHeaderLabel(stage) {
@@ -1961,7 +1997,8 @@ function loadStage(stageIdx, isRetry = false) {
     scheduleStageTimer(() => announceTurn(1), 1700);
     showEuclidMessage('battle_boss_enter', 'ALERT', {}, { layout: 'battle', duration: 0 });
   } else {
-    playBgm('battle_normal');
+    // ノーマル・ハードノードはマップBGMを継続再生する（途中再開時も確実に再生）
+    playBgm('map');
     if (gameState.currentMapNodeType === 'hard') {
       triggerHardNodeEntryFlash();
     }
@@ -1971,7 +2008,7 @@ function loadStage(stageIdx, isRetry = false) {
 }
 
 function startTutorial() {
-  playBgm('battle_normal');
+  playBgm('map');
   gameState.isMapMode = false;
   setDisp('map-screen', 'none');
   setBattleHudVisible(true);
@@ -3402,7 +3439,7 @@ const metaCommonHooks = {
   onOpenProfile: () => openProfileScreen(currentProfile),
   onBackToTitle: () => returnToTitle(),
   onBackToHome: () => {
-    returnToTitle();
+    returnToTitle({ skipBgm: true });
     openHomeScreen();
   },
   setRenderQuality: syncRenderQuality,
@@ -3460,7 +3497,8 @@ debugBridge = initDebugTools({
 // === [/DEBUG ONLY] ===
 
 initBattlePointerListeners();
-playBgm('home');
+playBgm('title');
+unlockAudio();
 
 function animate() {
   requestAnimationFrame(animate);

@@ -32,7 +32,7 @@ import {
   parseAndValidateSaveJson,
   importValidatedSaveBundle,
 } from './save-profile.js';
-import { playSelectSound, playClickSound, playErrorSound, playBgm, unlockAudio, setBgmVolume, setSeVolume } from './audio.js';
+import { playSelectSound, playClickSound, playErrorSound, playBgm, unlockAudio, setBgmVolume, setSeVolume, playStageEnterTransitionSE } from './audio.js';
 import { showToast, hideKwTooltip, showEuclidMessage, showEuclidDirectMessage, setEuclidAvatarLiteMode } from './ui-overlays.js';
 
 const $ = (id) => document.getElementById(id);
@@ -168,10 +168,6 @@ function getEffectiveProfile() {
 
 function getDifficultyCap(profile) {
   return getMissionDifficultyCap(profile);
-}
-
-function getSupportFamilyKey(sup) {
-  return String(sup?.['アップグレード名'] ?? sup?.id ?? '').replace(/\+$/, '');
 }
 
 // ============================================================================
@@ -1303,22 +1299,26 @@ function renderBriefingScreen() {
       const costPt = getSupportCostPt(up);
       const isUnlocked = isEntityDefaultUnlocked(up) || isEntityUnlocked('upgrade', up.id, effProfile);
       const isSelected = selectedUpgradeIds.includes(up.id);
-      const family = getSupportFamilyKey(up);
-      const siblingCost = SUPPORT_UPGRADE_MASTER
-        .filter((s) => selectedUpgradeIds.includes(s.id) && getSupportFamilyKey(s) === family)
-        .reduce((sum, s) => sum + getSupportCostPt(s), 0);
-      const canAfford = isSelected || (evalRes.usedCost - siblingCost + costPt <= evalRes.resourceCap);
+      const canAfford = isSelected || (evalRes.usedCost + costPt <= evalRes.resourceCap);
       const disabled = !isUnlocked || !canAfford;
 
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = `briefing-choice-card ${isSelected ? 'selected' : ''} ${disabled ? 'locked' : ''}`;
+      card.className = `briefing-choice-card ${isSelected ? 'selected' : ''} ${disabled ? 'locked' : ''} ${!isUnlocked ? 'is-unreleased' : ''}`;
+      const titleColor = !isUnlocked ? '#475569' : (isSelected ? '#00f0ff' : '#fff');
+      const badgeStyle = !isUnlocked
+        ? 'color:#475569;border-color:rgba(51,65,85,.45);background:rgba(4,7,16,.75)'
+        : `color:${isSelected ? '#00f0ff' : '#fde047'};border-color:${isSelected ? '#00f0ff' : 'rgba(250,204,21,.45)'}`;
+      const lockBgSvg = !isUnlocked
+        ? `<svg class="briefing-lock-bg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" fill="currentColor" fill-opacity="0.18"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/><path d="M12 16.7v1.8"/></svg>`
+        : '';
       card.innerHTML = `
-        <div style="flex:1">
-          <div style="font-weight:900;color:${isSelected ? '#00f0ff' : '#fff'}">${up['アップグレード名']}</div>
+        ${lockBgSvg}
+        <div style="flex:1;position:relative;z-index:1">
+          <div style="font-weight:900;color:${titleColor}">${up['アップグレード名']}</div>
           <div class="briefing-card-sub">${isUnlocked ? up['説明文'] : '【未開放】実績解除またはランク昇格で開放'}</div>
         </div>
-        <span class="briefing-mini-badge" style="color:${isSelected ? '#00f0ff' : '#fde047'};border-color:${isSelected ? '#00f0ff' : 'rgba(250,204,21,.45)'}">${costPt} pt</span>
+        <span class="briefing-mini-badge" style="position:relative;z-index:1;${badgeStyle}">${costPt} pt</span>
       `;
       if (!disabled) {
         card.onclick = () => {
@@ -1326,10 +1326,6 @@ function renderBriefingScreen() {
           if (isSelected) {
             selectedUpgradeIds = selectedUpgradeIds.filter((id) => id !== up.id);
           } else {
-            selectedUpgradeIds = selectedUpgradeIds.filter((id) => {
-              const found = SUPPORT_UPGRADE_MASTER.find((s) => s.id === id);
-              return !found || getSupportFamilyKey(found) !== family;
-            });
             selectedUpgradeIds.push(up.id);
           }
           renderBriefingScreen();
@@ -1618,6 +1614,180 @@ function bindHomeListeners() {
   });
 }
 
+let isStageTransitionRunning = false;
+
+/**
+ * ブリーフィングからマップへの画面切り替え演出（PTN-04: 量子暗号防壁ブレイク + SE-08）を再生する
+ * @param {object} config
+ * @param {{ onCovered?: () => void, onComplete?: () => void }} callbacks
+ */
+function playStageEnterTransition(config, { onCovered, onComplete } = {}) {
+  const overlayEl = $('cyber-transition-overlay');
+  const mountEl = $('transition-dynamic-mount');
+  const blTelemetryEl = $('hud-bl-telemetry');
+  const trTelemetryEl = $('hud-tr-telemetry');
+
+  if (!overlayEl || !mountEl) {
+    onCovered?.();
+    onComplete?.();
+    return;
+  }
+  if (isStageTransitionRunning) return;
+  isStageTransitionRunning = true;
+
+  const diffCfg = getDifficultyConfig(config?.difficulty);
+  const secCode = diffCfg?.code || (config?.difficulty === 0 ? 'SIM-00' : `SEC-0${config?.difficulty ?? 1}`);
+  const floorsStr = String(config?.totalFloors || 14).padStart(2, '0');
+  if (trTelemetryEl) {
+    trTelemetryEl.innerHTML = `${secCode}<br>FLOOR: 01F → ${floorsStr}F`;
+  }
+  if (blTelemetryEl) {
+    blTelemetryEl.textContent = 'LINK STABILITY: 0.0%';
+  }
+
+  mountEl.innerHTML = `
+    <div class="p4-doors">
+      <div class="p4-door-left"></div>
+      <div class="p4-door-right"></div>
+    </div>
+    <div class="p4-cipher-box" id="p4-scramble">AUTH-KEY: #9F4A-7C2E-00X1</div>
+    <div class="tx-status-box">
+      <div class="tx-phase-pill state-warn" id="tx-pill">AUTH BARRIER // DECRYPTING</div>
+      <div class="tx-main-label" id="tx-main">量子暗号防壁を解除中...</div>
+      <div class="tx-sub-label" id="tx-sub">BYPASSING SECTOR FIREWALL</div>
+      <div class="tx-progress-track">
+        <div class="tx-progress-fill" id="tx-bar"></div>
+      </div>
+    </div>
+  `;
+
+  overlayEl.classList.remove('is-complete', 'is-hidden', 'is-active');
+  overlayEl.style.display = 'flex';
+  void overlayEl.offsetWidth;
+  overlayEl.classList.add('is-active');
+
+  const durationMs = 1500;
+  const seHandle = playStageEnterTransitionSE(durationMs / 1000);
+  const startTime = performance.now();
+  const hexChars = '0123456789ABCDEF#XYZ';
+
+  let rafId = null;
+  let coveredDone = false;
+  let finished = false;
+
+  const ensureCovered = () => {
+    if (coveredDone) return;
+    coveredDone = true;
+    onCovered?.();
+  };
+
+  // フェードイン完了直後に背面のブリーフィング画面をマップ画面へ切り替える
+  const coverTimer = setTimeout(ensureCovered, 260);
+
+  const finish = (bySkip) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(coverTimer);
+    if (rafId) cancelAnimationFrame(rafId);
+    overlayEl.removeEventListener('click', onSkipClick);
+    ensureCovered();
+
+    if (bySkip) {
+      seHandle?.stop?.();
+      overlayEl.classList.add('is-complete');
+      const pillEl = $('tx-pill');
+      const mainEl = $('tx-main');
+      if (pillEl) {
+        pillEl.classList.remove('state-warn');
+        pillEl.classList.add('state-ok');
+        pillEl.textContent = 'SKIPPED // FAST LINK';
+      }
+      if (mainEl) {
+        mainEl.textContent = '接続完了';
+        mainEl.style.color = 'var(--tx-emerald)';
+      }
+    }
+
+    overlayEl.classList.remove('is-active');
+    overlayEl.classList.add('is-hidden');
+
+    setTimeout(() => {
+      overlayEl.style.display = 'none';
+      overlayEl.classList.remove('is-complete', 'is-active', 'is-hidden');
+      mountEl.innerHTML = '';
+      isStageTransitionRunning = false;
+      onComplete?.();
+    }, 380);
+  };
+
+  const onSkipClick = () => {
+    finish(true);
+  };
+  overlayEl.addEventListener('click', onSkipClick);
+
+  const tick = (now) => {
+    if (finished) return;
+    const elapsed = now - startTime;
+    const ratio = Math.min(1, elapsed / durationMs);
+    const pct = Math.floor(ratio * 100);
+
+    const barEl = $('tx-bar');
+    const pillEl = $('tx-pill');
+    const mainEl = $('tx-main');
+    const subEl = $('tx-sub');
+    const scrambleEl = $('p4-scramble');
+
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (blTelemetryEl) blTelemetryEl.textContent = `LINK STABILITY: ${(ratio * 99.9).toFixed(1)}%`;
+
+    if (scrambleEl) {
+      if (ratio < 0.72) {
+        let code = 'AUTH-KEY: ';
+        for (let i = 0; i < 14; i++) {
+          code += (i === 4 || i === 9) ? '-' : hexChars[Math.floor(Math.random() * hexChars.length)];
+        }
+        scrambleEl.textContent = code;
+      } else {
+        scrambleEl.textContent = 'AUTH-KEY: #EUCLID-VERIFIED-OK';
+      }
+    }
+
+    if (ratio < 0.35) {
+      if (pillEl) pillEl.classList.add('state-warn');
+    } else if (ratio < 0.72) {
+      if (pillEl) {
+        pillEl.classList.remove('state-warn');
+        pillEl.textContent = 'SYNCHRONIZING // 68%';
+      }
+      if (mainEl) {
+        mainEl.textContent = '空間データ同期中...';
+      }
+    } else {
+      overlayEl.classList.add('is-complete');
+      if (pillEl) {
+        pillEl.classList.remove('state-warn');
+        pillEl.classList.add('state-ok');
+        pillEl.textContent = 'LINK ESTABLISHED // 100%';
+      }
+      if (mainEl) {
+        mainEl.textContent = '接続完了';
+        mainEl.style.color = 'var(--tx-emerald)';
+      }
+      if (subEl) {
+        subEl.textContent = 'ENTERING STAGE MAP // 01F';
+      }
+    }
+
+    if (ratio < 1) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      finish(false);
+    }
+  };
+
+  rafId = requestAnimationFrame(tick);
+}
+
 function bindContractAndBriefingListeners() {
   $('contract-back-home-btn')?.addEventListener('click', () => {
     playSelectSound();
@@ -1637,6 +1807,7 @@ function bindContractAndBriefingListeners() {
   $('briefing-prev-step-btn')?.addEventListener('click', backToContracts);
 
   $('briefing-launch-btn')?.addEventListener('click', () => {
+    if (isStageTransitionRunning) return;
     unlockAudio();
     playSelectSound();
     const active = contractCandidates[selectedContractIdx] || contractCandidates[0];
@@ -1653,8 +1824,25 @@ function bindContractAndBriefingListeners() {
       freeplay: false,
     };
     contractCandidates = [];
-    closeMetaScreens();
-    metaHooks.onLaunchRun(launchConfig);
+
+    let pendingStartSelection = null;
+    playStageEnterTransition(launchConfig, {
+      onCovered: () => {
+        closeMetaScreens();
+        pendingStartSelection = metaHooks.onLaunchRun({
+          ...launchConfig,
+          skipSonar: true,
+          deferStartSelection: true,
+        });
+      },
+      onComplete: () => {
+        if (typeof pendingStartSelection === 'function') {
+          const fn = pendingStartSelection;
+          pendingStartSelection = null;
+          fn();
+        }
+      },
+    });
   });
 }
 

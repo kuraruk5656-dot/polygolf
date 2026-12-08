@@ -79,32 +79,58 @@ const BGM_BASE_URL = (() => {
 })();
 
 export const BGM_PATHS = {
-  home: `${BGM_BASE_URL}assets/bgm/home.ogg`,
-  map: `${BGM_BASE_URL}assets/bgm/map.ogg`,
-  battle_normal: `${BGM_BASE_URL}assets/bgm/battle_normal.ogg`,
-  battle_boss: `${BGM_BASE_URL}assets/bgm/battle_boss.ogg`,
+  title: {
+    src: `${BGM_BASE_URL}assets/bgm/title.ogg`,
+  },
+  home: {
+    src: `${BGM_BASE_URL}assets/bgm/home.ogg`,
+    loopStart: 19.07,
+  },
+  map: {
+    src: `${BGM_BASE_URL}assets/bgm/map.ogg`,
+  },
+  battle_boss: {
+    src: `${BGM_BASE_URL}assets/bgm/battle_boss.ogg`,
+    loopStart: 11.11,
+  },
+  result: {
+    src: `${BGM_BASE_URL}assets/bgm/result.ogg`,
+    loopStart: 27.98,
+  },
 };
 
 const FADE_TICK_MS = 25;
 
 /**
- * 外部 BGM ファイルのループ再生・クロスフェード・フェードアウト・ダッキング・Autoplay復旧を管理するクラス
+ * 外部 BGM ファイルを Web Audio API (fetch + decodeAudioData + AudioBufferSourceNode) で
+ * シームレスループ・イントロ付きループ (loopStart/loopEnd)・クロスフェード・フェードアウト・
+ * ダッキング・Autoplay復旧管理するクラス
  */
 export class BgmManager {
   constructor({
     paths = BGM_PATHS,
     initialVolume = currentBgmVolume,
-    audioFactory = null,
+    audioContext = audioCtx,
+    masterGainNode: externalMasterGain = bgmGainNode,
+    fetcher = null,
   } = {}) {
     this.paths = { ...paths };
-    this.masterVolume = Math.max(0, Math.min(1, Number(initialVolume) || 0));
-    this.audioFactory = audioFactory || ((src) => {
-      if (typeof Audio === 'undefined') return null;
-      const audio = new Audio(src);
-      audio.loop = true;
-      audio.preload = 'auto';
-      return audio;
-    });
+    this.masterVolume = this._clamp01(Number.isFinite(Number(initialVolume)) ? Number(initialVolume) : 0.8);
+    this.audioContext = audioContext || null;
+    this.fetcher = fetcher || (typeof fetch === 'function' ? (...args) => fetch(...args) : null);
+
+    // 音量制御ノード階層: entry.gainNode (fadeGain) -> duckGainNode (duckGain) -> masterGainNode (masterVolume) -> destination
+    this.masterGainNode = externalMasterGain || (this.audioContext ? this.audioContext.createGain() : null);
+    if (!externalMasterGain && this.masterGainNode && this.audioContext) {
+      this.masterGainNode.gain.value = this.masterVolume;
+      this.masterGainNode.connect(this.audioContext.destination);
+    }
+
+    this.duckGainNode = this.audioContext ? this.audioContext.createGain() : null;
+    if (this.duckGainNode && this.masterGainNode) {
+      this.duckGainNode.gain.value = 1.0;
+      this.duckGainNode.connect(this.masterGainNode);
+    }
 
     this.entries = new Map();
     this.currentKey = null;
@@ -127,17 +153,49 @@ export class BgmManager {
     return Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
   }
 
-  _applyEntryVolume(entry) {
-    if (!entry?.audio) return;
-    const effective = this._clamp01(this.masterVolume * entry.fadeGain * this.duckGain);
-    try {
-      entry.audio.volume = effective;
-    } catch {
-      // ignore volume set errors in mocked/restricted environments
+  _normalizeTrackDef(def) {
+    if (!def) return null;
+    if (typeof def === 'string') {
+      return { src: def, loopStart: undefined, loopEnd: undefined };
+    }
+    if (typeof def === 'object' && typeof def.src === 'string') {
+      return {
+        src: def.src,
+        loopStart: def.loopStart,
+        loopEnd: def.loopEnd,
+      };
+    }
+    return null;
+  }
+
+  _setGainValue(gainNode, value) {
+    if (!gainNode) return;
+    const clamped = this._clamp01(value);
+    if (gainNode.gain && typeof gainNode.gain.setValueAtTime === 'function' && this.audioContext) {
+      try {
+        gainNode.gain.setValueAtTime(clamped, this.audioContext.currentTime);
+        return;
+      } catch {
+        // fallback to direct assignment
+      }
+    }
+    if (gainNode.gain) {
+      gainNode.gain.value = clamped;
     }
   }
 
+  _applyEntryVolume(entry) {
+    if (!entry?.gainNode) return;
+    this._setGainValue(entry.gainNode, entry.fadeGain);
+  }
+
+  _applyDuckVolume() {
+    this._setGainValue(this.duckGainNode, this.duckGain);
+  }
+
   _updateAllVolumes() {
+    this._setGainValue(this.masterGainNode, this.masterVolume);
+    this._applyDuckVolume();
     for (const entry of this.entries.values()) {
       this._applyEntryVolume(entry);
     }
@@ -152,34 +210,147 @@ export class BgmManager {
 
   _getOrCreateEntry(key) {
     if (this.entries.has(key)) return this.entries.get(key);
-    const src = this.paths[key];
-    if (!src) return null;
-    const audio = this.audioFactory(src, key);
-    if (!audio) return null;
-    try {
-      audio.loop = true;
-    } catch {
-      // ignore
+    const def = this._normalizeTrackDef(this.paths[key]);
+    if (!def) return null;
+
+    const gainNode = this.audioContext ? this.audioContext.createGain() : null;
+    if (gainNode) {
+      const dest = this.duckGainNode || this.masterGainNode || this.audioContext.destination;
+      gainNode.gain.value = 0;
+      if (dest) gainNode.connect(dest);
     }
+
     const entry = {
       key,
-      src,
-      audio,
+      src: def.src,
+      loopStart: def.loopStart,
+      loopEnd: def.loopEnd,
+      buffer: null,
+      loadPromise: null,
+      loadFailed: false,
+      source: null,
+      gainNode,
       fadeGain: 0,
       fadeTimer: null,
       isPlaying: false,
     };
-    if (typeof audio.addEventListener === 'function') {
-      audio.addEventListener('error', () => {
-        entry.isPlaying = false;
-        if (!this._warnedLoadKeys.has(key)) {
-          this._warnedLoadKeys.add(key);
-          console.warn(`[BgmManager] BGMファイルの読み込みをスキップしました: ${src}`);
-        }
-      });
-    }
     this.entries.set(key, entry);
     return entry;
+  }
+
+  _warnLoadSkipped(entry, reason = '') {
+    if (!this._warnedLoadKeys.has(entry.key)) {
+      this._warnedLoadKeys.add(entry.key);
+      const detail = reason ? ` (${reason})` : '';
+      console.warn(`[BgmManager] BGMファイルの読み込みをスキップしました: ${entry.src}${detail}`);
+    }
+  }
+
+  _ensureBuffer(entry) {
+    if (!entry) return Promise.resolve(null);
+    if (entry.buffer) return Promise.resolve(entry.buffer);
+    if (entry.loadFailed) return Promise.resolve(null);
+    if (entry.loadPromise) return entry.loadPromise;
+    if (!this.audioContext || !this.fetcher || !entry.src) {
+      return Promise.resolve(null);
+    }
+
+    entry.loadPromise = Promise.resolve()
+      .then(() => this.fetcher(entry.src))
+      .then((res) => {
+        if (!res || (typeof res.ok === 'boolean' && !res.ok)) {
+          throw new Error(`HTTP ${res?.status ?? 'error'}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arrayBuffer) => this.audioContext.decodeAudioData(arrayBuffer))
+      .then((decodedBuffer) => {
+        entry.buffer = decodedBuffer;
+        entry.loadPromise = null;
+        return decodedBuffer;
+      })
+      .catch((err) => {
+        entry.loadFailed = true;
+        entry.loadPromise = null;
+        this._warnLoadSkipped(entry, err?.message || '');
+        return null;
+      });
+
+    return entry.loadPromise;
+  }
+
+  _stopSourceNode(entry) {
+    if (!entry?.source) return;
+    try {
+      entry.source.onended = null;
+      entry.source.stop();
+    } catch {
+      // 既に停止済み等の例外は無視
+    }
+    try {
+      entry.source.disconnect();
+    } catch {
+      // ignore
+    }
+    entry.source = null;
+  }
+
+  _startEntrySource(entry, fadeMs, restart) {
+    if (!this.audioContext || !entry?.buffer) return false;
+
+    if (!restart && entry.isPlaying && entry.source) {
+      this._clearEntryFadeTimer(entry);
+      if (entry.fadeGain < 1) {
+        this._animateEntryFade(entry, 1, fadeMs);
+      }
+      return true;
+    }
+
+    this._clearEntryFadeTimer(entry);
+    this._stopSourceNode(entry);
+
+    const source = this.audioContext.createBufferSource();
+    source.buffer = entry.buffer;
+    source.loop = true;
+
+    // イントロ付きループ設定（秒）が定義されていれば適用する
+    if (Number.isFinite(entry.loopStart) && entry.loopStart >= 0) {
+      source.loopStart = entry.loopStart;
+    }
+    if (Number.isFinite(entry.loopEnd) && entry.loopEnd > 0) {
+      source.loopEnd = entry.loopEnd;
+    }
+
+    if (entry.gainNode) {
+      source.connect(entry.gainNode);
+    } else if (this.duckGainNode || this.masterGainNode) {
+      source.connect(this.duckGainNode || this.masterGainNode);
+    }
+
+    entry.fadeGain = fadeMs > 0 ? 0 : 1;
+    this._applyEntryVolume(entry);
+
+    source.onended = () => {
+      if (entry.source === source) {
+        entry.source = null;
+        entry.isPlaying = false;
+      }
+    };
+
+    try {
+      source.start(0);
+    } catch {
+      entry.source = null;
+      entry.isPlaying = false;
+      return false;
+    }
+
+    entry.source = source;
+    entry.isPlaying = true;
+    if (fadeMs > 0) {
+      this._animateEntryFade(entry, 1, fadeMs);
+    }
+    return true;
   }
 
   _animateEntryFade(entry, targetGain, durationMs, onComplete = null) {
@@ -208,18 +379,12 @@ export class BgmManager {
   }
 
   _stopEntryImmediate(entry) {
+    if (!entry) return;
     this._clearEntryFadeTimer(entry);
     entry.fadeGain = 0;
     entry.isPlaying = false;
     this._applyEntryVolume(entry);
-    if (entry.audio) {
-      try {
-        entry.audio.pause();
-        entry.audio.currentTime = 0;
-      } catch {
-        // ignore
-      }
-    }
+    this._stopSourceNode(entry);
   }
 
   _fadeOutEntry(entry, fadeMs) {
@@ -244,17 +409,18 @@ export class BgmManager {
   /**
    * 指定キーのBGMを再生する。同一BGMが既に再生中なら途切れさせず継続する。
    * 別のBGMが再生中の場合はクロスフェードで切り替える。
-   * @param {'home'|'map'|'battle_normal'|'battle_boss'} key
+   * @param {'title'|'home'|'map'|'battle_boss'|'result'} key
    * @param {{ fadeMs?: number, restart?: boolean }} [options]
    */
   play(key, { fadeMs = 450, restart = false } = {}) {
-    if (!this.paths[key]) return;
+    if (!this._normalizeTrackDef(this.paths[key])) return;
 
     const prevKey = this.currentKey;
     const existing = this.entries.get(key);
 
     // 同一BGMが既に再生中なら途切れさせずシームレスに継続
     if (!restart && prevKey === key && existing?.isPlaying) {
+      this._clearEntryFadeTimer(existing);
       if (existing.fadeGain < 1) {
         this._animateEntryFade(existing, 1, fadeMs);
       }
@@ -271,56 +437,33 @@ export class BgmManager {
     this.pendingKey = null;
 
     const nextEntry = this._getOrCreateEntry(key);
-    if (!nextEntry) {
-      // 非ブラウザ環境（Audio未定義）でもテストや状態保持のためキーだけ記憶
+    if (!nextEntry || !this.audioContext) {
+      // 非ブラウザ環境（AudioContext未定義）でもテストや状態保持のためキーだけ記憶
       return;
     }
 
-    this._clearEntryFadeTimer(nextEntry);
-    if (restart || !nextEntry.isPlaying) {
-      try {
-        nextEntry.audio.currentTime = 0;
-      } catch {
-        // ignore
-      }
+    // Autoplay Policy で suspended 中でもフェッチ＆デコードは先行実行しておく
+    const bufferPromise = this._ensureBuffer(nextEntry);
+
+    if (this.audioContext.state && this.audioContext.state !== 'running') {
+      this.pendingKey = key;
+      return;
     }
 
-    nextEntry.fadeGain = fadeMs > 0
-      ? (nextEntry.isPlaying ? nextEntry.fadeGain : 0)
-      : 1;
-    this._applyEntryVolume(nextEntry);
+    if (nextEntry.buffer) {
+      this._startEntrySource(nextEntry, fadeMs, restart);
+      return;
+    }
 
-    let playPromise;
-    try {
-      playPromise = nextEntry.audio.play();
-    } catch (err) {
-      if (err?.name === 'NotAllowedError') {
+    bufferPromise.then((buffer) => {
+      if (!buffer || this.currentKey !== key) return;
+      if (this.audioContext.state && this.audioContext.state !== 'running') {
         this.pendingKey = key;
+        return;
       }
-      return;
-    }
-
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise.then(() => {
-        if (this.currentKey !== key) {
-          this._stopEntryImmediate(nextEntry);
-          return;
-        }
-        nextEntry.isPlaying = true;
-        if (this.pendingKey === key) this.pendingKey = null;
-        this._animateEntryFade(nextEntry, 1, fadeMs);
-      }).catch((err) => {
-        nextEntry.isPlaying = false;
-        if (err?.name === 'NotAllowedError') {
-          if (this.currentKey === key) {
-            this.pendingKey = key;
-          }
-        }
-      });
-    } else {
-      nextEntry.isPlaying = true;
-      this._animateEntryFade(nextEntry, 1, fadeMs);
-    }
+      if (this.pendingKey === key) this.pendingKey = null;
+      this._startEntrySource(nextEntry, fadeMs, restart);
+    });
   }
 
   /**
@@ -358,7 +501,7 @@ export class BgmManager {
     const target = this._clamp01(targetDuck);
     if (!Number.isFinite(durationMs) || durationMs <= 0) {
       this.duckGain = target;
-      this._updateAllVolumes();
+      this._applyDuckVolume();
       onDone?.();
       return;
     }
@@ -368,7 +511,7 @@ export class BgmManager {
       const elapsed = Date.now() - startTime;
       const ratio = Math.min(1, elapsed / durationMs);
       this.duckGain = start + (target - start) * ratio;
-      this._updateAllVolumes();
+      this._applyDuckVolume();
       if (ratio >= 1) {
         clearInterval(this._duckFadeTimer);
         this._duckFadeTimer = null;
@@ -396,6 +539,9 @@ export class BgmManager {
    * ユーザー操作（Autoplay Policy 解除）時に呼ばれ、保留中BGMの再生を再試行する
    */
   unlock() {
+    if (this.audioContext && this.audioContext.state && this.audioContext.state !== 'running') {
+      return;
+    }
     const keyToResume = this.pendingKey || (
       this.currentKey && !this.entries.get(this.currentKey)?.isPlaying ? this.currentKey : null
     );
@@ -408,6 +554,8 @@ export class BgmManager {
 export const bgmManager = new BgmManager({
   paths: BGM_PATHS,
   initialVolume: currentBgmVolume,
+  audioContext: audioCtx,
+  masterGainNode: bgmGainNode,
 });
 
 export function playBgm(key, options) {
@@ -429,7 +577,13 @@ let autoplayUnlockBound = false;
  */
 export function unlockAudio() {
   const resumed = resumeAudio();
-  bgmManager.unlock();
+  if (resumed && typeof resumed.then === 'function') {
+    resumed.then(() => {
+      bgmManager.unlock();
+    });
+  } else {
+    bgmManager.unlock();
+  }
   return resumed;
 }
 
@@ -896,4 +1050,141 @@ export function playJingleStageClear() {
  */
 export function playJingleBossDefeat() {
   // 一時無効化（既存 SE に戻し中）
+}
+
+/**
+ * SE-08: TERMINAL COUNT — ターミナル・カウント（明快4ビート＋倍速8ビート → オクターブ重低音）
+ * @param {AudioContext} ctx - ゲーム本体の AudioContext
+ * @param {AudioNode} destination - マスター出力ノード (例: masterGainNode)
+ * @param {number} durationSec - 目標再生時間 (標準: 3.0 / 実機高速: 1.5)
+ * @returns {{ stop: () => void }} スキップ時の25ms安全フェードアウトハンドル
+ */
+export function playTransitionSE_08(ctx, destination, durationSec = 3.0) {
+  const scale = durationSec / 3.0;
+  const seBus = ctx.createGain();
+  seBus.gain.setValueAtTime(1.0, ctx.currentTime);
+  seBus.connect(destination);
+
+  function triggerSubBassDrop(audioContext, dest, t, opts = {}) {
+    const {
+      startFreq = 62,
+      endFreq = 36,
+      pitchDropTime = 0.22,
+      decay = 0.85,
+      subGain = 0.75,
+      harmonicGain = 0.35,
+      harmonicRatio = 2.02,
+    } = opts;
+    const subOsc = audioContext.createOscillator();
+    const subEnv = audioContext.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(startFreq, t);
+    subOsc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), t + pitchDropTime);
+    subEnv.gain.setValueAtTime(0.0001, t);
+    subEnv.gain.linearRampToValueAtTime(subGain, t + 0.012);
+    subEnv.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    subOsc.connect(subEnv);
+    subEnv.connect(dest);
+    subOsc.start(t);
+    subOsc.stop(t + decay + 0.03);
+
+    const harmOsc = audioContext.createOscillator();
+    const harmFilter = audioContext.createBiquadFilter();
+    const harmEnv = audioContext.createGain();
+    harmOsc.type = 'triangle';
+    harmOsc.frequency.setValueAtTime(startFreq * harmonicRatio, t);
+    harmOsc.frequency.exponentialRampToValueAtTime(endFreq * harmonicRatio, t + pitchDropTime);
+    harmFilter.type = 'lowpass';
+    harmFilter.frequency.setValueAtTime(340, t);
+    harmFilter.frequency.exponentialRampToValueAtTime(130, t + decay * 0.8);
+    harmEnv.gain.setValueAtTime(0.0001, t);
+    harmEnv.gain.linearRampToValueAtTime(harmonicGain, t + 0.008);
+    harmEnv.gain.exponentialRampToValueAtTime(0.0001, t + decay * 0.72);
+    harmOsc.connect(harmFilter);
+    harmFilter.connect(harmEnv);
+    harmEnv.connect(dest);
+    harmOsc.start(t);
+    harmOsc.stop(t + decay + 0.03);
+  }
+
+  // --- SE Synthesis Sequence ---
+  ((dest) => {
+    const t0 = ctx.currentTime + 0.02;
+    const dropAt = t0 + 2.10 * scale;
+
+    // 前半: 4ビートカウント (0.0s - 1.2s)
+    for (let i = 0; i < 4; i++) {
+      const bt = t0 + i * (0.30 * scale);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, bt); // D5
+      g.gain.setValueAtTime(0.001, bt);
+      g.gain.linearRampToValueAtTime(0.20, bt + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.09 * scale);
+      osc.connect(g);
+      g.connect(dest);
+      osc.start(bt);
+      osc.stop(bt + 0.1 * scale);
+    }
+
+    // 後半: 倍速8ビート上昇 (1.2s - 2.05s)
+    for (let j = 0; j < 8; j++) {
+      const bt = t0 + (1.20 + j * 0.105) * scale;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(659.25 + j * 55, bt);
+      g.gain.setValueAtTime(0.001, bt);
+      g.gain.linearRampToValueAtTime(0.22, bt + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.07 * scale);
+      osc.connect(g);
+      g.connect(dest);
+      osc.start(bt);
+      osc.stop(bt + 0.08 * scale);
+    }
+
+    // オクターブ重低音着地
+    triggerSubBassDrop(ctx, dest, dropAt, {
+      startFreq: 73.42, // D2
+      endFreq: 36.71,   // D1
+      pitchDropTime: 0.18 * scale,
+      decay: 0.90 * scale,
+      subGain: 0.80,
+      harmonicGain: 0.36,
+    });
+
+    // 確定高音チャイム (D6)
+    const chime = ctx.createOscillator();
+    const cg = ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(1174.66, dropAt);
+    cg.gain.setValueAtTime(0.001, dropAt);
+    cg.gain.linearRampToValueAtTime(0.22, dropAt + 0.008);
+    cg.gain.exponentialRampToValueAtTime(0.0001, dropAt + 0.68 * scale);
+    chime.connect(cg);
+    cg.connect(dest);
+    chime.start(dropAt);
+    chime.stop(dropAt + 0.72 * scale);
+  })(seBus);
+
+  return {
+    stop() {
+      const now = ctx.currentTime;
+      seBus.gain.cancelScheduledValues(now);
+      seBus.gain.setValueAtTime(seBus.gain.value, now);
+      seBus.gain.linearRampToValueAtTime(0.0001, now + 0.025);
+    },
+  };
+}
+
+/**
+ * ステージ突入トランジッション用 SE-08 を再生する
+ * @param {number} [durationSec=1.5]
+ * @returns {{ stop: () => void }}
+ */
+export function playStageEnterTransitionSE(durationSec = 1.5) {
+  if (!audioCtx || !masterGainNode) return { stop: () => {} };
+  resumeAudio();
+  return playTransitionSE_08(audioCtx, masterGainNode, durationSec);
 }

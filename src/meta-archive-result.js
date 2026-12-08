@@ -70,8 +70,13 @@ const BOX_TYPE_META = {
   skill: { icon: '', label: '新規スキル解放ボックス' },
   support: { icon: '', label: '支援契約プログラム' },
   system: { icon: '', label: 'システム権限拡張' },
-  credit: { icon: '', label: '作戦制圧報酬パッケージ' },
+  credit: { icon: '', label: '資金提供' },
 };
+
+const ARCHIVE_SVG_STAR = '<svg class="archive-inline-svg is-star" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 14.9 8.6 21.6 9.5 16.7 14.2 17.9 20.9 12 17.7 6.1 20.9 7.3 14.2 2.4 9.5 9.1 8.6 12 2.5"/></svg>';
+const ARCHIVE_SVG_SPARKLE = '<svg class="archive-inline-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" fill="currentColor" fill-opacity="0.22"/><path d="M19 3v3M17.5 4.5h3M5 17v3M3.5 18.5h3"/></svg>';
+const ARCHIVE_SVG_CARDS = '<svg class="archive-inline-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="12" height="16" rx="2" fill="currentColor" fill-opacity="0.18"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/><path d="M13 8l2.5 3-2.5 3-2.5-3z" fill="currentColor" fill-opacity="0.4"/></svg>';
+const ARCHIVE_SVG_WARN = '<svg class="archive-inline-svg is-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="currentColor" fill-opacity="0.18"/><path d="M12 9v4M12 17h.01"/></svg>';
 
 const ARCHIVE_TABS = [
   { id: 'all', label: 'すべて', category: null },
@@ -195,6 +200,7 @@ function ensureMetaResultListeners() {
   const closeResultAndGoHome = () => {
     playSelectSound();
     activeAnimToken += 1;
+    flushResultCrossfade();
     dismissActiveRewardReveal();
     archiveHooks.leaveReward3dStage?.();
     const resScreen = $('run-result-screen');
@@ -222,11 +228,6 @@ function ensureMetaResultListeners() {
       playClickSound();
       analyticsModal.style.display = 'none';
     }
-  });
-
-  $('result-skip-anim-btn')?.addEventListener('click', () => {
-    playClickSound();
-    skipResultAnimRequested = true;
   });
 
   $('result-to-reward-btn')?.addEventListener('click', () => {
@@ -325,7 +326,7 @@ function renderArchiveContent(profile) {
         </div>
         <div class="ach-row-content">
           <div class="ach-row-head">
-            <span class="ach-row-title">${unlocked ? '★ ' : ''}${ach.name}</span>
+            <span class="ach-row-title">${unlocked ? ARCHIVE_SVG_STAR : ''}${ach.name}</span>
             <div class="ach-row-tags">
               <span class="briefing-mini-badge">${ach.category}</span>
               <span class="briefing-mini-badge" style="color:${unlocked ? '#fde047' : '#94a3b8'};border-color:${unlocked ? '#facc15' : 'rgba(148,163,184,.35)'}">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
@@ -386,9 +387,9 @@ export function openArchiveScreen(profileOverride = null) {
 }
 
 const CODEX_TABS = [
-  { id: 'skills', label: '✨ スキル' },
-  { id: 'cards', label: '🃏 カード' },
-  { id: 'rules', label: '⚠️ ステージ特殊効果' },
+  { id: 'skills', label: 'スキル', iconSvg: ARCHIVE_SVG_SPARKLE },
+  { id: 'cards', label: 'カード', iconSvg: ARCHIVE_SVG_CARDS },
+  { id: 'rules', label: 'ステージ特殊効果', iconSvg: ARCHIVE_SVG_WARN },
 ];
 
 const CODEX_FILTER_DEFS = {
@@ -503,7 +504,7 @@ function renderCodexContent(profile) {
       btn.role = 'tab';
       btn.setAttribute('aria-selected', String(activeCodexTab === tab.id));
       btn.className = `archive-tab-btn ${activeCodexTab === tab.id ? 'active' : ''}`;
-      btn.innerHTML = `<span>${tab.label}</span><span class="archive-tab-count">${doneCnt}/${allCnt}</span>`;
+      btn.innerHTML = `${tab.iconSvg || ''}<span>${tab.label}</span><span class="archive-tab-count">${doneCnt}/${allCnt}</span>`;
       btn.onclick = () => {
         playClickSound();
         if (activeCodexTab !== tab.id) {
@@ -616,7 +617,7 @@ function renderCodexContent(profile) {
             <div class="codex-rule-accent" style="background:${hex};box-shadow:0 0 12px ${hex}"></div>
             <div class="codex-rule-body">
               <div class="codex-rule-head">
-                <span class="codex-rule-title">⚠️ ${r['ルール名']}</span>
+                <span class="codex-rule-title">${ARCHIVE_SVG_WARN}${r['ルール名']}</span>
                 <div class="ach-row-tags">
                   <span class="briefing-mini-badge" style="border-color:${hex};color:${hex}">危険度: ${rankStr}</span>
                   <span class="briefing-mini-badge">${r['適用対象'] || '両方'}</span>
@@ -831,12 +832,10 @@ function getRankProgressPct(xpVal, rankInfo) {
 function renderRankPanelSnapshot(xpVal, overcapUnlocked, pctOverride = null) {
   const info = calculateHackerRankInfo(xpVal, { overcapUnlocked });
   const badgeEl = $('result-rank-badge');
-  const capEl = $('result-rank-cap-pill');
   const xpEl = $('result-rank-xp-text');
   const barEl = $('result-rank-bar');
 
   if (badgeEl) badgeEl.textContent = `RANK ${info.rank}${info.isOvercap ? ' [OVERCAP]' : ''} // ${info.title}`;
-  if (capEl) capEl.textContent = `支援枠上限: ${info.resourceCap} pt`;
   if (xpEl) {
     xpEl.textContent = info.isMaxRank
       ? `累計XP: ${Math.floor(xpVal)}（最大ランク到達）`
@@ -861,7 +860,6 @@ async function runResultProgressionAnimations(token, {
   const rankPanel = $('result-rank-panel');
   const rankBadge = $('result-rank-badge');
   const rankUpBanner = $('result-rank-up-banner');
-  const skipBtn = $('result-skip-anim-btn');
 
   if (rankUpBanner) rankUpBanner.style.display = 'none';
   rankPanel?.classList.remove('rank-up-flash');
@@ -872,8 +870,6 @@ async function runResultProgressionAnimations(token, {
   const rows = breakdownBox ? Array.from(breakdownBox.querySelectorAll('.xp-breakdown-row')) : [];
   rows.forEach((r) => r.classList.remove('is-visible'));
   renderRankPanelSnapshot(prevXp, prevOvercapUnlocked);
-
-  if (skipBtn) skipBtn.style.display = 'inline-flex';
 
   // 1. XP明細の順番スライド＆フェードイン
   for (let i = 0; i < rows.length; i++) {
@@ -954,7 +950,6 @@ async function runResultProgressionAnimations(token, {
   if (rankedUpCount > 0 || finalInfo.rank > calculateHackerRankInfo(prevXp, { overcapUnlocked: prevOvercapUnlocked }).rank) {
     if (rankUpBanner) rankUpBanner.style.display = 'inline-block';
   }
-  if (skipBtn) skipBtn.style.display = 'none';
 }
 
 function syncResultHomeButtonsVisibility() {
@@ -964,10 +959,29 @@ function syncResultHomeButtonsVisibility() {
   if (footBtn) footBtn.style.display = disp;
 }
 
+let activeResultCrossfadeTimer = null;
+let activeResultCrossfadeDone = null;
+
+function flushResultCrossfade() {
+  if (activeResultCrossfadeTimer !== null) {
+    clearTimeout(activeResultCrossfadeTimer);
+    activeResultCrossfadeTimer = null;
+  }
+  const doneFn = activeResultCrossfadeDone;
+  activeResultCrossfadeDone = null;
+  const resultEl = $('run-result-screen');
+  if (resultEl) {
+    resultEl.style.transition = '';
+    resultEl.style.opacity = '';
+  }
+  doneFn?.();
+}
+
 /**
  * ボス撃破後にリザルト（XP明細・ランクゲージ・解法リキャップ）画面を開いて演出を開始する
  */
 export function openResultScreen(payload = {}) {
+  flushResultCrossfade();
   ensureMetaResultListeners();
   activeAnimToken += 1;
   const myToken = activeAnimToken;
@@ -985,6 +999,8 @@ export function openResultScreen(payload = {}) {
     ownedSkills = [],
     xpBreakdown = null,
     isPreviewOnly = false,
+    crossfadeMs = 0,
+    onCrossfadeDone = null,
   } = payload;
 
   lastResultPayload = payload;
@@ -1169,7 +1185,27 @@ export function openResultScreen(payload = {}) {
   const rewScreen = $('run-reward-screen');
   if (rewScreen) rewScreen.style.display = 'none';
   const resultEl = $('run-result-screen');
-  if (resultEl) resultEl.style.display = 'flex';
+  if (resultEl) {
+    const fadeMs = Math.max(0, Number(crossfadeMs) || 0);
+    if (fadeMs > 0) {
+      activeResultCrossfadeDone = typeof onCrossfadeDone === 'function' ? onCrossfadeDone : null;
+      resultEl.style.transition = 'none';
+      resultEl.style.opacity = '0';
+      resultEl.style.display = 'flex';
+      void resultEl.offsetWidth;
+      resultEl.style.transition = `opacity ${fadeMs}ms ease`;
+      resultEl.style.opacity = '1';
+      activeResultCrossfadeTimer = setTimeout(() => {
+        if (activeAnimToken !== myToken) return;
+        flushResultCrossfade();
+      }, fadeMs);
+    } else {
+      resultEl.style.transition = '';
+      resultEl.style.opacity = '1';
+      resultEl.style.display = 'flex';
+      if (typeof onCrossfadeDone === 'function') onCrossfadeDone();
+    }
+  }
 
   let euclidSceneKey = 'result_victory';
   if (isVictory) {
@@ -1239,13 +1275,13 @@ function buildOpenedRewardVisual(item) {
     const meta = BOX_TYPE_META[item.boxType] || BOX_TYPE_META.system;
     const box = document.createElement('div');
     box.className = `reward-rich-card kind-${item.boxType || 'system'}`;
-    const subTag = item.boxType === 'support' && Number.isFinite(Number(item.costPt))
-      ? `コスト ${item.costPt} pt`
-      : String(item.itemRar || 'UNLOCK').toUpperCase();
+    const subTagHtml = item.boxType === 'support' && Number.isFinite(Number(item.costPt))
+      ? `<span class="briefing-mini-badge">コスト ${item.costPt} pt</span>`
+      : '';
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
         <span style="font-size:.72rem;font-weight:900;color:#7dd3fc">${meta.label}</span>
-        <span class="briefing-mini-badge">${subTag}</span>
+        ${subTagHtml}
       </div>
       <div style="text-align:center;margin:10px 0">
         <div style="font-size:2.3rem;line-height:1.1">${meta.icon}</div>
@@ -1274,7 +1310,10 @@ function renderRewardBoxGrid() {
   const openedCount = total - sealedCount;
 
   if (progressPill) progressPill.textContent = `開封状況: ${openedCount} / ${total}`;
-  if (openAllHomeBtn) openAllHomeBtn.disabled = isRewardOpening;
+  if (openAllHomeBtn) {
+    openAllHomeBtn.disabled = isRewardOpening;
+    openAllHomeBtn.textContent = sealedCount > 0 ? 'すべて開封' : '← ホームへ戻る';
+  }
   if (backResultBtn) backResultBtn.disabled = isRewardOpening;
 
   if (!grid) return;
@@ -1287,7 +1326,8 @@ function renderRewardBoxGrid() {
   rewardBoxStates.forEach((item) => {
     const slot = document.createElement('div');
     const rarCls = item.itemRar ? `rar-${item.itemRar}` : '';
-    slot.className = `reward-box-slot ${rarCls} ${item.opened ? 'is-opened' : 'is-sealed'}`;
+    const kindCls = item.boxType ? `kind-${item.boxType}` : '';
+    slot.className = `reward-box-slot ${rarCls} ${kindCls} ${item.opened ? 'is-opened' : 'is-sealed'}`;
 
     if (item.opened) {
       slot.appendChild(buildOpenedRewardVisual(item));
@@ -1488,6 +1528,7 @@ async function handleOpenAllAndGoHome(onGoHome) {
   if (isRewardOpening) return;
   const targets = rewardBoxStates.filter((b) => !b.opened);
   if (targets.length === 0) {
+    playSelectSound();
     onGoHome?.();
     return;
   }
@@ -1504,7 +1545,6 @@ async function handleOpenAllAndGoHome(onGoHome) {
   if (captionEl) captionEl.textContent = `全 ${targets.length} 個のサプライボックスを一括開封中...`;
 
   const hasRare = targets.some((t) => t.itemRar === 'rare' || t.boxType === 'system');
-  let completed = false;
   try {
     await archiveHooks.playRewardBoxUnlockEffect({
       boxType: targets[0].boxType,
@@ -1526,14 +1566,10 @@ async function handleOpenAllAndGoHome(onGoHome) {
       await showCenteredRewardReveal([item]);
     }
     if (myFlowToken !== activeRewardFlowToken) return;
-    completed = true;
   } finally {
     screen?.classList.remove('is-unboxing');
     isRewardOpening = false;
     renderRewardBoxGrid();
-  }
-  if (completed) {
-    onGoHome?.();
   }
 }
 
@@ -1564,7 +1600,7 @@ export function openRunRewardScreen() {
   const sealedCount = rewardBoxStates.filter((b) => !b.opened).length;
   if (sealedCount > 0) {
     showEuclidDirectMessage(
-      `未開封のサプライボックスが ${sealedCount} 個あります。パネルをクリックして開封するか、「すべて開封しホームに戻る」で一括開封できます！`,
+      `未開封のサプライボックスが ${sealedCount} 個あります。パネルをクリックして開封するか、「すべて開封」で一括開封できます！`,
       { layout: 'meta', expression: 'JOY', statusTag: 'REWARDS', typewriter: true, duration: 5000 }
     );
   } else if (total > 0) {

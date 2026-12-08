@@ -248,7 +248,7 @@
           <h3 id="card-select-title" style="margin:0;font-size:1.4rem;color:#2ee59d">対象カードを選択</h3>
           <div id="card-select-sub" style="font-size:.88rem;color:#e2e8f0;margin-top:4px"></div>
         </div>
-        <button class="btn" id="card-select-cancel">✕ キャンセル</button>
+        <button class="btn" id="card-select-cancel">✕ スキップ</button>
       </div>
       <div id="card-select-grid" class="pile-grid"></div>
     </div>
@@ -744,8 +744,12 @@
           <h2 class="briefing-title" id="result-main-title">深層ネットワーク制圧完了</h2>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <button class="data-tool-btn" id="result-skip-anim-btn" style="display:none">演出スキップ</button>
-          <button class="btn" id="result-open-analytics-btn">分析</button>
+          <button class="btn result-analytics-icon-btn" id="result-open-analytics-btn" title="作戦分析・解法リキャップ" aria-label="分析">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+            </svg>
+          </button>
         </div>
       </div>
       <section class="briefing-panel result-rank-panel result-rank-panel-wide" id="result-rank-panel">
@@ -753,11 +757,10 @@
           <div class="result-rank-head-left">
             <h3 class="briefing-sec-title" style="margin:0">ハッカーランク進捗</h3>
             <span class="result-rank-badge" id="result-rank-badge">RANK 1 // スクリプトキディ</span>
-            <span class="result-rank-up-banner" id="result-rank-up-banner" style="display:none">RANK UP!</span>
           </div>
           <div class="result-rank-head-right">
+            <span class="result-rank-up-banner" id="result-rank-up-banner" style="display:none">RANK UP!</span>
             <span class="result-rank-xp-text" id="result-rank-xp-text">XP: 0 / 80</span>
-            <span class="resource-meter-pill" id="result-rank-cap-pill">支援枠上限: 2 pt</span>
           </div>
         </div>
         <div class="result-rank-track" aria-label="次ランクまでのXP進捗">
@@ -774,7 +777,7 @@
       <div class="result-unlock-banner" id="result-unlock-banner" style="display:none"></div>
       <div class="briefing-footer briefing-footer-left">
         <button class="briefing-launch-btn" id="result-to-reward-btn">報酬・アンロック開封へ進む ➔</button>
-        <button class="btn" id="result-home-btn">ホームへ戻る</button>
+        <button class="briefing-launch-btn result-home-launch-btn" id="result-home-btn">←ホームに戻る</button>
       </div>
     </div>
   </div>
@@ -813,8 +816,8 @@
       </div>
       <div class="reward-box-grid" id="reward-box-grid"></div>
       <div class="briefing-footer briefing-footer-left">
-        <button class="briefing-launch-btn reward-open-all-home-btn" id="reward-open-all-home-btn">すべて開封しホームに戻る</button>
-        <button class="btn" id="reward-back-result-btn">← リザルト（解法リキャップ）へ戻る</button>
+        <button class="briefing-launch-btn reward-open-all-home-btn" id="reward-open-all-home-btn">すべて開封</button>
+        <button class="briefing-launch-btn result-home-launch-btn" id="reward-back-result-btn">← リザルトへ戻る</button>
       </div>
     </div>
   </div>
@@ -933,6 +936,16 @@
         <button class="confirm-quit-btn ok" id="confirm-import-ok" style="background:linear-gradient(135deg,#00d2d3,#0984e3)">上書きして復元</button>
       </div>
     </div>
+  </div>
+  <div id="cyber-transition-overlay" class="is-hidden" role="dialog" aria-live="polite" aria-label="空間リンク接続中" style="display:none;">
+    <div class="corner-hud corner-tl">NAVIGATOR // EUCLID<br>PROTOCOL: SPATIAL-SYNC</div>
+    <div class="corner-hud corner-tr" id="hud-tr-telemetry">SIM-00 / SEC-01<br>FLOOR: 01F → 14F</div>
+    <div class="corner-hud corner-bl" id="hud-bl-telemetry">LINK STABILITY: 0.0%</div>
+    <div class="corner-hud corner-br">AUTH BARRIER: ACTIVE<br>MODE: ROGUELIKE-RUN</div>
+
+    <div id="transition-dynamic-mount" class="pattern-stage"></div>
+
+    <div class="skip-hint">CLICK ANYWHERE TO SKIP // クリックで即スキップ</div>
   </div>
   <div id="canvas-container" style="position:fixed;inset:0;width:100vw;height:100vh;z-index:1;"></div>
   <script type="module" src="/src/main.js"></script>

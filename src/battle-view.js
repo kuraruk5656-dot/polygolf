@@ -228,6 +228,8 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
   uniforms: {
     uTime: { value: 0 },
     uIntensity: { value: 0.85 },
+    uNormalize: { value: 0 },
+    uZoomOut: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -240,6 +242,8 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
     varying vec2 vUv;
     uniform float uTime;
     uniform float uIntensity;
+    uniform float uNormalize;
+    uniform float uZoomOut;
 
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -274,7 +278,8 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
       float coreR = 0.34;
 
       // 事象の地平面（中央の深い漆黒シルエット）
-      float horizonMask = smoothstep(coreR - 0.014, coreR + 0.018, r);
+      float norm = clamp(uNormalize, 0.0, 1.0);
+      float horizonMask = mix(smoothstep(coreR - 0.014, coreR + 0.018, r), 1.0, smoothstep(0.28, 0.92, norm));
 
       // 極細フォトンリング（暗闇との対比が際立つ鋭い光輪）
       float photonRing = exp(-abs(r - (coreR + 0.01)) * 64.0) * 0.62;
@@ -312,13 +317,19 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
       vec3 colAmber = vec3(0.86, 0.39, 0.09);
       vec3 colGold = vec3(1.0, 0.78, 0.38);
       vec3 colViolet = vec3(0.16, 0.05, 0.26);
+      vec3 colTeal = vec3(0.06, 0.96, 0.82);
+      vec3 colCyan = vec3(0.10, 0.74, 0.98);
+      float normTone = smoothstep(0.05, 0.72, norm);
+      float chaosKeep = 1.0 - smoothstep(0.22, 0.94, norm);
 
       float coreHot = exp(-abs(p.y) * 52.0) * outerFade * (0.28 + 0.85 * pow(flow2, 1.5));
       vec3 diskCol = mix(colCrimson, colAmber, smoothstep(0.18, 0.82, streak));
       diskCol = mix(diskCol, colGold, clamp(coreHot * 0.72, 0.0, 0.78));
+      diskCol = mix(diskCol, mix(colCyan, colTeal, smoothstep(0.2, 0.85, streak)), normTone);
 
       vec3 lensCol = mix(colViolet, colAmber, smoothstep(0.22, 0.82, lensStreak));
-      vec3 ringCol = mix(colAmber, colGold, 0.65);
+      lensCol = mix(lensCol, colCyan, normTone);
+      vec3 ringCol = mix(mix(colAmber, colGold, 0.65), colTeal, normTone);
 
       // 手前を通過する細い降着円盤ライン
       float frontDisk = exp(-pow(abs(p.y) / 0.026, 2.0)) * smoothstep(coreR + 0.32, 0.0, abs(p.x)) * (0.25 + 0.95 * streak) * doppler;
@@ -326,15 +337,20 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
       vec3 finalCol = colDeep;
       finalCol += lensCol * lensArc * 0.68 * horizonMask;
       finalCol += ringCol * photonRing;
-      finalCol += mix(colViolet, colCrimson, 0.65) * haloStream * horizonMask;
+      finalCol += mix(mix(colViolet, colCrimson, 0.65), colCyan, normTone) * haloStream * horizonMask;
       finalCol += diskCol * diskBand * 0.82 * mix(0.12, 1.0, horizonMask);
-      finalCol += mix(colAmber, colGold, 0.55) * frontDisk * 0.52;
+      finalCol += mix(mix(colAmber, colGold, 0.55), colTeal, normTone) * frontDisk * 0.52;
 
       // S字トーンカーブで暗部をより深く沈め、明部のみシャープに残す
       finalCol = pow(max(finalCol, vec3(0.0)), vec3(1.18)) * 1.08;
 
+      // コア正常化時の青緑ネオン残光（ブラックホールの暴走が鎮静化した後の柔らかな発光）
+      float auraTighten = mix(2.5, 4.4, clamp(uZoomOut, 0.0, 1.0));
+      vec3 normAura = mix(colCyan, colTeal, 0.65) * exp(-r * auraTighten) * norm * mix(0.42, 0.28, clamp(uZoomOut, 0.0, 1.0));
+      finalCol = finalCol * chaosKeep + normAura;
+
       // 盤面直下（中央エリア）をしっかり暗く落として図形・グリッドの視認性を最優先に確保
-      float boardSafeDim = mix(0.32, 0.94, smoothstep(0.24, 0.86, r));
+      float boardSafeDim = mix(mix(0.32, 0.78, norm), 0.94, smoothstep(0.24, 0.86, r));
       finalCol *= boardSafeDim * uIntensity;
 
       // 外周は漆黒の宇宙空間へ自然に溶け込ませる
@@ -391,17 +407,232 @@ bossBhStreaks.position.y = 0.6;
 bossBhStreaks.renderOrder = -19;
 bossBlackHoleGroup.add(bossBhStreaks);
 
+// --- ボス撃破後コア正常化演出：青緑色のネオン・ワイヤーフレーム球体 ---
+const bossCoreGroup = new THREE.Group();
+bossCoreGroup.position.set(0, 2.2, 0);
+bossCoreGroup.visible = false;
+bossBlackHoleGroup.add(bossCoreGroup);
+
+const bossCoreOuterWireGeo = new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(12.2, 2));
+const bossCoreOuterWireMat = new THREE.LineBasicMaterial({
+  color: 0x1affd5,
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  fog: false,
+});
+const bossCoreOuterWire = new THREE.LineSegments(bossCoreOuterWireGeo, bossCoreOuterWireMat);
+bossCoreOuterWire.renderOrder = -18;
+bossCoreGroup.add(bossCoreOuterWire);
+
+const bossCoreInnerWireGeo = new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(8.8, 1));
+const bossCoreInnerWireMat = new THREE.LineBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  fog: false,
+});
+const bossCoreInnerWire = new THREE.LineSegments(bossCoreInnerWireGeo, bossCoreInnerWireMat);
+bossCoreInnerWire.renderOrder = -18;
+bossCoreGroup.add(bossCoreInnerWire);
+
+const bossCoreGlowGeo = new THREE.SphereGeometry(12.1, 32, 24);
+const bossCoreGlowMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  fog: false,
+  uniforms: {
+    uOpacity: { value: 0 },
+    uTime: { value: 0 },
+  },
+  vertexShader: `
+    varying vec3 vNormalDir;
+    varying vec3 vViewDir;
+    void main() {
+      vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+      vNormalDir = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mvPos.xyz);
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vNormalDir;
+    varying vec3 vViewDir;
+    uniform float uOpacity;
+    uniform float uTime;
+    void main() {
+      float ndotv = abs(dot(normalize(vNormalDir), normalize(vViewDir)));
+      float fresnel = pow(1.0 - ndotv, 2.3);
+      float pulse = 0.86 + 0.14 * sin(uTime * 3.8);
+      vec3 neonCol = mix(vec3(0.05, 0.78, 0.96), vec3(0.10, 1.0, 0.84), fresnel);
+      float alpha = clamp((fresnel * 0.85 + 0.12) * uOpacity * pulse, 0.0, 0.95);
+      gl_FragColor = vec4(neonCol * (0.75 + fresnel * 1.15), alpha);
+    }
+  `,
+});
+const bossCoreGlowMesh = new THREE.Mesh(bossCoreGlowGeo, bossCoreGlowMat);
+bossCoreGlowMesh.renderOrder = -18;
+bossCoreGroup.add(bossCoreGlowMesh);
+
+const bossCoreRing1Geo = new THREE.TorusGeometry(14.8, 0.09, 8, 72);
+const bossCoreRing1Mat = new THREE.MeshBasicMaterial({
+  color: 0x2dd4bf,
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  fog: false,
+});
+const bossCoreRing1 = new THREE.Mesh(bossCoreRing1Geo, bossCoreRing1Mat);
+bossCoreRing1.rotation.set(PI * 0.34, 0.28, 0);
+bossCoreRing1.renderOrder = -18;
+bossCoreGroup.add(bossCoreRing1);
+
+const bossCoreRing2Geo = new THREE.TorusGeometry(16.2, 0.06, 8, 72);
+const bossCoreRing2Mat = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  fog: false,
+});
+const bossCoreRing2 = new THREE.Mesh(bossCoreRing2Geo, bossCoreRing2Mat);
+bossCoreRing2.rotation.set(-PI * 0.28, -0.45, 0);
+bossCoreRing2.renderOrder = -18;
+bossCoreGroup.add(bossCoreRing2);
+
+const bossCoreNormState = {
+  active: false,
+  progress: 0,
+  zoomOutProgress: 0,
+  startTime: 0,
+  durationMs: 5000,
+  zoomOutMs: 3000,
+  resolve: null,
+};
+
+function smoothstep01(edge0, edge1, x) {
+  const t = max(0, min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+export function resetBossCoreNormalizationEffect() {
+  if (bossCoreNormState.resolve) {
+    const fn = bossCoreNormState.resolve;
+    bossCoreNormState.resolve = null;
+    fn();
+  }
+  bossCoreNormState.active = false;
+  bossCoreNormState.progress = 0;
+  bossCoreNormState.zoomOutProgress = 0;
+  bossBhShaderMat.uniforms.uNormalize.value = 0;
+  bossBhShaderMat.uniforms.uZoomOut.value = 0;
+  bossCoreGroup.visible = false;
+  bossCoreGroup.position.set(0, 2.2, 0);
+  bossCoreGroup.scale.setScalar(1);
+  bossCoreOuterWireMat.opacity = 0;
+  bossCoreInnerWireMat.opacity = 0;
+  bossCoreGlowMat.uniforms.uOpacity.value = 0;
+  bossCoreRing1Mat.opacity = 0;
+  bossCoreRing2Mat.opacity = 0;
+  bhStreakMat.opacity = 0.28;
+}
+
+/**
+ * ボス撃破後に背景ブラックホールが青緑色のネオン・ワイヤーフレーム球体（正常化コア）へ変化し、
+ * その後ズームアウトする演出
+ * @param {number} [durationMs=5000]
+ * @param {number} [zoomOutMs=3000]
+ * @returns {Promise<void>}
+ */
+export function playBossCoreNormalizationEffect(durationMs = 5000, zoomOutMs = 3000) {
+  if (bossCoreNormState.resolve) {
+    const prevResolve = bossCoreNormState.resolve;
+    bossCoreNormState.resolve = null;
+    prevResolve();
+  }
+  return new Promise(resolve => {
+    bossCoreNormState.active = true;
+    bossCoreNormState.progress = 0;
+    bossCoreNormState.zoomOutProgress = 0;
+    bossCoreNormState.startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    bossCoreNormState.durationMs = max(100, Number(durationMs) || 5000);
+    bossCoreNormState.zoomOutMs = max(0, Number(zoomOutMs) || 0);
+    bossCoreNormState.resolve = resolve;
+  });
+}
+
 function updateBossBlackHoleBackdrop(liteActive) {
   const shouldShow = Boolean(gameState.isBossStage && gameState.currentPhase !== PHASE.TITLE && !isRewardStageActive);
   bossBlackHoleGroup.visible = shouldShow;
-  if (!shouldShow) return;
+  if (!shouldShow) {
+    if (bossCoreNormState.active || bossCoreNormState.progress > 0 || bossCoreNormState.zoomOutProgress > 0) {
+      resetBossCoreNormalizationEffect();
+    }
+    return;
+  }
 
+  if (bossCoreNormState.active) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const elapsed = max(0, now - bossCoreNormState.startTime);
+    const normP = max(0, min(1, elapsed / bossCoreNormState.durationMs));
+    const zoomP = bossCoreNormState.zoomOutMs > 0
+      ? max(0, min(1, (elapsed - bossCoreNormState.durationMs) / bossCoreNormState.zoomOutMs))
+      : 1;
+    bossCoreNormState.progress = normP;
+    bossCoreNormState.zoomOutProgress = zoomP;
+    if (normP >= 1 && zoomP >= 1) {
+      bossCoreNormState.active = false;
+      const fn = bossCoreNormState.resolve;
+      bossCoreNormState.resolve = null;
+      fn?.();
+    }
+  }
+
+  const norm = bossCoreNormState.progress;
+  const zoomOut = bossCoreNormState.zoomOutProgress;
   bossBlackHoleGroup.position.set(controls.target.x, -22, controls.target.z - 1.2);
-  bossBhShaderMat.uniforms.uTime.value = gameState.clock * 1.25;
+  bossBhShaderMat.uniforms.uTime.value = gameState.clock * (1.25 - norm * 0.75);
   bossBhShaderMat.uniforms.uIntensity.value = liteActive ? 0.72 : 0.84;
+  bossBhShaderMat.uniforms.uNormalize.value = norm;
+  bossBhShaderMat.uniforms.uZoomOut.value = zoomOut;
 
-  bossBhStreaks.visible = !liteActive;
-  if (liteActive) return;
+  const coreAppear = smoothstep01(0.14, 0.80, norm);
+  if (coreAppear > 0.005) {
+    const easeOut = 1 - M.pow(1 - coreAppear, 3);
+    const zoomEase = 0.5 - 0.5 * M.cos(PI * zoomOut);
+    const baseScale = 0.2 + 0.8 * easeOut;
+    const zoomScale = 1.0 - 0.48 * zoomEase;
+    const pulse = 0.88 + 0.12 * M.sin(gameState.clock * 4.2);
+    bossCoreGroup.visible = true;
+    bossCoreGroup.position.set(0, 2.2 - 6.5 * zoomEase, -3.5 * zoomEase);
+    bossCoreGroup.scale.setScalar(baseScale * zoomScale);
+    bossCoreOuterWire.rotation.y += 0.0055;
+    bossCoreOuterWire.rotation.x = 0.22 + M.sin(gameState.clock * 0.7) * 0.08;
+    bossCoreInnerWire.rotation.y -= 0.0085;
+    bossCoreInnerWire.rotation.z += 0.003;
+    bossCoreRing1.rotation.z += 0.008;
+    bossCoreRing2.rotation.z -= 0.006;
+
+    bossCoreOuterWireMat.opacity = coreAppear * 0.92 * pulse;
+    bossCoreInnerWireMat.opacity = coreAppear * 0.56 * pulse;
+    bossCoreGlowMat.uniforms.uOpacity.value = coreAppear * 0.85;
+    bossCoreGlowMat.uniforms.uTime.value = gameState.clock;
+    bossCoreRing1Mat.opacity = smoothstep01(0.32, 0.9, norm) * 0.68 * pulse;
+    bossCoreRing2Mat.opacity = smoothstep01(0.42, 0.96, norm) * 0.48 * pulse;
+  } else {
+    bossCoreGroup.visible = false;
+  }
+
+  const streakFade = 1 - smoothstep01(0.24, 0.88, norm);
+  bhStreakMat.opacity = 0.28 * streakFade;
+  bossBhStreaks.visible = !liteActive && streakFade > 0.01;
+  if (!bossBhStreaks.visible) return;
 
   const posArr = bhStreakGeo.attributes.position.array;
   const colArr = bhStreakGeo.attributes.color.array;
@@ -436,7 +667,16 @@ function updateBossBlackHoleBackdrop(liteActive) {
     const distFromCenter = hypot2D(xHead, zHead);
     const centerDim = distFromCenter < 20 ? 0.28 + 0.72 * (distFromCenter / 20) : 1.0;
     const vis = fadeEdge * centerDim;
-    if (s.isWarm) {
+    if (norm > 0.05) {
+      const tealMix = smoothstep01(0.05, 0.7, norm);
+      if (s.isWarm) {
+        _bhColHead.setHex(0xf6ad55).lerp(new THREE.Color(0x1affd5), tealMix).multiplyScalar(0.76 * vis);
+        _bhColTail.setHex(0x63171b).lerp(new THREE.Color(0x064e3b), tealMix).multiplyScalar(0.08 * vis);
+      } else {
+        _bhColHead.setHex(0x9f7aea).lerp(new THREE.Color(0x38bdf8), tealMix).multiplyScalar(0.46 * vis);
+        _bhColTail.setHex(0x1a1033).lerp(new THREE.Color(0x0c4a6e), tealMix).multiplyScalar(0.06 * vis);
+      }
+    } else if (s.isWarm) {
       _bhColHead.setHex(0xf6ad55).multiplyScalar(0.76 * vis);
       _bhColTail.setHex(0x63171b).multiplyScalar(0.08 * vis);
     } else {
@@ -1456,6 +1696,7 @@ function disposeBoardObject(obj) {
 }
 
 export function clearBoardMeshes() {
+  resetBossCoreNormalizationEffect();
   clearGeometricMoveHighlight();
   boardGroup.visible = true;
   gameState.panelMeshes.forEach(disposeBoardObject);
@@ -1868,7 +2109,7 @@ export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
 
     playBossSpawnSound();
     if (gameState.isBossStage && bgmManager.getCurrentTrackKey() !== 'battle_boss') {
-      playBgm('battle_boss');
+      playBgm('battle_boss', { fadeMs: 0 });
     }
 
     const spawnGroup = new THREE.Group();
