@@ -497,7 +497,7 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_03', 'ルール名': '通信妨害α', '説明文': 'ステージ開始時に、山札に「ノイズ」を3枚混入する', '適用対象': 'ハードのみ', '危険度ランク': '中', '適用難易度下限': 1, '排他グループID': 'grp_status', '混入状態異常ID': [108] },
   { id: 'rule_04', 'ルール名': '通信妨害β', '説明文': 'ステージ開始時および4ターンごとに山札に「ノイズ」を1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 1, '排他グループID': 'grp_status', '混入状態異常ID': [108] },
   { id: 'rule_05', 'ルール名': 'データインジェクションα', '説明文': 'ステージ開始時に、山札に「ジャンクデータ」を5枚混入する', '適用対象': 'ハードのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_status', '混入状態異常ID': [107] },
-  { id: 'rule_06', 'ルール名': 'データインジェクションβ', '説明文': 'ステージ開始時および3ターンごとに山札に「ジャンクデータ」を3枚混入する', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [107] },
+  { id: 'rule_06', 'ルール名': 'データインジェクションβ', '説明文': 'ステージ開始時および3ターンごとに山札に「ジャンクデータ」を2枚混入する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [107] },
   { id: 'rule_07', 'ルール名': 'ヒートコアα', '説明文': 'ステージ開始時に、山札に「熱暴走」を2枚混入する', '適用対象': 'ハードのみ', '危険度ランク': '中', '適用難易度下限': 1, '排他グループID': 'grp_status', '混入状態異常ID': [104] },
   { id: 'rule_08', 'ルール名': 'ヒートコアβ', '説明文': 'カードを6枚使用するごとに、山札に「熱暴走」を1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [104], '実装仕様': '状態異常カードの使用も含む全カード使用をカウントし、6枚使用ごとにカード効果解決（ドロー処理等）完了後に「熱暴走」（ID 104）を山札へ混入する（カウンターおよび混入結果はUNDO時巻き戻し対象）。' },
   { id: 'rule_09', 'ルール名': 'フリーズ', '説明文': 'ステージ開始時および3ターンごとに山札に「凍結」を1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [103] },
@@ -544,32 +544,41 @@ export const DIFFICULTY_MASTER = [
 // 3. イベント・ハッカーランク・支援・実績・UIテーマ・依頼フレーバー（メタ系6定数）
 // ============================================================================
 
+// イベントノード背景の5タイプ定義（1-B, 2-C, 3-E, 4-D, 5-A）
+export const EVENT_BG_PATTERNS = {
+  '1-B': { id: '1-B', categoryName: '遺構・探索', name: '断片データ粒子空間', bg: '#050a14' },
+  '2-C': { id: '2-C', categoryName: 'システム処理・演算', name: '消去炉パースグリッド', bg: '#080518' },
+  '3-E': { id: '3-E', categoryName: '闇市場・裏取引', name: '匿名中継ルーティング網', bg: '#100a03' },
+  '4-D': { id: '4-D', categoryName: 'ユークリッド・救護', name: '光の幾何学アーカイブ', bg: '#031214' },
+  '5-A': { id: '5-A', categoryName: '危険・暴走AI', name: '暴走AI監視アイ・コア', bg: '#140406' },
+};
+
 export const EVENT_MASTER = [
-  { id: 'evt_01', category: 'サルベージ・基本', title: '廃棄された演算ノード', desc: '深層ネットワークの片隅に、暗号化が半分剥がれた旧式サーバーが放置されている。内部にはまだ利用可能なプログラム断片が残っているようだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '強引に全データを抽出する', effectText: 'ランダムなRAREカード1枚獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_card_random', param: 'rare:1' }, { type: 'add_status_card', param: '106:1' }] }, { label: '安全領域のみサルベージする', effectText: 'クレジット +45CR', condition: null, effects: [{ type: 'gain_cr', param: 45 }] }, { label: '不要キャッシュを消去して離脱', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }] },
-  { id: 'evt_02', category: '闇取引・投資', title: '闇市場の中継端末', desc: '匿名ハッカーが運営する無許可の中継端末に接続した。一定以上のクレジットを保有する相手だけに、違法プラグインや応急パッチを提示している。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minCr', param: 40 }, weight: 100, choices: [{ label: '違法スキルを購入する（60CR）', effectText: 'クレジット -60CR / スキル報酬選択から1つ獲得', condition: 'minCr:60', effects: [{ type: 'lose_cr', param: 60 }, { type: 'gain_skill_choice', param: 'any' }] }, { label: '応急パッチを購入する（25CR）', effectText: 'クレジット -25CR / HPを6回復', condition: 'minCr:25', effects: [{ type: 'lose_cr', param: 25 }, { type: 'heal_hp', param: 6 }] }, { label: '取引せず接続を切断する', effectText: '何も起こらない', condition: null, effects: [{ type: 'nothing' }] }] },
-  { id: 'evt_03', category: '幾何学アーカイブ', title: 'ユークリッドの試作ライブラリ', desc: '相棒AIユークリッドの旧バージョンが保管していた基礎座標変換モジュールを発見した。現在のデッキへ安全に組み込めそうだ。', minTier: 'tier_1', progressBand: 'early', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '高度な移動カードを同期', effectText: 'カード報酬選択（UNCOMMON以上候補）から1枚獲得', condition: null, effects: [{ type: 'gain_card_choice', param: 'strange' }] }, { label: '座標演算の最適化を実行', effectText: 'デッキから移動カード1枚を選択し別の移動カードへ変化', condition: 'minMoveCards:1', effects: [{ type: 'transform_card_select', param: 1 }] }, { label: '解析ログを換金して先へ進む', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
-  { id: 'evt_05', category: 'デッキ複製', title: 'ミラーリング・プロキシ', desc: '通過するデータを寸分違わず複製する中継サーバーを見つけた。お気に入りの移動プロトコルを増やす絶好の機会だが、負荷も大きい。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '主力カードを精密複製する', effectText: 'デッキからカード1枚を選択複製 / 「ジャンクデータ」1枚をデッキに永続追加', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'add_status_card', param: '107:1' }] }, { label: 'クレジットを支払って安全複製（40CR）', effectText: 'クレジット -40CR / デッキからカード1枚を選択複製', condition: 'minCr:40', effects: [{ type: 'lose_cr', param: 40 }, { type: 'duplicate_card_select', param: 1 }] }, { label: '複製を見送り空き容量を解放', effectText: 'クレジット +30CR', condition: null, effects: [{ type: 'gain_cr', param: 30 }] }] },
-  { id: 'evt_06', category: '緊急救護', title: '放棄されたセーフハウス', desc: 'かつて別のハッカーが拠点にしていた簡易シェルターを発見した。電源は落ちかけているが、端末修復ユニットがまだ稼働している。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'maxHpPct', param: 0.6 }, weight: 120, choices: [{ label: 'フルリカバリーを実行する', effectText: '最大HPの50%回復 / クレジット -20CR', condition: 'minCr:20', effects: [{ type: 'heal_hp_pct', param: 0.5 }, { type: 'lose_cr', param: 20 }] }, { label: '予備バッテリーを回収する', effectText: 'HPを4回復 / 「修復」1枚獲得', condition: null, effects: [{ type: 'heal_hp', param: 4 }, { type: 'gain_card_id', param: '61:1' }] }, { label: '短時間だけ接続を安定化させる', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
-  { id: 'evt_07', category: 'デッキ圧縮', title: 'ガーベジコレクタの暴走', desc: 'ネットワーク清掃用ボットが未署名プログラムを片っ端から削除している。不要なコードを差し出せば、報酬データと引き換えてくれそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minDeckSize', param: 15 }, weight: 100, choices: [{ label: '不要カードを2枚まとめて破棄', effectText: 'デッキからカード2枚を選択削除 / HP -2', condition: 'minHp:3&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 2 }] }, { label: '不要カード1枚を換金処理する', effectText: 'デッキからカード1枚を選択削除 / クレジット +25CR', condition: 'minDeckSize:2', effects: [{ type: 'remove_card_select', param: 1 }, { type: 'gain_cr', param: 25 }] }, { label: '清掃ボットをやり過ごす', effectText: 'クレジット +20CR', condition: null, effects: [{ type: 'gain_cr', param: 20 }] }] },
-  { id: 'evt_08', category: 'スキル習得', title: '無主のプラグイン倉庫', desc: 'セキュリティ監視の死角に、未登録の補助プラグインが陳列された倉庫端末がある。セキュリティロックを外せば持ち出せそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'maxSkills', param: 3 }, weight: 90, choices: [{ label: 'ロックを強制解除する', effectText: 'ランダムなスキル（UNCOMMON）1つ獲得 / HP -3', condition: 'minHp:4', effects: [{ type: 'gain_skill_random', param: 'strange' }, { type: 'lose_hp', param: 3 }] }, { label: '認証キーを買い取る（45CR）', effectText: 'クレジット -45CR / スキル報酬選択から1つ獲得', condition: 'minCr:45', effects: [{ type: 'lose_cr', param: 45 }, { type: 'gain_skill_choice', param: 'any' }] }, { label: '基礎スキルだけ拾って戻る', effectText: 'ランダムなスキル（COMMON）1つ獲得', condition: null, effects: [{ type: 'gain_skill_random', param: 'common' }] }] },
-  { id: 'evt_09', category: 'HP強化', title: '防壁プロトコルの残骸', desc: '重装甲の防衛AIが停止した跡地に、無傷のシールド規格データが落ちている。自分の接続ラインへ転用すれば耐久性を底上げできそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '防壁規格を完全移植する', effectText: '最大HP +4 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_max_hp', param: 4 }, { type: 'add_status_card', param: '106:1' }] }, { label: '軽量シールドを買い取って組み込む（25CR）', effectText: 'クレジット -25CR / 最大HP +2', condition: 'minCr:25', effects: [{ type: 'lose_cr', param: 25 }, { type: 'gain_max_hp', param: 2 }] }, { label: '残骸を分解してデータ換金する', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
-  { id: 'evt_10', category: '特殊カード特化', title: 'エナジーコンデンサの漏電', desc: '高圧パケットが飛び交う変電ノードに到達した。瞬間的な電力ブースト用コードが生成されているが、不用意に触れるとダメージを受ける。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 90, choices: [{ label: '高出力カード「充電」を2枚抽出', effectText: '「充電」2枚獲得 / HP -2', condition: 'minHp:3', effects: [{ type: 'gain_card_id', param: '53:2' }, { type: 'lose_hp', param: 2 }] }, { label: '安全距離から1枚だけ回収する', effectText: '「充電」1枚獲得', condition: null, effects: [{ type: 'gain_card_id', param: '53:1' }] }, { label: '余剰電力を端末修復へ回す', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
-  { id: 'evt_11', category: 'カード変化', title: '座標変換コンパイラ', desc: '古い図形処理コンパイラが待機状態で稼働している。手持ちの移動プログラムを通せば、まったく別のアルゴリズムへ書き換えられる。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '2枚のカードを一括再構築', effectText: 'デッキから移動カード2枚を選択し別の移動カードへ変化', condition: 'minMoveCards:2', effects: [{ type: 'transform_card_select', param: 2 }] }, { label: '1枚だけ慎重に変換する', effectText: 'デッキから移動カード1枚を選択し別の移動カードへ変化 / クレジット +20CR', condition: 'minMoveCards:1', effects: [{ type: 'transform_card_select', param: 1 }, { type: 'gain_cr', param: 20 }] }, { label: '引き直し枠を確保する', effectText: '残り引き直し回数 +1', condition: null, effects: [{ type: 'gain_mulligan', param: 1 }] }] },
-  { id: 'evt_14', category: '体力の代償', title: '生体認証バイパスゲート', desc: '通常ルートを塞ぐ認証ゲートが、接続安定度（HP）を担保にした高速通過を要求している。痛手と引き換えに莫大な報酬データが手に入る。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minHp', param: 5 }, weight: 100, choices: [{ label: '強行突破して機密データを奪う', effectText: 'HP -4 / クレジット +90CR', condition: 'minHp:5', effects: [{ type: 'lose_hp', param: 4 }, { type: 'gain_cr', param: 90 }] }, { label: '軽微な負荷で裏口を通過する', effectText: 'HP -2 / クレジット +50CR', condition: 'minHp:3', effects: [{ type: 'lose_hp', param: 2 }, { type: 'gain_cr', param: 50 }] }, { label: '正規ルートへ迂回する', effectText: 'クレジット +15CR', condition: null, effects: [{ type: 'gain_cr', param: 15 }] }] },
-  { id: 'evt_15', category: 'ランダム恩恵', title: '暗号化された未解析パケット', desc: '送信元不明の暗号パケットが目の前を流れている。開封すれば希少なプログラムかもしれないし、ゴミデータが混ざっているかもしれない。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '大型パケットを一括展開する', effectText: 'ランダムなRAREカード1枚獲得 / 「ジャンクデータ」2枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_card_random', param: 'rare:1' }, { type: 'add_status_card', param: '107:2' }] }, { label: '標準パケットを解析して選ぶ', effectText: 'カード報酬選択から1枚獲得', condition: null, effects: [{ type: 'gain_card_choice', param: 'any' }] }, { label: 'パケットを売却して換金する', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
-  { id: 'evt_16', category: '基礎回復・準備', title: 'ユークリッドの定期診断', desc: '通信ノイズが途切れた静かな区画に入った。ユークリッドが端末とデッキのコンディションを点検することを提案している。', minTier: 'tier_1', progressBand: 'early', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: 'メモリ整理（カード削除）を依頼', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }, { label: '接続ラインの完全修復を依頼', effectText: 'HPを5回復', condition: null, effects: [{ type: 'heal_hp', param: 5 }] }, { label: '引き直し予備キャッシュを確保', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
-  { id: 'evt_17', category: '状態異常浄化', title: '隔離検疫プロトコル', desc: 'システム内の異常コード反応を検知した自動検疫プログラムが通信を開いてきた。汚染されたデータの浄化処理を代行してくれるらしい。', minTier: 'tier_2', progressBand: 'mid', spawnCondition: { type: 'hasStatusCard', param: 1 }, weight: 110, choices: [{ label: '深層スキャンで完全除去（25CR）', effectText: 'クレジット -25CR / デッキからカード1枚を選択削除', condition: 'minCr:25&minDeckSize:2', effects: [{ type: 'lose_cr', param: 25 }, { type: 'remove_card_select', param: 1 }] }, { label: '2枚まとめて強引に検疫パージ', effectText: 'デッキからカード2枚を選択削除 / HP -3', condition: 'minHp:4&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 3 }] }, { label: '応急処置だけ受けて通過する', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
-  { id: 'evt_18', category: 'ハイリスク・スキル', title: '禁断のオーバークロック端末', desc: '安全装置が焼き切れた改造ワークステーションを見つけた。暴走のリスクはあるが、通常のショップでは滅多に出ないスキルが眠っている。', minTier: 'tier_2', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 95, choices: [{ label: 'RAREスキルを強制インストール', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「熱暴走」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '104:1' }] }, { label: '通信ノイズを許容して一般スキルを抽出', effectText: 'スキル報酬選択から1つ獲得 / 「ノイズ」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'any' }, { type: 'add_status_card', param: '108:1' }] }, { label: '冷却システムから余剰資金を回収', effectText: 'クレジット +40CR', condition: null, effects: [{ type: 'gain_cr', param: 40 }] }] },
-  { id: 'evt_23', category: 'スキル入替・整理', title: 'プラグイン解体工房', desc: '使い古したスキルを分解して高純度のクレジットや新モジュールへ還元してくれる職人ハッカーの端末に接続した。', minTier: 'tier_2', progressBand: 'mid', spawnCondition: { type: 'minSkills', param: 1 }, weight: 85, choices: [{ label: '所持スキルを1つ分解して大金を得る', effectText: 'スキル1つ選択削除 / クレジット +90CR', condition: 'minSkills:1', effects: [{ type: 'remove_skill_select', param: 1 }, { type: 'gain_cr', param: 90 }] }, { label: '所持スキルを1つ削除しRAREカード入手', effectText: 'スキル1つ選択削除 / カード報酬選択（RARE）から1枚獲得', condition: 'minSkills:1', effects: [{ type: 'remove_skill_select', param: 1 }, { type: 'gain_card_choice', param: 'rare' }] }, { label: '解体せず情報交換だけして去る', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
-  { id: 'evt_25', category: 'リスク＆報酬', title: '漏電したセキュリティ金庫', desc: '火花を散らすデータ金庫が半開きになっている。手を突っ込めば高額クレジットを掴めるが、感電（ショート）の危険が極めて高い。', minTier: 'tier_2', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 90, choices: [{ label: '金庫の最奥まで強引にさらう', effectText: 'クレジット +130CR / 「ショート」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_cr', param: 130 }, { type: 'add_status_card', param: '100:1' }] }, { label: '手前のデータだけ回収する', effectText: 'クレジット +65CR / HP -2', condition: 'minHp:3', effects: [{ type: 'gain_cr', param: 65 }, { type: 'lose_hp', param: 2 }] }, { label: '危険を避けて外部ログだけ拾う', effectText: 'クレジット +30CR', condition: null, effects: [{ type: 'gain_cr', param: 30 }] }] },
-  { id: 'evt_27', category: '極高リスク・スキル', title: '暴走AIの断片コア', desc: 'かつて鎮圧された暴走AIの残骸コアが微弱な信号を発している。中枢アルゴリズムを吸収すれば絶大な力を得るが、ウイルス感染は免れない。', minTier: 'tier_3', progressBand: 'mid', spawnCondition: { type: 'none' }, weight: 90, choices: [{ label: 'コアを完全吸収する', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「ウイルス」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '101:1' }] }, { label: '外装データのみ抽出して複製する', effectText: 'デッキからカード1枚を選択複製 / 「データ侵食」1枚をデッキに永続追加', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'add_status_card', param: '105:1' }] }, { label: 'コアを無害化して報奨金を得る', effectText: 'クレジット +55CR', condition: null, effects: [{ type: 'gain_cr', param: 55 }] }] },
-  { id: 'evt_29', category: 'デッキ大圧縮', title: '深層デフラグメンテーション', desc: 'システム全体の記憶領域を再配置する大規模デフラグ処理が走っている。デッキの冗長なコードを徹底的に削ぎ落とす好機だ。', minTier: 'tier_3', progressBand: 'late', spawnCondition: { type: 'minDeckSize', param: 16 }, weight: 100, choices: [{ label: '不要カード2枚を完全パージ（35CR）', effectText: 'クレジット -35CR / デッキからカード2枚を選択削除', condition: 'minCr:35&minDeckSize:5', effects: [{ type: 'lose_cr', param: 35 }, { type: 'remove_card_select', param: 2 }] }, { label: '主力カード1枚を精密複製する', effectText: 'デッキからカード1枚を選択複製 / HP -2', condition: 'minHp:3', effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'lose_hp', param: 2 }] }, { label: '軽く整理して引き直しを確保する', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
-  { id: 'evt_30', category: 'クレジット大投資', title: 'ブラックマーケットVIP回線', desc: '高難度エリアの奥地にのみ開かれるVIP専用闇回線への招待状が届いた。高額クレジットと引き換えに、決定打となる装備を揃えられる。', minTier: 'tier_3', progressBand: 'late', spawnCondition: { type: 'minCr', param: 60 }, weight: 95, choices: [{ label: 'VIP RAREスキル契約（75CR）', effectText: 'クレジット -75CR / スキル報酬選択（RARE）から1つ獲得', condition: 'minCr:75', effects: [{ type: 'lose_cr', param: 75 }, { type: 'gain_skill_choice', param: 'rare' }] }, { label: 'VIP RAREカード契約（55CR）', effectText: 'クレジット -55CR / カード報酬選択（RARE）から1枚獲得', condition: 'minCr:55', effects: [{ type: 'lose_cr', param: 55 }, { type: 'gain_card_choice', param: 'rare' }] }, { label: '招待状を転売して利益を得る', effectText: 'クレジット +45CR', condition: null, effects: [{ type: 'gain_cr', param: 45 }] }] },
-  { id: 'evt_34', category: '決死の回復', title: 'レッドライン緊急バイパス', desc: '接続安定度が危険域に落ち込んだ端末を感知し、自動救済プロトコルが起動した。代償はあるが、最深部まで生き延びるための命綱になる。', minTier: 'tier_3', progressBand: 'mid', spawnCondition: { type: 'maxHpPct', param: 0.4 }, weight: 130, choices: [{ label: '最大HPを犠牲に完全回復する', effectText: '最大HP -2 / 最大HPの100%回復', condition: 'minMaxHp:3', effects: [{ type: 'lose_max_hp', param: 2 }, { type: 'heal_hp_pct', param: 1.0 }] }, { label: '手持ちの資金で緊急修復（35CR）', effectText: 'クレジット -35CR / 最大HPの60%回復', condition: 'minCr:35', effects: [{ type: 'lose_cr', param: 35 }, { type: 'heal_hp_pct', param: 0.6 }] }, { label: '無償の最低限パッチを適用する', effectText: 'HPを4回復', condition: null, effects: [{ type: 'heal_hp', param: 4 }] }] },
-  { id: 'evt_36', category: '究極の代償', title: '深層監視AIとの闇契約', desc: '暴走AI中枢の監視網から、直接の交渉通信が割り込んできた。致命的な汚染コード（状態異常）を受け入れるなら、破格の権限を譲渡するという。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 85, choices: [{ label: '「凍結」を代償にRAREスキルを獲得', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「凍結」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '103:1' }] }, { label: '「ボトルネック」を代償に大金を得る', effectText: 'クレジット +140CR / 「ボトルネック」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_cr', param: 140 }, { type: 'add_status_card', param: '102:1' }] }, { label: '交渉を拒絶して通信を遮断する', effectText: '最大HP +1', condition: null, effects: [{ type: 'gain_max_hp', param: 1 }] }] },
-  { id: 'evt_37', category: '究極圧縮', title: 'ゼロ・トレランス消去炉', desc: '一切の冗長性を許さない超高速データ消去炉が稼働している。高難度ボス戦に向けてデッキを極限まで研ぎ澄ますことができる。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 95, choices: [{ label: '不要カード2枚を焼き払う', effectText: 'デッキからカード2枚を選択削除 / HP -3', condition: 'minHp:4&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 3 }] }, { label: '1枚削除し1枚を別アルゴリズムへ変換', effectText: 'デッキからカード1枚を選択削除 / 移動カード1枚を選択し別の移動カードへ変化', condition: 'minDeckSize:4&minMoveCards:2', effects: [{ type: 'remove_card_select', param: 1 }, { type: 'transform_card_select', param: 1 }] }, { label: '安全に1枚だけ整理して抜ける', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }] },
-  { id: 'evt_38', category: '高難度投資', title: '深層セクター債券市場', desc: '最高難度セクターの情報を扱う裏取引端末に接続した。潤沢な資金があれば、通常ではあり得ない破格の強化パッケージを買い取れる。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'minCr', param: 60 }, weight: 90, choices: [{ label: '極限防壁債券を購入（75CR）', effectText: 'クレジット -75CR / 最大HP +5', condition: 'minCr:75', effects: [{ type: 'lose_cr', param: 75 }, { type: 'gain_max_hp', param: 5 }] }, { label: '高純度データ複製権を購入（55CR）', effectText: 'クレジット -55CR / デッキからカード1枚を選択複製', condition: 'minCr:55', effects: [{ type: 'lose_cr', param: 55 }, { type: 'duplicate_card_select', param: 1 }] }, { label: '相場データを抜き取って離脱', effectText: 'クレジット +50CR', condition: null, effects: [{ type: 'gain_cr', param: 50 }] }] },
-  { id: 'evt_40', category: 'ユークリッド最終解析', title: 'ユークリッドの最終アーカイブ', desc: '最深部の圧倒的な暗号圧を前に、ユークリッドが自らの深層メモリに封印していた最終支援プロトコルを解放する許可を求めてきた。', minTier: 'tier_4', progressBand: 'late', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '空間複製プロトコルを解放する', effectText: 'デッキからカード1枚を選択複製 / 最大UNDO可能回数 +1', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'gain_undo', param: 1 }] }, { label: '極限演算スキルを解放する', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '106:1' }] }, { label: '回線保護を最優先にする', effectText: '最大HP +2 / HPを4回復', condition: null, effects: [{ type: 'gain_max_hp', param: 2 }, { type: 'heal_hp', param: 4 }] }] },
+  { id: 'evt_01', bgType: '1-B', category: 'サルベージ・基本', title: '廃棄された演算ノード', desc: '深層ネットワークの片隅に、暗号化が半分剥がれた旧式サーバーが放置されている。内部にはまだ利用可能なプログラム断片が残っているようだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '強引に全データを抽出する', effectText: 'ランダムなRAREカード1枚獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_card_random', param: 'rare:1' }, { type: 'add_status_card', param: '106:1' }] }, { label: '安全領域のみサルベージする', effectText: 'クレジット +45CR', condition: null, effects: [{ type: 'gain_cr', param: 45 }] }, { label: '不要キャッシュを消去して離脱', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }] },
+  { id: 'evt_02', bgType: '3-E', category: '闇取引・投資', title: '闇市場の中継端末', desc: '匿名ハッカーが運営する無許可の中継端末に接続した。一定以上のクレジットを保有する相手だけに、違法プラグインや応急パッチを提示している。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minCr', param: 40 }, weight: 100, choices: [{ label: '違法スキルを購入する（60CR）', effectText: 'クレジット -60CR / スキル報酬選択から1つ獲得', condition: 'minCr:60', effects: [{ type: 'lose_cr', param: 60 }, { type: 'gain_skill_choice', param: 'any' }] }, { label: '応急パッチを購入する（25CR）', effectText: 'クレジット -25CR / HPを6回復', condition: 'minCr:25', effects: [{ type: 'lose_cr', param: 25 }, { type: 'heal_hp', param: 6 }] }, { label: '取引せず接続を切断する', effectText: '何も起こらない', condition: null, effects: [{ type: 'nothing' }] }] },
+  { id: 'evt_03', bgType: '4-D', category: '幾何学アーカイブ', title: 'ユークリッドの試作ライブラリ', desc: '相棒AIユークリッドの旧バージョンが保管していた基礎座標変換モジュールを発見した。現在のデッキへ安全に組み込めそうだ。', minTier: 'tier_1', progressBand: 'early', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '高度な移動カードを同期', effectText: 'カード報酬選択（UNCOMMON以上候補）から1枚獲得', condition: null, effects: [{ type: 'gain_card_choice', param: 'strange' }] }, { label: '座標演算の最適化を実行', effectText: 'デッキから移動カード1枚を選択し別の移動カードへ変化', condition: 'minMoveCards:1', effects: [{ type: 'transform_card_select', param: 1 }] }, { label: '解析ログを換金して先へ進む', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
+  { id: 'evt_05', bgType: '2-C', category: 'デッキ複製', title: 'ミラーリング・プロキシ', desc: '通過するデータを寸分違わず複製する中継サーバーを見つけた。お気に入りの移動プロトコルを増やす絶好の機会だが、負荷も大きい。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '主力カードを精密複製する', effectText: 'デッキからカード1枚を選択複製 / 「ジャンクデータ」1枚をデッキに永続追加', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'add_status_card', param: '107:1' }] }, { label: 'クレジットを支払って安全複製（40CR）', effectText: 'クレジット -40CR / デッキからカード1枚を選択複製', condition: 'minCr:40', effects: [{ type: 'lose_cr', param: 40 }, { type: 'duplicate_card_select', param: 1 }] }, { label: '複製を見送り空き容量を解放', effectText: 'クレジット +30CR', condition: null, effects: [{ type: 'gain_cr', param: 30 }] }] },
+  { id: 'evt_06', bgType: '4-D', category: '緊急救護', title: '放棄されたセーフハウス', desc: 'かつて別のハッカーが拠点にしていた簡易シェルターを発見した。電源は落ちかけているが、端末修復ユニットがまだ稼働している。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'maxHpPct', param: 0.6 }, weight: 120, choices: [{ label: 'フルリカバリーを実行する', effectText: '最大HPの50%回復 / クレジット -20CR', condition: 'minCr:20', effects: [{ type: 'heal_hp_pct', param: 0.5 }, { type: 'lose_cr', param: 20 }] }, { label: '予備バッテリーを回収する', effectText: 'HPを4回復 / 「修復」1枚獲得', condition: null, effects: [{ type: 'heal_hp', param: 4 }, { type: 'gain_card_id', param: '61:1' }] }, { label: '短時間だけ接続を安定化させる', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
+  { id: 'evt_07', bgType: '2-C', category: 'デッキ圧縮', title: 'ガーベジコレクタの暴走', desc: 'ネットワーク清掃用ボットが未署名プログラムを片っ端から削除している。不要なコードを差し出せば、報酬データと引き換えてくれそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minDeckSize', param: 15 }, weight: 100, choices: [{ label: '不要カードを2枚まとめて破棄', effectText: 'デッキからカード2枚を選択削除 / HP -2', condition: 'minHp:3&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 2 }] }, { label: '不要カード1枚を換金処理する', effectText: 'デッキからカード1枚を選択削除 / クレジット +25CR', condition: 'minDeckSize:2', effects: [{ type: 'remove_card_select', param: 1 }, { type: 'gain_cr', param: 25 }] }, { label: '清掃ボットをやり過ごす', effectText: 'クレジット +20CR', condition: null, effects: [{ type: 'gain_cr', param: 20 }] }] },
+  { id: 'evt_08', bgType: '1-B', category: 'スキル習得', title: '無主のプラグイン倉庫', desc: 'セキュリティ監視の死角に、未登録の補助プラグインが陳列された倉庫端末がある。セキュリティロックを外せば持ち出せそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'maxSkills', param: 3 }, weight: 90, choices: [{ label: 'ロックを強制解除する', effectText: 'ランダムなスキル（UNCOMMON）1つ獲得 / HP -3', condition: 'minHp:4', effects: [{ type: 'gain_skill_random', param: 'strange' }, { type: 'lose_hp', param: 3 }] }, { label: '認証キーを買い取る（45CR）', effectText: 'クレジット -45CR / スキル報酬選択から1つ獲得', condition: 'minCr:45', effects: [{ type: 'lose_cr', param: 45 }, { type: 'gain_skill_choice', param: 'any' }] }, { label: '基礎スキルだけ拾って戻る', effectText: 'ランダムなスキル（COMMON）1つ獲得', condition: null, effects: [{ type: 'gain_skill_random', param: 'common' }] }] },
+  { id: 'evt_09', bgType: '1-B', category: 'HP強化', title: '防壁プロトコルの残骸', desc: '重装甲の防衛AIが停止した跡地に、無傷のシールド規格データが落ちている。自分の接続ラインへ転用すれば耐久性を底上げできそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '防壁規格を完全移植する', effectText: '最大HP +4 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_max_hp', param: 4 }, { type: 'add_status_card', param: '106:1' }] }, { label: '軽量シールドを買い取って組み込む（25CR）', effectText: 'クレジット -25CR / 最大HP +2', condition: 'minCr:25', effects: [{ type: 'lose_cr', param: 25 }, { type: 'gain_max_hp', param: 2 }] }, { label: '残骸を分解してデータ換金する', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
+  { id: 'evt_10', bgType: '5-A', category: '特殊カード特化', title: 'エナジーコンデンサの漏電', desc: '高圧パケットが飛び交う変電ノードに到達した。瞬間的な電力ブースト用コードが生成されているが、不用意に触れるとダメージを受ける。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 90, choices: [{ label: '高出力カード「充電」を2枚抽出', effectText: '「充電」2枚獲得 / HP -2', condition: 'minHp:3', effects: [{ type: 'gain_card_id', param: '53:2' }, { type: 'lose_hp', param: 2 }] }, { label: '安全距離から1枚だけ回収する', effectText: '「充電」1枚獲得', condition: null, effects: [{ type: 'gain_card_id', param: '53:1' }] }, { label: '余剰電力を端末修復へ回す', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
+  { id: 'evt_11', bgType: '2-C', category: 'カード変化', title: '座標変換コンパイラ', desc: '古い図形処理コンパイラが待機状態で稼働している。手持ちの移動プログラムを通せば、まったく別のアルゴリズムへ書き換えられる。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '2枚のカードを一括再構築', effectText: 'デッキから移動カード2枚を選択し別の移動カードへ変化', condition: 'minMoveCards:2', effects: [{ type: 'transform_card_select', param: 2 }] }, { label: '1枚だけ慎重に変換する', effectText: 'デッキから移動カード1枚を選択し別の移動カードへ変化 / クレジット +20CR', condition: 'minMoveCards:1', effects: [{ type: 'transform_card_select', param: 1 }, { type: 'gain_cr', param: 20 }] }, { label: '引き直し枠を確保する', effectText: '残り引き直し回数 +1', condition: null, effects: [{ type: 'gain_mulligan', param: 1 }] }] },
+  { id: 'evt_14', bgType: '5-A', category: '体力の代償', title: '生体認証バイパスゲート', desc: '通常ルートを塞ぐ認証ゲートが、接続安定度（HP）を担保にした高速通過を要求している。痛手と引き換えに莫大な報酬データが手に入る。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minHp', param: 5 }, weight: 100, choices: [{ label: '強行突破して機密データを奪う', effectText: 'HP -4 / クレジット +90CR', condition: 'minHp:5', effects: [{ type: 'lose_hp', param: 4 }, { type: 'gain_cr', param: 90 }] }, { label: '軽微な負荷で裏口を通過する', effectText: 'HP -2 / クレジット +50CR', condition: 'minHp:3', effects: [{ type: 'lose_hp', param: 2 }, { type: 'gain_cr', param: 50 }] }, { label: '正規ルートへ迂回する', effectText: 'クレジット +15CR', condition: null, effects: [{ type: 'gain_cr', param: 15 }] }] },
+  { id: 'evt_15', bgType: '1-B', category: 'ランダム恩恵', title: '暗号化された未解析パケット', desc: '送信元不明の暗号パケットが目の前を流れている。開封すれば希少なプログラムかもしれないし、ゴミデータが混ざっているかもしれない。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '大型パケットを一括展開する', effectText: 'ランダムなRAREカード1枚獲得 / 「ジャンクデータ」2枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_card_random', param: 'rare:1' }, { type: 'add_status_card', param: '107:2' }] }, { label: '標準パケットを解析して選ぶ', effectText: 'カード報酬選択から1枚獲得', condition: null, effects: [{ type: 'gain_card_choice', param: 'any' }] }, { label: 'パケットを売却して換金する', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
+  { id: 'evt_16', bgType: '4-D', category: '基礎回復・準備', title: 'ユークリッドの定期診断', desc: '通信ノイズが途切れた静かな区画に入った。ユークリッドが端末とデッキのコンディションを点検することを提案している。', minTier: 'tier_1', progressBand: 'early', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: 'メモリ整理（カード削除）を依頼', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }, { label: '接続ラインの完全修復を依頼', effectText: 'HPを5回復', condition: null, effects: [{ type: 'heal_hp', param: 5 }] }, { label: '引き直し予備キャッシュを確保', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
+  { id: 'evt_17', bgType: '4-D', category: '状態異常浄化', title: '隔離検疫プロトコル', desc: 'システム内の異常コード反応を検知した自動検疫プログラムが通信を開いてきた。汚染されたデータの浄化処理を代行してくれるらしい。', minTier: 'tier_2', progressBand: 'mid', spawnCondition: { type: 'hasStatusCard', param: 1 }, weight: 110, choices: [{ label: '深層スキャンで完全除去（25CR）', effectText: 'クレジット -25CR / デッキからカード1枚を選択削除', condition: 'minCr:25&minDeckSize:2', effects: [{ type: 'lose_cr', param: 25 }, { type: 'remove_card_select', param: 1 }] }, { label: '2枚まとめて強引に検疫パージ', effectText: 'デッキからカード2枚を選択削除 / HP -3', condition: 'minHp:4&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 3 }] }, { label: '応急処置だけ受けて通過する', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
+  { id: 'evt_18', bgType: '5-A', category: 'ハイリスク・スキル', title: '禁断のオーバークロック端末', desc: '安全装置が焼き切れた改造ワークステーションを見つけた。暴走のリスクはあるが、通常のショップでは滅多に出ないスキルが眠っている。', minTier: 'tier_2', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 95, choices: [{ label: 'RAREスキルを強制インストール', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「熱暴走」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '104:1' }] }, { label: '通信ノイズを許容して一般スキルを抽出', effectText: 'スキル報酬選択から1つ獲得 / 「ノイズ」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'any' }, { type: 'add_status_card', param: '108:1' }] }, { label: '冷却システムから余剰資金を回収', effectText: 'クレジット +40CR', condition: null, effects: [{ type: 'gain_cr', param: 40 }] }] },
+  { id: 'evt_23', bgType: '3-E', category: 'スキル入替・整理', title: 'プラグイン解体工房', desc: '使い古したスキルを分解して高純度のクレジットや新モジュールへ還元してくれる職人ハッカーの端末に接続した。', minTier: 'tier_2', progressBand: 'mid', spawnCondition: { type: 'minSkills', param: 1 }, weight: 85, choices: [{ label: '所持スキルを1つ分解して大金を得る', effectText: 'スキル1つ選択削除 / クレジット +90CR', condition: 'minSkills:1', effects: [{ type: 'remove_skill_select', param: 1 }, { type: 'gain_cr', param: 90 }] }, { label: '所持スキルを1つ削除しRAREカード入手', effectText: 'スキル1つ選択削除 / カード報酬選択（RARE）から1枚獲得', condition: 'minSkills:1', effects: [{ type: 'remove_skill_select', param: 1 }, { type: 'gain_card_choice', param: 'rare' }] }, { label: '解体せず情報交換だけして去る', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
+  { id: 'evt_25', bgType: '3-E', category: 'リスク＆報酬', title: '漏電したセキュリティ金庫', desc: '火花を散らすデータ金庫が半開きになっている。手を突っ込めば高額クレジットを掴めるが、感電（ショート）の危険が極めて高い。', minTier: 'tier_2', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 90, choices: [{ label: '金庫の最奥まで強引にさらう', effectText: 'クレジット +130CR / 「ショート」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_cr', param: 130 }, { type: 'add_status_card', param: '100:1' }] }, { label: '手前のデータだけ回収する', effectText: 'クレジット +65CR / HP -2', condition: 'minHp:3', effects: [{ type: 'gain_cr', param: 65 }, { type: 'lose_hp', param: 2 }] }, { label: '危険を避けて外部ログだけ拾う', effectText: 'クレジット +30CR', condition: null, effects: [{ type: 'gain_cr', param: 30 }] }] },
+  { id: 'evt_27', bgType: '5-A', category: '極高リスク・スキル', title: '暴走AIの断片コア', desc: 'かつて鎮圧された暴走AIの残骸コアが微弱な信号を発している。中枢アルゴリズムを吸収すれば絶大な力を得るが、ウイルス感染は免れない。', minTier: 'tier_3', progressBand: 'mid', spawnCondition: { type: 'none' }, weight: 90, choices: [{ label: 'コアを完全吸収する', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「ウイルス」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '101:1' }] }, { label: '外装データのみ抽出して複製する', effectText: 'デッキからカード1枚を選択複製 / 「データ侵食」1枚をデッキに永続追加', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'add_status_card', param: '105:1' }] }, { label: 'コアを無害化して報奨金を得る', effectText: 'クレジット +55CR', condition: null, effects: [{ type: 'gain_cr', param: 55 }] }] },
+  { id: 'evt_29', bgType: '2-C', category: 'デッキ大圧縮', title: '深層デフラグメンテーション', desc: 'システム全体の記憶領域を再配置する大規模デフラグ処理が走っている。デッキの冗長なコードを徹底的に削ぎ落とす好機だ。', minTier: 'tier_3', progressBand: 'late', spawnCondition: { type: 'minDeckSize', param: 16 }, weight: 100, choices: [{ label: '不要カード2枚を完全パージ（35CR）', effectText: 'クレジット -35CR / デッキからカード2枚を選択削除', condition: 'minCr:35&minDeckSize:5', effects: [{ type: 'lose_cr', param: 35 }, { type: 'remove_card_select', param: 2 }] }, { label: '主力カード1枚を精密複製する', effectText: 'デッキからカード1枚を選択複製 / HP -2', condition: 'minHp:3', effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'lose_hp', param: 2 }] }, { label: '軽く整理して引き直しを確保する', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
+  { id: 'evt_30', bgType: '3-E', category: 'クレジット大投資', title: 'ブラックマーケットVIP回線', desc: '高難度エリアの奥地にのみ開かれるVIP専用闇回線への招待状が届いた。高額クレジットと引き換えに、決定打となる装備を揃えられる。', minTier: 'tier_3', progressBand: 'late', spawnCondition: { type: 'minCr', param: 60 }, weight: 95, choices: [{ label: 'VIP RAREスキル契約（75CR）', effectText: 'クレジット -75CR / スキル報酬選択（RARE）から1つ獲得', condition: 'minCr:75', effects: [{ type: 'lose_cr', param: 75 }, { type: 'gain_skill_choice', param: 'rare' }] }, { label: 'VIP RAREカード契約（55CR）', effectText: 'クレジット -55CR / カード報酬選択（RARE）から1枚獲得', condition: 'minCr:55', effects: [{ type: 'lose_cr', param: 55 }, { type: 'gain_card_choice', param: 'rare' }] }, { label: '招待状を転売して利益を得る', effectText: 'クレジット +45CR', condition: null, effects: [{ type: 'gain_cr', param: 45 }] }] },
+  { id: 'evt_34', bgType: '4-D', category: '決死の回復', title: 'レッドライン緊急バイパス', desc: '接続安定度が危険域に落ち込んだ端末を感知し、自動救済プロトコルが起動した。代償はあるが、最深部まで生き延びるための命綱になる。', minTier: 'tier_3', progressBand: 'mid', spawnCondition: { type: 'maxHpPct', param: 0.4 }, weight: 130, choices: [{ label: '最大HPを犠牲に完全回復する', effectText: '最大HP -2 / 最大HPの100%回復', condition: 'minMaxHp:3', effects: [{ type: 'lose_max_hp', param: 2 }, { type: 'heal_hp_pct', param: 1.0 }] }, { label: '手持ちの資金で緊急修復（35CR）', effectText: 'クレジット -35CR / 最大HPの60%回復', condition: 'minCr:35', effects: [{ type: 'lose_cr', param: 35 }, { type: 'heal_hp_pct', param: 0.6 }] }, { label: '無償の最低限パッチを適用する', effectText: 'HPを4回復', condition: null, effects: [{ type: 'heal_hp', param: 4 }] }] },
+  { id: 'evt_36', bgType: '5-A', category: '究極の代償', title: '深層監視AIとの闇契約', desc: '暴走AI中枢の監視網から、直接の交渉通信が割り込んできた。致命的な汚染コード（状態異常）を受け入れるなら、破格の権限を譲渡するという。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 85, choices: [{ label: '「凍結」を代償にRAREスキルを獲得', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「凍結」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '103:1' }] }, { label: '「ボトルネック」を代償に大金を得る', effectText: 'クレジット +140CR / 「ボトルネック」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_cr', param: 140 }, { type: 'add_status_card', param: '102:1' }] }, { label: '交渉を拒絶して通信を遮断する', effectText: '最大HP +1', condition: null, effects: [{ type: 'gain_max_hp', param: 1 }] }] },
+  { id: 'evt_37', bgType: '2-C', category: '究極圧縮', title: 'ゼロ・トレランス消去炉', desc: '一切の冗長性を許さない超高速データ消去炉が稼働している。高難度ボス戦に向けてデッキを極限まで研ぎ澄ますことができる。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 95, choices: [{ label: '不要カード2枚を焼き払う', effectText: 'デッキからカード2枚を選択削除 / HP -3', condition: 'minHp:4&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 3 }] }, { label: '1枚削除し1枚を別アルゴリズムへ変換', effectText: 'デッキからカード1枚を選択削除 / 移動カード1枚を選択し別の移動カードへ変化', condition: 'minDeckSize:4&minMoveCards:2', effects: [{ type: 'remove_card_select', param: 1 }, { type: 'transform_card_select', param: 1 }] }, { label: '安全に1枚だけ整理して抜ける', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }] },
+  { id: 'evt_38', bgType: '3-E', category: '高難度投資', title: '深層セクター債券市場', desc: '最高難度セクターの情報を扱う裏取引端末に接続した。潤沢な資金があれば、通常ではあり得ない破格の強化パッケージを買い取れる。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'minCr', param: 60 }, weight: 90, choices: [{ label: '極限防壁債券を購入（75CR）', effectText: 'クレジット -75CR / 最大HP +5', condition: 'minCr:75', effects: [{ type: 'lose_cr', param: 75 }, { type: 'gain_max_hp', param: 5 }] }, { label: '高純度データ複製権を購入（55CR）', effectText: 'クレジット -55CR / デッキからカード1枚を選択複製', condition: 'minCr:55', effects: [{ type: 'lose_cr', param: 55 }, { type: 'duplicate_card_select', param: 1 }] }, { label: '相場データを抜き取って離脱', effectText: 'クレジット +50CR', condition: null, effects: [{ type: 'gain_cr', param: 50 }] }] },
+  { id: 'evt_40', bgType: '4-D', category: 'ユークリッド最終解析', title: 'ユークリッドの最終アーカイブ', desc: '最深部の圧倒的な暗号圧を前に、ユークリッドが自らの深層メモリに封印していた最終支援プロトコルを解放する許可を求めてきた。', minTier: 'tier_4', progressBand: 'late', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '空間複製プロトコルを解放する', effectText: 'デッキからカード1枚を選択複製 / 最大UNDO可能回数 +1', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'gain_undo', param: 1 }] }, { label: '極限演算スキルを解放する', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '106:1' }] }, { label: '回線保護を最優先にする', effectText: '最大HP +2 / HPを4回復', condition: null, effects: [{ type: 'gain_max_hp', param: 2 }, { type: 'heal_hp', param: 4 }] }] },
 ];
 
 export const HACKER_RANK_TABLE = {
@@ -834,3 +843,389 @@ export function getSupportCostPt(supportOrId) {
 export function getShapeVertices(shapeKey) {
   return (SHAPE_POLYGONS[shapeKey] || SHAPE_POLYGONS.QUAD_RECT).vertices;
 }
+
+// --- 注入: カスタムSEエンジン（関数型）およびヘルパー ---
+function _getNoiseBuffer(ctx) {
+  const bufferSize = ctx.sampleRate * 2;
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  return buffer;
+}
+
+export const CUSTOM_SE_FUNCTIONS = {
+  normal_10: (ctx, dest) => {
+    const now = ctx.currentTime;
+    const click = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    click.type = 'sine';
+    click.frequency.setValueAtTime(600, now);
+    click.frequency.exponentialRampToValueAtTime(150, now + 0.04);
+    clickGain.gain.setValueAtTime(0.32, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    click.connect(clickGain);
+    clickGain.connect(dest);
+    click.start(now);
+    click.stop(now + 0.05);
+
+    const body = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(440, now + 0.01);
+    bodyGain.gain.setValueAtTime(0.001, now + 0.01);
+    bodyGain.gain.linearRampToValueAtTime(0.18, now + 0.018);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    body.connect(bodyGain);
+    bodyGain.connect(dest);
+    body.start(now + 0.01);
+    body.stop(now + 0.125);
+  },
+  normal_08: (ctx, dest) => {
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = _getNoiseBuffer(ctx);
+    const hpf = ctx.createBiquadFilter();
+    hpf.type = 'highpass';
+    hpf.frequency.value = 5000;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.18, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    noise.connect(hpf);
+    hpf.connect(nGain);
+    nGain.connect(dest);
+    noise.start(now);
+    noise.stop(now + 0.09);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1760, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  },
+  boss_10: (ctx, dest) => {
+    const now = ctx.currentTime;
+    const hit = now + 0.15;
+    const click = ctx.createBufferSource();
+    click.buffer = _getNoiseBuffer(ctx);
+    const clickGain = ctx.createGain();
+    clickGain.gain.setValueAtTime(0.55, hit);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, hit + 0.02);
+    click.connect(clickGain);
+    clickGain.connect(dest);
+    click.start(hit);
+    click.stop(hit + 0.025);
+
+    [55, 110].forEach((freq, i) => {
+      const sub = ctx.createOscillator();
+      const g = ctx.createGain();
+      sub.type = i === 0 ? 'sine' : 'triangle';
+      sub.frequency.setValueAtTime(freq, hit);
+      sub.frequency.exponentialRampToValueAtTime(freq * 0.85, hit + 1.2);
+      g.gain.setValueAtTime(0.001, hit);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.45 : 0.25, hit + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, hit + 1.2);
+      sub.connect(g);
+      g.connect(dest);
+      sub.start(hit);
+      sub.stop(hit + 1.22);
+    });
+
+    const bell = ctx.createOscillator();
+    const bellGain = ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(2093.0, hit);
+    bellGain.gain.setValueAtTime(0.001, hit);
+    bellGain.gain.linearRampToValueAtTime(0.18, hit + 0.005);
+    bellGain.gain.exponentialRampToValueAtTime(0.0005, hit + 1.2);
+    bell.connect(bellGain);
+    bellGain.connect(dest);
+    bell.start(hit);
+    bell.stop(hit + 1.22);
+  },
+  boss_09: (ctx, dest) => {
+    const now = ctx.currentTime;
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(600, now);
+    lpf.frequency.linearRampToValueAtTime(1600, now + 0.7);
+    lpf.frequency.exponentialRampToValueAtTime(320, now + 1.4);
+
+    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    const panLfo = ctx.createOscillator();
+    const panDepth = ctx.createGain();
+    panLfo.type = 'sine';
+    panLfo.frequency.setValueAtTime(6, now);
+    panLfo.frequency.linearRampToValueAtTime(14, now + 1.4);
+    panDepth.gain.value = 0.95;
+
+    const masterEnv = ctx.createGain();
+    masterEnv.gain.setValueAtTime(0.001, now);
+    masterEnv.gain.linearRampToValueAtTime(0.32, now + 0.06);
+    masterEnv.gain.setValueAtTime(0.3, now + 0.9);
+    masterEnv.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+
+    [110, 113.5].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.connect(lpf);
+      osc.start(now);
+      osc.stop(now + 1.42);
+    });
+
+    if (panner) {
+      panLfo.connect(panDepth);
+      panDepth.connect(panner.pan);
+      lpf.connect(panner);
+      panner.connect(masterEnv);
+    } else {
+      lpf.connect(masterEnv);
+    }
+
+    masterEnv.connect(dest);
+    panLfo.start(now);
+    panLfo.stop(now + 1.42);
+  },
+  boss_06: (ctx, dest) => {
+    const now = ctx.currentTime;
+    [0, 0.28].forEach((offset, beatIdx) => {
+      const t = now + offset;
+      const scale = beatIdx === 0 ? 0.85 : 1.05;
+      const oscLow = ctx.createOscillator();
+      const gainLow = ctx.createGain();
+      oscLow.type = 'sine';
+      oscLow.frequency.setValueAtTime(75, t);
+      oscLow.frequency.exponentialRampToValueAtTime(45, t + 0.18);
+      gainLow.gain.setValueAtTime(0.001, t);
+      gainLow.gain.linearRampToValueAtTime(0.45 * scale, t + 0.015);
+      gainLow.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+      const oscHarm = ctx.createOscillator();
+      const gainHarm = ctx.createGain();
+      oscHarm.type = 'triangle';
+      oscHarm.frequency.setValueAtTime(140, t);
+      oscHarm.frequency.exponentialRampToValueAtTime(85, t + 0.16);
+      gainHarm.gain.setValueAtTime(0.001, t);
+      gainHarm.gain.linearRampToValueAtTime(0.24 * scale, t + 0.01);
+      gainHarm.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      
+      oscLow.connect(gainLow);
+      gainLow.connect(dest);
+      oscHarm.connect(gainHarm);
+      gainHarm.connect(dest);
+      oscLow.start(t);
+      oscHarm.start(t);
+      oscLow.stop(t + 0.24);
+      oscHarm.stop(t + 0.24);
+    });
+
+    const hiOsc = ctx.createOscillator();
+    const hiGain = ctx.createGain();
+    hiOsc.type = 'sine';
+    hiOsc.frequency.setValueAtTime(3200, now);
+    hiGain.gain.setValueAtTime(0.001, now);
+    hiGain.gain.linearRampToValueAtTime(0.045, now + 0.05);
+    hiGain.gain.exponentialRampToValueAtTime(0.0005, now + 1.2);
+    hiOsc.connect(hiGain);
+    hiGain.connect(dest);
+    hiOsc.start(now);
+    hiOsc.stop(now + 1.22);
+  }
+};
+
+// ============================================================================
+// 5. ユークリッド通信セリフマスター（全画面共通ナビゲーション）
+// ============================================================================
+
+export const EUCLID_DIALOGUE_MASTER = {
+  home_greeting: [
+    {
+      text: 'お帰りなさい、{{playerName}}。現在のハッカーランクは RANK {{rank}}（{{rankTitle}}）です。次の作戦指示をお待ちしています。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '作戦拠点ターミナルへようこそ、{{playerName}}。通算クリア回数 {{clearCount}} 回、最高到達階層 {{bestFloor}}F。いつでも出撃可能です。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '量子演算コア、オンライン。{{playerName}}、本日も幾何学変換プロトコルの最適化を支援します。',
+      expression: 'NORMAL',
+    },
+  ],
+  contract_select: [
+    {
+      text: '衛星リンクから4件の依頼を受信しました。難易度と報酬バランスを確認してターゲットを選択してください。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '各地の異常ノード座標をスキャン中です。条件に合う依頼を選び、作戦ブリーフィングへ進みましょう。',
+      expression: 'NORMAL',
+    },
+  ],
+  briefing_support: [
+    {
+      text: '依頼「{{contractTitle}}」のブリーフィングを開始します。支援枠 {{resourceCap}} pt 以内で装備を編成してください。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '出撃前最終確認です。特殊ルールや階層構成に合わせて支援アップグレードを調整しましょう（上限 {{resourceCap}} pt）。',
+      expression: 'NORMAL',
+    },
+  ],
+  map_navigate: [
+    {
+      text: 'ルートマップを展開しました。次に侵入する六角形ノードを選択してください。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '深層ネットワークの接続経路を解析中。ノード種別を見極めて進路を選びましょう。',
+      expression: 'NORMAL',
+    },
+  ],
+  rest_enter: [
+    {
+      text: 'ゆっくり休憩して、次へ備えましょう！',
+      expression: 'JOY',
+    },
+  ],
+  battle_start: [
+    {
+      text: '空間座標変換プロトコル起動。移動カードを選択し、パネルをターゲットホールへ誘導してください。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '盤面グリッドを同期しました。最短手数での突破を目指しましょう。',
+      expression: 'NORMAL',
+    },
+  ],
+  battle_hard_enter: [
+    {
+      text: '高密度迎撃防壁（ICE）を検知しました！ 残り規定ターンに十分注意してください。',
+      expression: 'ALERT',
+    },
+    {
+      text: 'ハードノードに突入します。警戒レベル上昇、慎重に座標変換を組み立ててください。',
+      expression: 'ALERT',
+    },
+  ],
+  battle_boss_enter: [
+    {
+      text: '最深部ラストノードの反応を捕捉！ 特殊ルールを確認し、中枢コアを制圧しましょう！',
+      expression: 'ALERT',
+    },
+  ],
+  battle_danger: [
+    {
+      text: '警告！ 接続安定度が低下しています……リンク維持のため、早期のクリアを推奨します！',
+      expression: 'FEAR',
+    },
+    {
+      text: '危険域に突入しました！ 残HPと規定ターンを最優先で確認してください！',
+      expression: 'FEAR',
+    },
+  ],
+  battle_clear: [
+    {
+      text: 'ノード突破を確認しました！ 素晴らしい解析精度です、次の報酬を受け取りましょう。',
+      expression: 'JOY',
+    },
+    {
+      text: '全ターゲットの完全一致を確認！ お見事です、{{playerName}}。',
+      expression: 'JOY',
+    },
+  ],
+  result_victory: [
+    {
+      text: '{{difficultyCode}} の制圧完了を確認しました！ 獲得経験値は +{{earnedXp}} XP。素晴らしい手際でした、{{playerName}}！',
+      expression: 'JOY',
+    },
+    {
+      text: '全 {{reachedFloor}}F の解析ミッションを完遂しました！ 解法リキャップで軌跡を振り返りましょう。',
+      expression: 'JOY',
+    },
+  ],
+  result_victory_sim: [
+    {
+      text: 'シミュレーション演習（{{difficultyCode}}）を完遂しました！ 解法リキャップで軌跡を振り返りましょう、{{playerName}}。',
+      expression: 'JOY',
+    },
+    {
+      text: '全 {{reachedFloor}}F の演習プロトコルが完了しました。準備が整ったら本番依頼へ出撃しましょう！',
+      expression: 'JOY',
+    },
+  ],
+  result_defeat: [
+    {
+      text: '接続安定度が限界値に達しました……{{reachedFloor}}F にて強制ログアウトを実行しました。お疲れ様でした、{{playerName}}。',
+      expression: 'SADNESS',
+    },
+    {
+      text: 'リンクが遮断されましたが、今回の解析記録は保存されています。体制を整えて再挑戦しましょう、{{playerName}}。',
+      expression: 'SADNESS',
+    },
+  ],
+  result_defeat_xp: [
+    {
+      text: '接続安定度が限界値に達しました……{{reachedFloor}}F にて強制ログアウトを実行しました（到達評価 +{{earnedXp}} XP）。お疲れ様でした、{{playerName}}。',
+      expression: 'SADNESS',
+    },
+    {
+      text: '{{reachedFloor}}F でリンクが遮断されましたが、+{{earnedXp}} XP の解析成果を持ち帰りました。解法リキャップを確認して再挑戦しましょう！',
+      expression: 'SADNESS',
+    },
+  ],
+  result_defeat_retire: [
+    {
+      text: '{{reachedFloor}}F にて作戦を中止し、安全に離脱しました。お疲れ様でした、{{playerName}}。',
+      expression: 'NORMAL',
+    },
+  ],
+  result_defeat_retire_xp: [
+    {
+      text: '{{reachedFloor}}F にて作戦を中止し、安全に離脱しました（到達評価 +{{earnedXp}} XP）。お疲れ様でした、{{playerName}}。',
+      expression: 'NORMAL',
+    },
+  ],
+  result_defeat_deckout: [
+    {
+      text: '使用可能なカードが尽き、{{reachedFloor}}F にて演算が停止しました。デッキ構成を見直して再挑戦しましょう、{{playerName}}。',
+      expression: 'SADNESS',
+    },
+  ],
+  result_defeat_deckout_xp: [
+    {
+      text: '使用可能なカードが尽き、{{reachedFloor}}F にて演算が停止しました（到達評価 +{{earnedXp}} XP）。デッキ構成を見直して再挑戦しましょう、{{playerName}}。',
+      expression: 'SADNESS',
+    },
+  ],
+  result_defeat_rewards: [
+    {
+      text: '作戦は {{reachedFloor}}F で終了しましたが、新規アンロックのサプライボックスを受信しています！ 開封して受け取りましょう。',
+      expression: 'NORMAL',
+    },
+  ],
+  result_defeat_sim: [
+    {
+      text: 'シミュレーション演習（{{difficultyCode}}）を {{reachedFloor}}F で終了しました。お疲れ様でした、{{playerName}}。',
+      expression: 'NORMAL',
+    },
+    {
+      text: '演習リンクを終了しました。何度でも練習できますので、納得いくまで試してみましょう！',
+      expression: 'NORMAL',
+    },
+  ],
+  reward_unbox: [
+    {
+      text: 'サプライボックスを受信しました！ 開封して新たなプログラムと報酬を受け取りましょう。',
+      expression: 'JOY',
+    },
+  ],
+};

@@ -7,32 +7,17 @@
 </head>
 <body>
   <div id="title-screen" class="abs-full flex-c flex-col">
+    <button type="button" class="title-system-btn" id="btn-title-system" title="システム設定" aria-label="システム設定">
+      <span class="gear-icon" aria-hidden="true">⚙️</span>
+      <span class="title-system-label">システム</span>
+    </button>
     <div class="title-flavor-tag">QUANTUM GEOMETRY INTRUSION PROTOCOL // v1.0</div>
     <h1 id="game-title">ポリゴルフ</h1>
     <p class="subtitle">- 中学校数学 図形の移動学習アプリ -</p>
-    <div class="title-euclid-banner">
-      <span class="euclid-mini-dot"></span>
-      <span>NAVIGATOR // EUCLID：量子暗号防壁の座標変換プロトコル、いつでも起動可能です。</span>
-    </div>
-    <div class="title-rank-bar" id="title-rank-bar">
-      <span class="rank-pill" id="title-rank-badge">RANK 1 // スクリプトキディ</span>
-      <span class="rank-xp-text" id="title-xp-text">XP: 0 / 100（支援枠上限: 3 pt）</span>
-    </div>
     <div class="title-menu flex-col">
-      <button class="title-btn continue-btn" id="btn-continue" style="display:none">▶ つづきから（中断データ再開）</button>
-      <button class="title-btn tutorial-btn" id="btn-tutorial">🔰 チュートリアル（接続テスト）</button>
-      <button class="title-btn" id="btn-single">⚡ シングルモード（作戦出撃）</button>
-      <button class="title-btn archive-btn" id="btn-archive">🏆 実績・解析アーカイブ</button>
+      <button class="title-btn" id="btn-single">シングルモード</button>
+      <button class="title-btn tutorial-btn" id="btn-tutorial">遊び方</button>
       <button class="title-btn disabled-btn" id="btn-vs">対戦モード (工事中)</button>
-    </div>
-    <div class="title-data-toolbar">
-      <button class="data-tool-btn" id="btn-export-json" title="進行データとプロフィールをJSONファイルとして保存">📤 JSON書き出し</button>
-      <button class="data-tool-btn" id="btn-import-json" title="JSONファイルから進行データ・プロフィールを復元">📥 JSON読み込み</button>
-      <input type="file" id="import-json-file-input" accept=".json,application/json" style="display:none">
-      <label class="freeplay-toggle-pill" title="授業・検証用：セーブデータを変更せず全カード・スキル・支援機能を一時開放します">
-        <input type="checkbox" id="chk-freeplay-unlock">
-        <span>🔓 フリープレイ全開放</span>
-      </label>
     </div>
   </div>
   <div id="overlay" class="abs-full"></div>
@@ -42,7 +27,7 @@
   <div id="gameover-screen" class="abs-full flex-c"><div id="gameover-text" class="large-text">GAME OVER</div></div>
   <div id="confirm-quit-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-quit-title">
     <div class="confirm-quit-box">
-      <h3 class="confirm-quit-title" id="confirm-quit-title">⚠️ タイトルへ戻りますか？</h3>
+      <h3 class="confirm-quit-title" id="confirm-quit-title">タイトルへ戻りますか？</h3>
       <p class="confirm-quit-desc">現在の進行状況は失われます。<br>本当にリタイヤしてタイトル画面へ戻りますか？</p>
       <div class="confirm-quit-actions">
         <button class="confirm-quit-btn cancel" id="confirm-quit-cancel">キャンセル</button>
@@ -54,16 +39,34 @@
     <div id="toast-text"></div>
     <button class="btn" id="toast-close-btn" style="background:#00d2d3;color:#000;font-weight:bold;padding:8px 24px">OK</button>
   </div>
-  <div id="ui-layer" class="abs-full flex-col">
-    <div id="header">
-      <div id="system-menu-wrapper">
-        <button id="menu-toggle-btn" title="メニュー" aria-haspopup="true" aria-expanded="false"><span class="gear-icon">⚙️</span></button>
-        <div id="system-menu-dropdown" role="menu">
-          <button class="sys-menu-item" id="retry-btn" role="menuitem">リトライ</button>
-          <button class="sys-menu-item" id="sys-export-json-btn" role="menuitem">📤 JSONセーブ書き出し</button>
-          <button class="sys-menu-item danger" id="quit-btn" role="menuitem">タイトルへ戻る</button>
-        </div>
+  <aside id="euclid-comm-box" class="state-normal layout-meta" role="status" aria-live="polite">
+    <div id="euclid-avatar-slot" aria-hidden="true">
+      <span class="euclid-corner tl"></span>
+      <span class="euclid-corner tr"></span>
+      <span class="euclid-corner bl"></span>
+      <span class="euclid-corner br"></span>
+      <canvas id="euclid-avatar-canvas" width="84" height="84"></canvas>
+    </div>
+    <div class="euclid-comm-body">
+      <div class="euclid-comm-header">
+        <span id="euclid-speaker-label" class="euclid-callsign">NAVIGATOR // EUCLID</span>
+        <span class="euclid-status-tag" id="euclid-status-tag">ONLINE</span>
       </div>
+      <div id="euclid-comm-text">
+        <span id="message">移動カードを選択してください</span>
+      </div>
+    </div>
+  </aside>
+  <div id="ui-layer" class="abs-full flex-col">
+    <div id="system-menu-wrapper">
+      <button id="menu-toggle-btn" title="システムメニュー" aria-haspopup="true" aria-expanded="false"><span class="gear-icon">⚙️</span></button>
+      <div id="system-menu-dropdown" role="menu">
+        <button class="sys-menu-item" id="btn-sys-suspend" role="menuitem">💾 中断してタイトルに戻る</button>
+        <button class="sys-menu-item danger" id="btn-sys-retire" role="menuitem">🏳️ リタイアしてホームに戻る</button>
+        <button class="sys-menu-item" id="btn-sys-retry" role="menuitem">🔄 リトライ（XP -30%）</button>
+      </div>
+    </div>
+    <div id="header">
       <div id="header-stats">
         <div class="stat-item turn-stat" id="turn-display" data-tip-title="経過ターン / 規定ターン" data-tip-desc="規定ターンを超過すると毎ターン終了時に1ダメージを受けます">
           <span class="hud-icon">⏳</span> <span id="turn-count">1</span> / <span id="max-turn">10</span>
@@ -98,21 +101,14 @@
       <div class="stat-item" id="stage-display">ステージ 1</div>
     </div>
     <div id="skill-hud" aria-label="所持スキル一覧"></div>
-    <div id="euclid-comm-box" class="state-normal" role="status" aria-live="polite">
-      <div class="euclid-core-wrap" aria-hidden="true">
-        <svg class="euclid-core-svg" viewBox="0 0 48 48">
-          <circle class="euclid-ring-outer" cx="24" cy="24" r="20" fill="none" stroke-width="1.8" stroke-dasharray="10 5"/>
-          <polygon class="euclid-ring-inner" points="24,8 38,24 24,40 10,24" fill="none" stroke-width="1.8"/>
-          <circle class="euclid-core-dot" cx="24" cy="24" r="5.5"/>
-        </svg>
+    <div id="boss-warning-banner" aria-hidden="true">
+      <div class="boss-warn-stripe top"></div>
+      <div class="boss-warn-body">
+        <div class="boss-warn-kicker">SYSTEM ALERT // LAST NODE ENGAGEMENT</div>
+        <div class="boss-warn-main">WARNING！</div>
+        <div class="boss-warn-sub">CRITICAL PROXIMITY: OVERDRIVEN CENTRAL CORE</div>
       </div>
-      <div class="euclid-comm-body">
-        <div class="euclid-comm-header">
-          <span class="euclid-callsign">NAVIGATOR // EUCLID</span>
-          <span class="euclid-status-tag" id="euclid-status-tag">ONLINE</span>
-        </div>
-        <div id="message">移動カードを選択してください</div>
-      </div>
+      <div class="boss-warn-stripe bottom"></div>
     </div>
     <div id="turn-announcement">Turn 1</div>
     <div id="tutorial-dialog" class="flex-col">
@@ -129,23 +125,29 @@
       </div>
     </div>
     <div id="boss-hud" aria-label="ラストボス情報">
-      <div class="boss-hud-card boss-hp-card">
-        <div class="boss-hud-label">👹 BOSS HP</div>
-        <div class="boss-hp-row">
-          <span id="boss-current-hp">10</span>
-          <span class="boss-hp-sep">/</span>
-          <span id="boss-max-hp">10</span>
+      <div class="boss-hud-top-row">
+        <div class="boss-hud-card boss-hp-card">
+          <div class="boss-hud-label">BOSS HP</div>
+          <div class="boss-hp-row">
+            <span id="boss-current-hp">10</span>
+            <span class="boss-hp-sep">/</span>
+            <span id="boss-max-hp">10</span>
+          </div>
+          <div class="boss-hp-bar-bg"><div id="boss-hp-bar-fill" style="width:100%"></div></div>
         </div>
-        <div class="boss-hp-bar-bg"><div id="boss-hp-bar-fill" style="width:100%"></div></div>
+        <div class="boss-hud-card boss-spawn-card">
+          <div class="boss-hud-label">次のパネル出現まで</div>
+          <div class="boss-spawn-row">あと <span id="boss-spawn-countdown">3</span> ターン</div>
+        </div>
       </div>
-      <div class="boss-hud-card boss-spawn-card">
-        <div class="boss-hud-label">⏳ 次のパネル出現まで</div>
-        <div class="boss-spawn-row">あと <span id="boss-spawn-countdown">3</span> ターン</div>
+      <div class="boss-rules-wrap" id="boss-rules-wrap">
+        <div class="hard-rules-hud-label">特殊ルール</div>
+        <div class="hard-rule-badge-list" id="boss-rule-list"></div>
       </div>
-      <div class="boss-hud-card boss-rules-card">
-        <div class="boss-hud-label">⚠️ 特殊ルール（2つ適用）</div>
-        <div class="boss-rule-list" id="boss-rule-list"></div>
-      </div>
+    </div>
+    <div id="hard-rules-hud" aria-label="ハードノード特殊ルール">
+      <div class="hard-rules-hud-label">⚠️ 特殊ルール</div>
+      <div class="hard-rule-badge-list" id="hard-rule-badge-list"></div>
     </div>
     <div id="side-buttons" class="flex-col">
       <button class="cyber-side-btn" id="mulligan-btn"><span>🔀 引き直し</span><span class="count-badge" id="mulligan-badge">3回</span></button>
@@ -184,21 +186,46 @@
     </div>
   </div>
   <div id="clear-reward-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-reward-title">
-    <div class="pile-modal-box" style="max-width:min(760px,94vw);border-color:#f1c40f;box-shadow:0 0 42px rgba(241,196,15,.45)">
-      <div class="pile-modal-header" style="border-bottom-color:rgba(241,196,15,.35)">
-        <div>
-          <h3 id="clear-reward-title" style="margin:0;font-size:1.45rem;color:#f1c40f">🏆 ステージクリア報酬</h3>
-          <div id="clear-reward-sub" style="font-size:.88rem;color:#e2e8f0;margin-top:4px">
-            受け取る報酬をクリックして選択してください（受け取らずに進むこともできます）
-          </div>
+    <div class="reward-modal-wrapper">
+      <div class="neon-layer-css" aria-hidden="true">
+        <div class="css-glow-outer">
+          <div class="css-grad-layer css-grad-1"></div>
+          <div class="css-grad-layer css-grad-2"></div>
+        </div>
+        <div class="css-core-border">
+          <div class="css-grad-layer css-grad-3"></div>
+          <div class="css-grad-layer css-grad-2"></div>
+          <div class="css-grad-layer css-grad-1"></div>
         </div>
       </div>
-      <div id="clear-reward-bonus-box" style="display:none;background:rgba(0,255,136,.1);border:1px solid rgba(0,255,136,.35);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.88rem;color:#a7f3d0;line-height:1.55"></div>
-      <div id="clear-reward-list" class="flex-col" style="gap:8px;margin-bottom:14px;max-height:46vh;overflow-y:auto;padding:4px 4px 6px"></div>
-      <div class="flex-c" style="justify-content:flex-end;gap:12px">
-        <button class="btn" id="clear-reward-proceed-btn" style="background:linear-gradient(45deg,#00d2d3,#0984e3);color:#fff;font-weight:900;padding:12px 26px;border:1px solid rgba(255,255,255,.4)">
-          次のステージへ進む ➔
-        </button>
+      <div class="pile-modal-box reward-modal-panel">
+        <div class="pile-modal-header" style="border-bottom-color:rgba(251,191,36,.35)">
+          <div class="reward-header-title-wrap">
+            <span class="reward-title-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+                <path d="M4 22h16"/>
+                <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+                <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+                <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+              </svg>
+            </span>
+            <div>
+              <h3 id="clear-reward-title" style="margin:0;font-size:1.45rem;color:#fbbf24">ステージクリア報酬</h3>
+              <div id="clear-reward-sub" style="font-size:.88rem;color:#e2e8f0;margin-top:4px">
+                受け取る報酬をクリックして選択してください（受け取らずに進むこともできます）
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="clear-reward-bonus-box" style="display:none;background:rgba(0,255,136,.1);border:1px solid rgba(0,255,136,.35);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.88rem;color:#a7f3d0;line-height:1.55"></div>
+        <div id="clear-reward-list" class="flex-col" style="gap:8px;margin-bottom:14px;max-height:46vh;overflow-y:auto;padding:4px 4px 6px"></div>
+        <div class="flex-c" style="justify-content:flex-end;gap:12px">
+          <button class="btn" id="clear-reward-proceed-btn" style="background:linear-gradient(45deg,#00d2d3,#0984e3);color:#fff;font-weight:900;padding:12px 26px;border:1px solid rgba(255,255,255,.4)">
+            次のステージへ進む ➔
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -221,7 +248,7 @@
           <h3 id="card-select-title" style="margin:0;font-size:1.4rem;color:#2ee59d">対象カードを選択</h3>
           <div id="card-select-sub" style="font-size:.88rem;color:#e2e8f0;margin-top:4px"></div>
         </div>
-        <button class="btn" id="card-select-cancel" style="border-color:#ff7675;color:#ff9ff3">✕ キャンセル</button>
+        <button class="btn" id="card-select-cancel">✕ キャンセル</button>
       </div>
       <div id="card-select-grid" class="pile-grid"></div>
     </div>
@@ -233,59 +260,12 @@
           <h3 id="skill-select-title" style="margin:0;font-size:1.4rem;color:#f1c40f">✨ スキルを選択</h3>
           <div id="skill-select-sub" style="font-size:.88rem;color:#e2e8f0;margin-top:4px"></div>
         </div>
-        <button class="btn" id="skill-select-skip" style="border-color:#94a3b8;color:#cbd5e1">スキップ</button>
+        <button class="btn" id="skill-select-skip">スキップ</button>
       </div>
       <div id="skill-select-grid" class="skill-choice-grid"></div>
     </div>
   </div>
-  <div id="debug-container">
-    <button id="debug-toggle-btn" title="デバッグメニューを開く/閉じる">🛠 DEBUG<span id="debug-status-badge">OFF</span></button>
-    <div id="debug-panel">
-      <div class="debug-panel-title">🛠 デバッグ機能</div>
-      <label class="debug-item">
-        <span>エナジー ∞</span>
-        <input type="checkbox" id="dbg-energy">
-      </label>
-      <label class="debug-item">
-        <span>UNDO 無制限</span>
-        <input type="checkbox" id="dbg-undo">
-      </label>
-      <label class="debug-item">
-        <span>引き直し 無制限<br><small style="color:#94a3b8">(任意ターン可)</small></span>
-        <input type="checkbox" id="dbg-mulligan">
-      </label>
-      <label class="debug-item">
-        <span>クレジット ∞</span>
-        <input type="checkbox" id="dbg-credits">
-      </label>
-      <div class="flex-c" style="gap:8px;margin-top:2px">
-        <button class="debug-all-btn" id="dbg-all-on">全てON</button>
-        <button class="debug-all-btn off" id="dbg-all-off">全てOFF</button>
-      </div>
-      <div class="debug-sub-box">
-        <div class="debug-sub-title">✨ スキル追加・管理</div>
-        <select id="dbg-skill-select"></select>
-        <button class="dbg-action-btn dbg-skill-btn" id="dbg-add-skill-btn">＋ スキル取得（4枠超過時は入替）</button>
-        <div class="flex-c" style="gap:6px">
-          <button class="dbg-action-btn" id="dbg-skill-draft-btn" style="flex:1">🎲 3択テスト</button>
-          <button class="dbg-action-btn off" id="dbg-remove-skill-btn" style="flex:1;border-color:#ff7675;color:#ff9ff3">🗑 スキル削除</button>
-        </div>
-      </div>
-      <div class="debug-sub-box">
-        <div class="debug-sub-title">🃏 手札にカード追加</div>
-        <select id="dbg-card-select"></select>
-        <button class="dbg-action-btn" id="dbg-add-card-btn">＋ 手札に追加</button>
-      </div>
-      <div class="debug-sub-box" id="dbg-drop-rate-box" style="font-size:.8rem;line-height:1.6">
-        <div class="debug-sub-title">📊 現在のRARE出現率</div>
-        <div>✨ スキル RARE率：<strong id="dbg-skill-rare-rate" style="color:#f1c40f">0%</strong> <small id="dbg-skill-rate-detail" style="color:#94a3b8">(C:70% / S:30%)</small></div>
-        <div>🃏 カード RARE率：<strong id="dbg-card-rare-rate" style="color:#00ffff">0%</strong> <small id="dbg-card-rate-detail" style="color:#94a3b8">(C:70% / S:30%)</small></div>
-      </div>
-      <button class="dbg-action-btn dbg-heal-btn" id="dbg-heal-hp-btn">❤️ HP全回復</button>
-      <button class="dbg-action-btn dbg-clear-btn" id="dbg-force-clear-btn">🏆 ステージ強制クリア</button>
-      <button class="dbg-action-btn dbg-boss-btn" id="dbg-last-node-btn">👹 ラストノード開始</button>
-    </div>
-  </div>
+  <div id="debug-container"></div>
   <div id="kw-tooltip" role="tooltip">
     <div class="kw-tip-title" id="kw-tooltip-title"></div>
     <div id="kw-tooltip-desc"></div>
@@ -293,20 +273,23 @@
   <div id="map-screen" aria-label="2Dルートマップ">
     <div class="map-stage-wrapper" id="map-stage-wrapper">
       <canvas id="map-bg-particle-canvas"></canvas>
-      <div id="map-guide-banner">次に進む六角形ノードを選択してください</div>
       <div id="map-viewport">
         <div id="map-canvas-wrap">
           <canvas id="map-blackhole-canvas"></canvas>
           <svg id="map-svg"></svg>
         </div>
       </div>
-      <div id="map-legend-bar">
-        <span class="map-legend-item"><span class="map-legend-dot" style="background:#00f0ff"></span>ノーマル (◆)</span>
-        <span class="map-legend-item"><span class="map-legend-dot" style="background:#ff2a7a"></span>ハード (⬟)</span>
-        <span class="map-legend-item"><span class="map-legend-dot" style="background:#b455ff"></span>イベント (？)</span>
-        <span class="map-legend-item"><span class="map-legend-dot" style="background:#00e68a"></span>休憩所 (✚)</span>
-        <span class="map-legend-item"><span class="map-legend-dot" style="background:#ffbe2e"></span>ショップ (◈)</span>
-        <span class="map-legend-item"><span class="map-legend-dot" style="background:#ff8800"></span>ラスト (★)</span>
+      <div id="map-legend-wrap">
+        <button type="button" id="map-legend-toggle" aria-label="マップ凡例を表示" title="ノード凡例">？</button>
+        <div id="map-legend-bar" role="tooltip">
+          <div class="map-legend-title">ノード凡例</div>
+          <span class="map-legend-item"><span class="map-legend-dot" style="background:#00f0ff"></span>ノーマル (◆)</span>
+          <span class="map-legend-item"><span class="map-legend-dot" style="background:#ff2a7a"></span>ハード (⬟)</span>
+          <span class="map-legend-item"><span class="map-legend-dot" style="background:#b455ff"></span>イベント (？)</span>
+          <span class="map-legend-item"><span class="map-legend-dot" style="background:#00e68a"></span>セーフゾーン (✚)</span>
+          <span class="map-legend-item"><span class="map-legend-dot" style="background:#ffbe2e"></span>ショップ (◈)</span>
+          <span class="map-legend-item"><span class="map-legend-dot" style="background:#ff8800"></span>ラスト (★)</span>
+        </div>
       </div>
       <div id="map-floating-controls">
         <button class="map-ctrl-btn" id="btn-map-peek-boss">18F ラスト確認</button>
@@ -317,8 +300,20 @@
   <div id="shop-screen" aria-label="ショップ画面">
     <div class="shop-header-bar">
       <div class="shop-title-wrap">
-        <h2 class="shop-main-title" id="shop-screen-title">◈ ショップ</h2>
-        <span class="shop-wallet-pill">🪙 所持クレジット：<span id="shop-wallet-credits">0</span> C</span>
+        <h2 class="shop-main-title" id="shop-screen-title">
+          <svg class="shop-svg-icon is-title" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7" fill="currentColor" fill-opacity="0.16"/>
+            <polygon points="12 6.5 16.5 12 12 17.5 7.5 12" fill="currentColor" fill-opacity="0.32"/>
+          </svg>
+          <span id="shop-screen-title-text">ショップ</span>
+        </h2>
+        <span class="shop-wallet-pill">
+          <svg class="shop-svg-icon is-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.22"/>
+            <path d="M14.5 9.2a3.8 3.8 0 1 0 0 5.6"/>
+          </svg>
+          所持クレジット：<span id="shop-wallet-credits">0</span> C
+        </span>
         <span class="shop-sub-msg" id="shop-status-msg">クレジットを消費してカード・スキルの購入や削除ができます（併用可）</span>
       </div>
       <button class="shop-leave-btn" id="shop-leave-top-btn">マップへ戻る ➔</button>
@@ -326,21 +321,41 @@
     <div class="shop-scroll-body" id="shop-scroll-body">
       <section class="shop-section">
         <div class="shop-section-head">
-          <div class="shop-section-title">🃏 カード販売（8枚）</div>
+          <div class="shop-section-title">
+            <svg class="shop-svg-icon is-sec" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="6" width="11" height="15" rx="2" fill="currentColor" fill-opacity="0.15"/>
+              <rect x="9" y="3" width="11" height="15" rx="2" fill="currentColor" fill-opacity="0.28"/>
+            </svg>
+            カード販売（8枚）
+          </div>
           <div class="shop-section-note">COMMON: 30 C ／ STRANGE: 50 C ／ RARE: 80 C（各枠1回まで購入可能）</div>
         </div>
         <div class="shop-card-grid" id="shop-card-grid"></div>
       </section>
       <section class="shop-section">
         <div class="shop-section-head">
-          <div class="shop-section-title">✨ スキル販売（8個）</div>
+          <div class="shop-section-title">
+            <svg class="shop-svg-icon is-sec" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 14.8 9.2 22 12 14.8 14.8 12 22 9.2 14.8 2 12 9.2 9.2" fill="currentColor" fill-opacity="0.24"/>
+            </svg>
+            スキル販売（8個）
+          </div>
           <div class="shop-section-note">COMMON: 50 C ／ STRANGE: 75 C ／ RARE: 110 C（所持済み除外・5個目購入時は入替）</div>
         </div>
         <div class="shop-skill-grid" id="shop-skill-grid"></div>
       </section>
       <section class="shop-section">
         <div class="shop-section-head">
-          <div class="shop-section-title">🧹 デッキ・スキル整理（各 50 C）</div>
+          <div class="shop-section-title">
+            <svg class="shop-svg-icon is-sec" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18"/>
+              <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              <line x1="10" y1="11" x2="10" y2="17"/>
+              <line x1="14" y1="11" x2="14" y2="17"/>
+            </svg>
+            デッキ・スキル整理（各 50 C）
+          </div>
           <div class="shop-section-note">不要なスキルやカードを永続的に削除してデッキを圧縮できます</div>
         </div>
         <div class="shop-service-grid" id="shop-service-grid"></div>
@@ -350,77 +365,568 @@
       </div>
     </div>
   </div>
-  <div id="rest-screen" aria-label="休憩所画面">
+  <div id="rest-screen" aria-label="セーフゾーン画面">
+    <canvas id="rest-bg-canvas" aria-hidden="true"></canvas>
+    <div class="rest-bg-vignette" aria-hidden="true"></div>
     <div class="rest-header-bar">
       <div class="shop-title-wrap">
-        <h2 class="rest-main-title" id="rest-screen-title">✚ 休憩所</h2>
+        <h2 class="rest-main-title" id="rest-screen-title">✚ セーフゾーン</h2>
         <span class="rest-sub-msg" id="rest-status-msg">以下の行動から1つだけ選択できます</span>
       </div>
-      <button class="rest-leave-btn" id="rest-leave-top-btn">マップへ戻る ➔</button>
     </div>
     <div class="rest-scroll-body">
       <div class="rest-options-grid" id="rest-options-grid"></div>
       <div class="rest-footer-bar">
-        <button class="rest-leave-btn" id="rest-leave-bottom-btn">休憩を終えてマップへ戻る ➔</button>
+        <button class="rest-leave-btn" id="rest-leave-bottom-btn">何もせずマップへ戻る ➔</button>
       </div>
     </div>
   </div>
   <div id="event-screen" aria-label="イベント画面">
-    <div class="event-card-box event-card-box-wide">
+    <canvas id="event-bg-canvas" aria-hidden="true"></canvas>
+    <div class="event-bg-vignette" aria-hidden="true"></div>
+    <div class="event-stage-inner pat-06">
       <div class="event-floor-badge" id="event-floor-badge">EVENT NODE</div>
-      <h2 class="event-main-title" id="event-main-title">？ 未知の幾何学信号</h2>
+      <h2 class="event-main-title" id="event-main-title">未知の幾何学信号</h2>
       <p class="event-desc-text" id="event-desc-text">空間のゆらぎから微弱な座標パルスを観測した。</p>
       <div class="event-choices-grid" id="event-choices-grid"></div>
       <div class="event-result-box" id="event-result-box" style="display:none"></div>
-      <button class="event-proceed-btn" id="event-proceed-btn" style="display:none">先に進む ➔</button>
+      <div class="event-footer-action" id="event-footer-action">
+        <button class="event-proceed-btn" id="event-proceed-btn" style="display:none">結果を確定してマップへ進む ▶</button>
+      </div>
     </div>
   </div>
-  <div id="briefing-screen" class="abs-full" aria-label="作戦ブリーフィング画面">
-    <div class="briefing-container">
-      <div class="briefing-header">
-        <div>
-          <div class="briefing-kicker">OPERATION BRIEFING // 出撃前セットアップ</div>
-          <h2 class="briefing-title">⚡ 作戦ブリーフィング</h2>
+  <div id="meta-hub-bg" class="abs-full" style="display:none" aria-hidden="true">
+    <canvas id="meta-globe-canvas"></canvas>
+    <div class="meta-hub-vignette"></div>
+  </div>
+  <div id="home-screen" class="abs-full meta-overlay-screen" aria-label="ホームメニュー画面">
+    <div class="briefing-container home-hub-container">
+      <header class="meta-top-bar home-top-bar">
+        <div class="home-brand-block">
+          <div class="briefing-kicker">SINGLE MODE HUB // 作戦拠点ターミナル</div>
+          <h2 class="briefing-title">ホームメニュー</h2>
+          <div class="home-profile-strip" id="home-profile-bar">
+            <span class="rank-pill" id="home-rank-badge">RANK 1 // スクリプトキディ</span>
+            <span class="rank-xp-text" id="home-xp-text">XP: 0 / 80（支援枠上限: 2 pt）</span>
+            <div class="home-xp-track"><div class="home-xp-fill" id="home-xp-fill" style="width:0%"></div></div>
+            <div class="home-quick-stats" id="home-quick-stats"></div>
+          </div>
         </div>
-        <button class="btn" id="briefing-back-btn">← タイトルへ戻る</button>
+        <div class="home-header-right">
+          <div class="home-theme-corner">
+            <label for="home-theme-select" class="home-theme-select-label">テーマ</label>
+            <select id="home-theme-select" class="home-theme-select" title="インターフェース配色テーマを選択"></select>
+          </div>
+        </div>
+      </header>
+      <div class="home-hub-body">
+        <nav class="home-menu-bare" id="home-menu" aria-label="拠点コマンドメニュー">
+          <div class="home-menu-group">
+            <div class="home-menu-section-label">OPERATIONS // 作戦出撃</div>
+            <div class="home-action-list">
+              <button class="home-cmd-btn continue-btn home-cmd-hero is-full" id="btn-continue" style="display:none">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-pulse-dot" aria-hidden="true"></span><span class="home-cmd-code">RESUME</span></span>
+                    <span class="home-cmd-pill" id="home-continue-pill">SEC-01 / 1F</span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" fill-opacity="0.22"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">つづきから（中断データ再開）</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+              <button class="home-cmd-btn primary-cmd home-cmd-hero is-full" id="home-contracts-btn">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">MISSION</span></span>
+                    <span class="home-cmd-pill" id="home-mission-pill">4 TARGETS</span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="8"/>
+                        <circle cx="12" cy="12" r="3" fill="currentColor" fill-opacity="0.24"/>
+                        <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">新規依頼を受ける</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-menu-group">
+            <div class="home-menu-section-label">TERMINAL // 演習・記録</div>
+            <div class="home-action-list">
+              <button class="home-cmd-btn sim-cmd" id="home-sim-test-btn">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">SIM-00</span></span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 12 7 12 10 5 14 19 17 12 21 12"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">接続テスト</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+              <button class="home-cmd-btn profile-cmd" id="btn-profile">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">PROFILE</span></span>
+                    <span class="home-cmd-pill" id="home-profile-pill">RANK 1</span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+                        <circle cx="9.5" cy="10.5" r="2.2"/>
+                        <path d="M6.2 16.5c.6-1.8 1.9-2.7 3.3-2.7s2.7.9 3.3 2.7"/>
+                        <path d="M15 9.5h3.5M15 13h2.5"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">プロフィール</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+              <button class="home-cmd-btn codex-cmd" id="btn-codex">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">CODEX</span></span>
+                    <span class="home-cmd-pill" id="home-codex-pill">0 / 0</span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/>
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                        <path d="M9 8h7M9 12h5"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">アーカイブ</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+              <button class="home-cmd-btn archive-cmd" id="btn-archive">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">MEDAL</span></span>
+                    <span class="home-cmd-pill" id="home-archive-pill">0 / 0</span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor" fill-opacity="0.18"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">アチーブメント</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-menu-group">
+            <div class="home-menu-section-label">SYSTEM // 端末管理</div>
+            <div class="home-action-list">
+              <button class="home-cmd-btn system-cmd" id="home-system-btn">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">CONFIG</span></span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="4" y1="7" x2="20" y2="7"/>
+                        <circle cx="9" cy="7" r="2.2" fill="#0f172a"/>
+                        <line x1="4" y1="12" x2="20" y2="12"/>
+                        <circle cx="15" cy="12" r="2.2" fill="#0f172a"/>
+                        <line x1="4" y1="17" x2="20" y2="17"/>
+                        <circle cx="10" cy="17" r="2.2" fill="#0f172a"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">システム</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+              <button class="home-cmd-btn back-title-cmd" id="home-back-title-btn">
+                <span class="home-cmd-inner">
+                  <span class="home-cmd-top">
+                    <span class="home-cmd-code-wrap"><span class="home-cmd-code">EXIT</span></span>
+                  </span>
+                  <span class="home-cmd-main">
+                    <span class="home-cmd-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8"/>
+                        <path d="M11 12h10"/>
+                        <polyline points="15 8 11 12 15 16"/>
+                      </svg>
+                    </span>
+                    <span class="home-cmd-title">タイトルに戻る</span>
+                    <span class="home-cmd-arrow" aria-hidden="true">›</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </nav>
       </div>
+    </div>
+  </div>
+  <div id="home-system-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="home-system-title">
+    <div class="confirm-quit-box home-system-box">
+      <div class="home-system-head">
+        <h3 class="confirm-quit-title" id="home-system-title" style="margin:0;color:#38bdf8">システム設定・データ管理</h3>
+        <button class="btn" id="home-system-close-btn">✕ 閉じる</button>
+      </div>
+      <p class="briefing-note" style="margin-top:8px">音響設定・描画品質の切り替えや、進行データのバックアップ（JSON保存・復元）を行えます。</p>
+      <div class="home-system-actions">
+        <div class="sys-setting-row">
+          <div class="sys-setting-label-row">
+            <label for="home-bgm-volume" class="sys-setting-label">🎵 BGM音量</label>
+            <span class="sys-setting-val" id="home-bgm-volume-val">80%</span>
+          </div>
+          <input type="range" id="home-bgm-volume" class="sys-range-slider" min="0" max="100" step="1" value="80">
+        </div>
+        <div class="sys-setting-row">
+          <div class="sys-setting-label-row">
+            <label for="home-se-volume" class="sys-setting-label">🔊 SE音量</label>
+            <span class="sys-setting-val" id="home-se-volume-val">100%</span>
+          </div>
+          <input type="range" id="home-se-volume" class="sys-range-slider" min="0" max="100" step="1" value="100">
+        </div>
+        <button class="home-cmd-btn" id="btn-export-json" title="進行データとプロフィールをJSONファイルとして保存">
+          <span class="home-cmd-main">セーブ（JSON書き出し）</span>
+          <span class="home-cmd-sub">現在のプロフィール・統計・実績データをファイルへ保存します</span>
+        </button>
+        <button class="home-cmd-btn" id="btn-import-json" title="JSONファイルから進行データ・プロフィールを復元">
+          <span class="home-cmd-main">ロード（JSON読み込み）</span>
+          <span class="home-cmd-sub">保存したJSONファイルからセーブデータを復元します</span>
+        </button>
+        <label class="home-system-toggle-row" title="低スペック端末向け：ポストプロセス・影・パーティクル負荷を軽減します">
+          <div>
+            <div class="home-cmd-main">Lite描画（軽量描画モード）</div>
+            <div class="home-cmd-sub">負荷を抑えて動作を安定させます</div>
+          </div>
+          <input type="checkbox" id="chk-home-lite-mode" class="home-system-chk">
+        </label>
+        <input type="file" id="import-json-file-input" accept=".json,application/json" style="display:none">
+      </div>
+    </div>
+  </div>
+  <div id="contract-select-screen" class="abs-full meta-overlay-screen" aria-label="依頼選択画面">
+    <div class="briefing-container contract-hub-container">
+      <header class="meta-top-bar">
+        <div>
+          <div class="briefing-kicker">MISSION SELECT //</div>
+          <h2 class="briefing-title">依頼選択</h2>
+        </div>
+      </header>
+      <div class="contract-stage-area">
+        <div class="contract-mission-dock" id="contract-mission-dock" aria-label="依頼候補4択"></div>
+        <aside class="contract-target-hud" id="contract-target-hud">
+          <div class="contract-target-tag" id="contract-target-tag">TARGET LOCKED</div>
+          <h3 class="contract-target-title" id="contract-target-title">依頼を選択してください</h3>
+          <div class="contract-target-meta" id="contract-target-meta"></div>
+          <div class="contract-target-rules" id="contract-target-rules"></div>
+          <div class="contract-target-coord" id="contract-target-coord">COORD: --</div>
+          <button class="briefing-launch-btn contract-proceed-btn" id="contract-proceed-briefing-btn">作戦ブリーフィングへ進む</button>
+        </aside>
+      </div>
+      <div class="contract-footer-bar">
+        <button class="btn" id="contract-back-home-btn">← ホームへ戻る</button>
+      </div>
+    </div>
+  </div>
+  <div id="briefing-screen" class="abs-full meta-overlay-screen" aria-label="作戦ブリーフィング画面">
+    <div class="briefing-container">
+      <header class="meta-top-bar">
+        <div>
+          <div class="briefing-kicker">OPERATION BRIEFING // 支援アップグレード編成</div>
+          <h2 class="briefing-title">作戦ブリーフィング</h2>
+        </div>
+      </header>
       <div class="briefing-grid">
         <section class="briefing-panel">
-          <h3 class="briefing-sec-title">1. セキュリティレベル（難易度）選択</h3>
-          <div class="briefing-diff-list" id="briefing-diff-list"></div>
-          <h3 class="briefing-sec-title" style="margin-top:18px">3. 出撃時初期ステータスプレビュー</h3>
+          <div class="briefing-resource-head">
+            <h3 class="briefing-sec-title" style="margin:0">1. 受託依頼</h3>
+            <span class="resource-meter-pill" id="briefing-preview-seed-pill">SEED: -</span>
+          </div>
+          <div class="briefing-contract-detail" id="briefing-selected-contract-box"></div>
+          <h3 class="briefing-sec-title" style="margin-top:14px">出撃時初期ステータスプレビュー</h3>
           <div class="briefing-preview-box" id="briefing-preview-box"></div>
+          <div class="briefing-minimap-wrap" id="briefing-minimap-wrap" style="margin-top:12px"></div>
         </section>
         <section class="briefing-panel">
           <div class="briefing-resource-head">
             <h3 class="briefing-sec-title" style="margin:0">2. スポンサー支援アップグレード</h3>
-            <span class="resource-meter-pill" id="briefing-resource-meter">支援枠: 0 / 3 pt</span>
+            <span class="resource-meter-pill" id="briefing-resource-meter">支援枠: 0 / 2 pt</span>
           </div>
-          <p class="briefing-note">ハッカーランクに応じた支援リソース上限の範囲内で、今回の挑戦に持ち込む支援プログラムを有効化できます。</p>
+          <p class="briefing-note">受託した依頼内容・特殊条件に合わせて、支援リソース上限内で今回の出撃支援を編成できます。</p>
           <div class="briefing-upgrade-list" id="briefing-upgrade-list"></div>
         </section>
       </div>
-      <div class="briefing-footer">
-        <button class="briefing-launch-btn" id="briefing-launch-btn">🚀 深層ネットワークへ出撃する</button>
+      <div class="briefing-footer briefing-footer-split">
+        <button class="btn" id="briefing-prev-step-btn">← 依頼選択へ戻る</button>
+        <button class="briefing-launch-btn" id="briefing-launch-btn">この編成で深層ネットワークへ出撃する</button>
       </div>
     </div>
   </div>
-  <div id="archive-screen" class="abs-full" aria-label="実績・解析アーカイブ画面">
+  <div id="codex-screen" class="abs-full meta-overlay-screen" aria-label="アーカイブ（遭遇図鑑）画面">
     <div class="briefing-container">
+      <header class="meta-top-bar">
+        <div>
+          <div class="briefing-kicker">AGENT ARCHIVE // 遭遇記録データベース</div>
+          <h2 class="briefing-title">アーカイブ</h2>
+        </div>
+        <button class="btn" id="codex-back-btn">← ホームへ戻る</button>
+      </header>
+      <div class="archive-summary-bar codex-summary-bar" id="codex-summary-bar"></div>
+      <div class="archive-tabs" id="codex-main-tabs" role="tablist" aria-label="アーカイブ種別切り替え"></div>
+      <div class="codex-filter-bar" id="codex-filter-bar"></div>
+      <div class="codex-content-wrap" id="codex-content-wrap" role="tabpanel"></div>
+    </div>
+  </div>
+  <div id="archive-screen" class="abs-full meta-overlay-screen" aria-label="アチーブメント（実績確認）画面">
+    <div class="briefing-container">
+      <header class="meta-top-bar">
+        <div>
+          <div class="briefing-kicker">AGENT ACHIEVEMENTS // 実績・開放記録</div>
+          <h2 class="briefing-title">アチーブメント（実績確認）</h2>
+        </div>
+        <button class="btn" id="archive-back-btn">← ホームへ戻る</button>
+      </header>
+      <div class="archive-summary-bar" id="archive-summary-bar"></div>
+      <div class="archive-tabs" id="archive-category-tabs" role="tablist" aria-label="実績カテゴリ切り替え"></div>
+      <div class="archive-ach-list" id="archive-ach-list" role="tabpanel"></div>
+    </div>
+  </div>
+  <div id="profile-screen" class="abs-full meta-overlay-screen" aria-label="プロフィール・依頼遂行履歴画面">
+    <div class="briefing-container">
+      <header class="meta-top-bar">
+        <div>
+          <div class="briefing-kicker">AGENT DOSSIER // 戦績・依頼遂行履歴</div>
+          <h2 class="briefing-title">エージェントプロフィール</h2>
+        </div>
+        <button class="btn" id="profile-back-btn">← ホームへ戻る</button>
+      </header>
+      <section class="briefing-panel" style="margin-bottom:16px">
+        <h3 class="briefing-sec-title">ライセンス ＆ 通算戦績</h3>
+        <div id="profile-stats-panel"></div>
+      </section>
+      <section class="briefing-panel">
+        <h3 class="briefing-sec-title">依頼遂行履歴（直近20件）</h3>
+        <div class="profile-history-list" id="profile-history-list"></div>
+      </section>
+    </div>
+  </div>
+  <div id="run-result-screen" class="abs-full" aria-label="作戦リザルト・解法リキャップ画面">
+    <div class="briefing-container result-screen-container">
       <div class="briefing-header">
         <div>
-          <div class="briefing-kicker">AGENT DATABASE // 実績・開放記録</div>
-          <h2 class="briefing-title">🏆 実績・解析アーカイブ</h2>
+          <div class="briefing-kicker">OPERATION COMPLETE // 作戦完了・解析リザルト</div>
+          <h2 class="briefing-title" id="result-main-title">深層ネットワーク制圧完了</h2>
         </div>
-        <button class="btn" id="archive-back-btn">← タイトルへ戻る</button>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="data-tool-btn" id="result-skip-anim-btn" style="display:none">演出スキップ</button>
+          <button class="btn" id="result-open-analytics-btn">分析</button>
+        </div>
       </div>
-      <div class="archive-summary-bar" id="archive-summary-bar"></div>
-      <div class="archive-ach-grid" id="archive-ach-grid"></div>
+      <section class="briefing-panel result-rank-panel result-rank-panel-wide" id="result-rank-panel">
+        <div class="briefing-resource-head result-rank-head">
+          <div class="result-rank-head-left">
+            <h3 class="briefing-sec-title" style="margin:0">ハッカーランク進捗</h3>
+            <span class="result-rank-badge" id="result-rank-badge">RANK 1 // スクリプトキディ</span>
+            <span class="result-rank-up-banner" id="result-rank-up-banner" style="display:none">RANK UP!</span>
+          </div>
+          <div class="result-rank-head-right">
+            <span class="result-rank-xp-text" id="result-rank-xp-text">XP: 0 / 80</span>
+            <span class="resource-meter-pill" id="result-rank-cap-pill">支援枠上限: 2 pt</span>
+          </div>
+        </div>
+        <div class="result-rank-track" aria-label="次ランクまでのXP進捗">
+          <div class="result-rank-bar" id="result-rank-bar" style="width:0%"></div>
+        </div>
+      </section>
+      <section class="briefing-panel result-xp-panel">
+        <div class="briefing-resource-head">
+          <h3 class="briefing-sec-title" style="margin:0">獲得XP内訳</h3>
+          <span class="result-total-xp-pill" id="result-total-xp">+0 XP</span>
+        </div>
+        <div class="result-xp-breakdown" id="result-xp-breakdown"></div>
+      </section>
+      <div class="result-unlock-banner" id="result-unlock-banner" style="display:none"></div>
+      <div class="briefing-footer briefing-footer-left">
+        <button class="briefing-launch-btn" id="result-to-reward-btn">報酬・アンロック開封へ進む ➔</button>
+        <button class="btn" id="result-home-btn">ホームへ戻る</button>
+      </div>
+    </div>
+  </div>
+  <div id="result-analytics-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="result-analytics-modal-title">
+    <div class="pile-modal-box result-analytics-modal-box">
+      <div class="pile-modal-header">
+        <div>
+          <h3 id="result-analytics-modal-title" style="margin:0;font-size:1.35rem;color:#38bdf8">作戦分析・解法リキャップ</h3>
+          <div style="font-size:.82rem;color:#94a3b8;margin-top:3px">幾何学変換の統計とステージ別の使用カード履歴を確認できます</div>
+        </div>
+        <button class="btn" id="result-analytics-close-btn">✕ 閉じる</button>
+      </div>
+      <div class="result-analytics-modal-body">
+        <div class="briefing-panel" style="margin-bottom:14px">
+          <h3 class="briefing-sec-title">幾何学変換アナリティクス</h3>
+          <div id="result-analytics-box"></div>
+        </div>
+        <div class="briefing-panel">
+          <h3 class="briefing-sec-title">ステージ別 解法リキャップ（使用カード履歴）</h3>
+          <div class="result-recap-list" id="result-recap-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="run-reward-screen" class="abs-full" aria-label="作戦報酬・アンロック開封画面">
+    <div class="reward-unbox-flash" id="reward-unbox-flash"></div>
+    <div class="briefing-container reward-screen-container">
+      <div class="briefing-header">
+        <div>
+          <div class="briefing-kicker">OPERATION REWARDS // アンロック・作戦報酬開封</div>
+          <h2 class="briefing-title" id="reward-main-title">作戦報酬・新規アンロック</h2>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span class="resource-meter-pill" id="reward-progress-pill">未開封: 0 / 0</span>
+        </div>
+      </div>
+      <div class="reward-box-grid" id="reward-box-grid"></div>
+      <div class="briefing-footer briefing-footer-left">
+        <button class="briefing-launch-btn reward-open-all-home-btn" id="reward-open-all-home-btn">すべて開封しホームに戻る</button>
+        <button class="btn" id="reward-back-result-btn">← リザルト（解法リキャップ）へ戻る</button>
+      </div>
+    </div>
+  </div>
+  <div id="title-single-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="title-single-modal-heading">
+    <div class="confirm-quit-box title-modal-panel">
+      <div class="title-modal-head">
+        <h3 class="confirm-quit-title title-modal-heading" id="title-single-modal-heading">シングルモード</h3>
+        <button type="button" class="btn" id="btn-single-close">✕ 閉じる</button>
+      </div>
+      <p class="confirm-quit-desc title-modal-sub">出撃データの再開・ロード方法を選択してください。</p>
+      <div class="title-single-actions">
+        <button type="button" class="home-cmd-btn continue-btn" id="btn-single-resume">
+          <span class="home-cmd-main">▶ 中断データから再開</span>
+          <span class="home-cmd-sub" id="single-resume-sub">中断中の作戦データをロードして再開します</span>
+        </button>
+        <button type="button" class="home-cmd-btn primary-cmd" id="btn-single-continue">
+          <span class="home-cmd-main" id="single-continue-main">つづきから</span>
+          <span class="home-cmd-sub" id="single-continue-sub">現在のプロフィールでホームメニューへ進みます</span>
+        </button>
+        <button type="button" class="home-cmd-btn codex-cmd" id="btn-single-load">
+          <span class="home-cmd-main">ロード</span>
+          <span class="home-cmd-sub">保存したJSONファイルからセーブデータを復元して開始します</span>
+        </button>
+        <input type="file" id="single-load-file-input" accept=".json,application/json" style="display:none">
+      </div>
+    </div>
+  </div>
+  <div id="system-screen" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="system-modal-heading">
+    <div class="confirm-quit-box title-modal-panel system-modal-panel">
+      <div class="title-modal-head">
+        <h3 class="confirm-quit-title title-modal-heading" id="system-modal-heading">システム設定</h3>
+        <button type="button" class="btn" id="btn-system-back">✕ 閉じる</button>
+      </div>
+      <div class="sys-settings-body">
+        <div class="sys-setting-row">
+          <div class="sys-setting-label-row">
+            <label for="sys-bgm-volume" class="sys-setting-label">🎵 BGM音量</label>
+            <span class="sys-setting-val" id="sys-bgm-volume-val">80%</span>
+          </div>
+          <input type="range" id="sys-bgm-volume" class="sys-range-slider" min="0" max="100" step="1" value="80">
+        </div>
+        <div class="sys-setting-row">
+          <div class="sys-setting-label-row">
+            <label for="sys-se-volume" class="sys-setting-label">🔊 SE音量</label>
+            <span class="sys-setting-val" id="sys-se-volume-val">100%</span>
+          </div>
+          <input type="range" id="sys-se-volume" class="sys-range-slider" min="0" max="100" step="1" value="100">
+        </div>
+        <div class="sys-setting-row sys-setting-inline">
+          <div>
+            <div class="sys-setting-label">✨ グラフィック品質</div>
+            <div class="sys-setting-note">軽量にすると発光ポストプロセスや影を抑えて負荷を軽減します</div>
+          </div>
+          <label class="sys-quality-toggle" for="sys-render-quality">
+            <input type="checkbox" id="sys-render-quality" class="sys-quality-input">
+            <span class="sys-quality-pill opt-standard">標準</span>
+            <span class="sys-quality-pill opt-lite">軽量</span>
+          </label>
+        </div>
+        <div class="sys-danger-zone">
+          <div class="sys-danger-info">
+            <div class="sys-danger-title">⚠️ セーブデータ初期化</div>
+            <div class="sys-setting-note">ブラウザに保存されているプロフィール・実績・中断データを完全に消去します</div>
+          </div>
+          <button type="button" class="sys-reset-btn" id="btn-sys-reset-profile">データリセット</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-reset-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-reset-title">
+    <div class="confirm-quit-box sys-confirm-reset-box">
+      <h3 class="confirm-quit-title" id="confirm-reset-title" style="color:#ff4444">データリセットの確認</h3>
+      <p class="confirm-quit-desc">すべてのセーブデータを削除します。よろしいですか？<br><span style="color:#fca5a5;font-size:.82rem">※この操作は取り消せません。</span></p>
+      <div class="confirm-quit-actions">
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-reset-cancel">キャンセル</button>
+        <button type="button" class="confirm-quit-btn ok sys-confirm-reset-ok" id="confirm-reset-ok">削除してリセット</button>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-retire-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-retire-title">
+    <div class="confirm-quit-box">
+      <h3 class="confirm-quit-title" id="confirm-retire-title">リタイアしますか？</h3>
+      <p class="confirm-quit-desc">リタイアしますか？ 現在までの報酬でリザルトへ遷移します</p>
+      <div class="confirm-quit-actions">
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-retire-cancel">キャンセル</button>
+        <button type="button" class="confirm-quit-btn ok" id="confirm-retire-ok">リタイアする</button>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-retry-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-retry-title">
+    <div class="confirm-quit-box confirm-retry-box">
+      <h3 class="confirm-quit-title confirm-retry-title" id="confirm-retry-title">ステージをリトライしますか？</h3>
+      <p class="confirm-quit-desc" id="confirm-retry-desc">このステージを最初からやり直しますか？<br><span class="retry-penalty-warn">※クリア時のXP報酬が30%減少します</span></p>
+      <div class="confirm-quit-actions">
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-retry-cancel">キャンセル</button>
+        <button type="button" class="confirm-quit-btn ok confirm-retry-ok" id="confirm-retry-ok">リトライする</button>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-home-title-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-home-title-heading">
+    <div class="confirm-quit-box">
+      <h3 class="confirm-quit-title" id="confirm-home-title-heading">タイトル画面へ戻りますか？</h3>
+      <p class="confirm-quit-desc">シングルモード拠点を終了してタイトル画面へ戻りますか？<br><span style="color:#94a3b8;font-size:.82rem">※プロフィール・進行データは保持されます</span></p>
+      <div class="confirm-quit-actions">
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-home-title-cancel">キャンセル</button>
+        <button type="button" class="confirm-quit-btn ok" id="confirm-home-title-ok">タイトルへ戻る</button>
+      </div>
     </div>
   </div>
   <div id="confirm-import-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-import-title">
     <div class="confirm-quit-box" style="border-color:#00f0ff;box-shadow:0 0 36px rgba(0,240,255,.35)">
-      <h3 class="confirm-quit-title" id="confirm-import-title" style="color:#00f0ff">📥 セーブデータを復元しますか？</h3>
+      <h3 class="confirm-quit-title" id="confirm-import-title" style="color:#00f0ff">セーブデータを復元しますか？</h3>
       <p class="confirm-quit-desc" id="confirm-import-desc">現在のブラウザ内のセーブデータは読み込んだJSONデータで上書きされます。</p>
       <div class="confirm-quit-actions">
         <button class="confirm-quit-btn cancel" id="confirm-import-cancel">キャンセル</button>

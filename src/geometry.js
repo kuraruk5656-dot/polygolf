@@ -50,6 +50,94 @@ export function computeMirrorTransform(currentQuat, currentScale, axisVec) {
 }
 
 /**
+ * カード移動（平行移動・回転移動・対称移動）の確定前プレビュー／実行用の変換結果と有効性を算出する
+ * @param {THREE.Object3D} targetPanel
+ * @param {object} cardData
+ * @param {{ pendingVec?: THREE.Vector3|null, rotCenter?: THREE.Vector3|null, selectedRotDir?: string|null, blockers?: THREE.Object3D[]|null }} [params]
+ */
+export function computeCardMoveTransform(targetPanel, cardData, params = {}) {
+  const {
+    pendingVec = null,
+    rotCenter = null,
+    selectedRotDir = null,
+    blockers = null,
+  } = params;
+  const startPos = targetPanel.position.clone();
+  const startQuat = targetPanel.quaternion.clone();
+  const startScale = targetPanel.scale.clone();
+  const endPos = startPos.clone();
+  const endQuat = startQuat.clone();
+  let endScale = null;
+  let rotAngle = 0;
+  let rotAxis = null;
+
+  if (cardData.type === 'translate' && pendingVec) {
+    endPos.add(pendingVec);
+  } else if (cardData.type === 'rotate' && rotCenter && selectedRotDir) {
+    rotAngle = cardData.angle === 180
+      ? (selectedRotDir === 'cw' ? -PI : PI)
+      : (selectedRotDir === 'cw' ? -PI / 2 : PI / 2);
+    rotAxis = V3(0, 1, 0);
+    endPos.copy(startPos).sub(rotCenter).applyAxisAngle(rotAxis, rotAngle).add(rotCenter);
+    endQuat.premultiply(new THREE.Quaternion().setFromAxisAngle(rotAxis, rotAngle));
+  } else if (cardData.type === 'reflect' && rotCenter) {
+    rotAxis = cardData.axisType === '-'
+      ? V3(1, 0, 0)
+      : cardData.axisType === '|'
+        ? V3(0, 0, 1)
+        : cardData.axisType === '/'
+          ? V3(1, 0, -1).normalize()
+          : V3(1, 0, 1).normalize();
+    rotAngle = PI;
+    const qMirror = new THREE.Quaternion().setFromAxisAngle(rotAxis, rotAngle);
+    endPos.copy(startPos).sub(rotCenter).applyQuaternion(qMirror).add(rotCenter);
+    const mirrored = computeMirrorTransform(startQuat, startScale, rotAxis);
+    endQuat.copy(mirrored.endQuat);
+    endScale = mirrored.endScale;
+  }
+
+  let outOfBounds = false;
+  let isSamePlacement = false;
+  let hasCollision = false;
+
+  if (Array.isArray(blockers)) {
+    const testPanel = targetPanel.clone();
+    testPanel.position.copy(endPos);
+    testPanel.quaternion.copy(endQuat);
+    if (endScale) testPanel.scale.copy(endScale);
+    testPanel.updateMatrixWorld();
+    outOfBounds = getPanelVertices(testPanel).some(
+      v => round(v.x) < -10 || round(v.x) > 10 || round(v.z) < -10 || round(v.z) > 10
+    );
+    isSamePlacement = isSamePolygonPlacement(targetPanel, endPos, endQuat, endScale);
+    if (!outOfBounds && !isSamePlacement) {
+      if (cardData.hasPierce) {
+        hasCollision = checkFinalOverlap(targetPanel, endPos, endQuat, blockers, false, endScale);
+      } else {
+        hasCollision = cardData.type === 'reflect'
+          ? checkReflectCollision(targetPanel, rotCenter, cardData.axisType, blockers)
+          : checkSweepCollision(targetPanel, startPos, endPos, startQuat, endQuat, blockers, rotCenter, rotAxis, rotAngle);
+      }
+    }
+  }
+
+  return {
+    startPos,
+    startQuat,
+    startScale,
+    endPos,
+    endQuat,
+    endScale,
+    rotAngle,
+    rotAxis,
+    outOfBounds,
+    isSamePlacement,
+    hasCollision,
+    isValid: !outOfBounds && !isSamePlacement && !hasCollision,
+  };
+}
+
+/**
  * 図形メッシュが盤面範囲 [-limit, limit] 内に収まるよう平行移動クランプする
  * @param {THREE.Object3D} mesh
  * @param {number} [limit=10]

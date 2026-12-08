@@ -1,0 +1,103 @@
+﻿diff --git a/src/battle-rules.js b/src/battle-rules.js
+index b1de539..8a8909c 100644
+--- a/src/battle-rules.js
++++ b/src/battle-rules.js
+@@ -241,7 +241,29 @@ export function initDeck() {
+ }
+ 
+ /**
+- * ハード・ボス戦に適用されている特殊条件ID（rule_01〜rule_32）の有無を共通判定する
++ * ステージ開始時の特殊条件を一元的に割り当てる（ラストノード＝ボス／ハード／ノーマル共通）。
++ * - ボス（ラストノード）: 難易度の bossRuleCount 個を抽選（難易度0は0個）
++ * - ハード: 1個を抽選
++ * - その他: 特殊条件なし
++ * リトライ時は既存の抽選結果を維持する（ボスのみ、未抽選の場合は抽選する）。
++ * @param {{ isBoss: boolean, nodeType?: string, isRetry?: boolean }} opts
++ * @returns {Array} 適用された特殊条件
++ */
++export function assignStageSpecialRules({ isBoss, nodeType, isRetry = false }) {
++  const current = Array.isArray(gameState.bossActiveRules) ? gameState.bossActiveRules : [];
++  if (isBoss) {
++    if (isRetry && current.length > 0) return current;
++    gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
++  } else if (nodeType === 'hard') {
++    if (!isRetry) gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
++  } else if (!isRetry) {
++    gameState.bossActiveRules = [];
++  }
++  return gameState.bossActiveRules;
++}
++
++/**
++ * ハード・ボス戦に適用されている特殊条件IDの有無を共通判定する
+  */
+ export function hasActiveStageRule(id) {
+   const rules = gameState.bossActiveRules;
+diff --git a/src/main.js b/src/main.js
+index 0413a52..05d5a07 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -132,6 +132,7 @@ import {
+   hasActiveStageRule,
+   hasBossRule,
+   pickBossSpecialRules,
++  assignStageSpecialRules,
+   getTurnStartDrawCount,
+   applyTurn1StockSkills,
+   applyStageStartRuleAndSkillInjections,
+@@ -1283,19 +1284,13 @@ function loadStage(stageIdx, isRetry = false) {
+   gameState.isBossStage = !!stage.isBoss;
+   if (gameState.isBossStage) {
+     finalizeRunAndRecordResult(true);
+-    if (!isRetry && (!Array.isArray(gameState.bossActiveRules) || gameState.bossActiveRules.length === 0)) {
+-      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
+-    }
++    assignStageSpecialRules({ isBoss: true, isRetry });
+     stage = getCurrentStageData();
+     gameState.bossMaxHP = stage.bossMaxHP || 10;
+     gameState.bossCurrentHP = gameState.bossMaxHP;
+     gameState.bossSpawnCountdown = stage.spawnIntervalTurns || 3;
+-  } else if (gameState.currentMapNodeType === 'hard') {
+-    if (!isRetry) {
+-      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
+-    }
+-  } else if (!isRetry) {
+-    gameState.bossActiveRules = [];
++  } else {
++    assignStageSpecialRules({ isBoss: false, nodeType: gameState.currentMapNodeType, isRetry });
+   }
+   $('stage-display').innerText = formatStageHeaderLabel(stage);
+   updateTurnUI();
+@@ -1405,7 +1400,7 @@ function loadStage(stageIdx, isRetry = false) {
+   const initialDrawCount = getTurnStartDrawCount(1, startLogs);
+   for (let i = 0; i < initialDrawCount; i++) drawCard(startLogs);
+   applyTurn1StockSkills(startLogs);
+-  if (!gameState.isBossStage && gameState.currentMapNodeType === 'hard' && gameState.bossActiveRules.length > 0) {
++  if ((gameState.isBossStage || gameState.currentMapNodeType === 'hard') && gameState.bossActiveRules.length > 0) {
+     const names = gameState.bossActiveRules.map(r => r['ルール名'] || r.name).join('・');
+     startLogs.unshift(`⚠️ 特殊条件【${names}】発動`);
+   }
+@@ -2099,10 +2094,9 @@ function handleCardClick(clicked) {
+   const u = clicked.userData;
+   if (u.type === 'status' || u['種類'] === '状態異常') {
+     gameState.selectedPanel = null;
+-    gameState.pendingSpecialExec = { card: clicked, isStatusPlay: true };
+-    gameState.currentPhase = PHASE.CONFIRM_CARD;
+-    showConfirmCardActionUI('状態異常を使用する（確定）');
+-    showMessage(`状態異常「${u['カード名']}」を使用しますか？確定ボタンを押してください`);
++    // 1ステップ確定：クリックで即時に解除（使用）処理を実行する
++    gameState.pendingSpecialExec = null;
++    executeSpecialOrStatusCard(clicked, null, { isStatusPlay: true });
+     return;
+   }
+   if (u['種類'] === '特殊') {
+@@ -2619,7 +2613,8 @@ function startLastNodeBattle() {
+   if (!curStage || curStage.nodeType !== 'boss') {
+     selectStageIdForNode({ type: 'boss', floor: gameState.currentMapFloor || 18 }, mapCore.totalFloors || 18);
+   }
+-  gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
++  // 特殊条件の抽選は loadStage 内の assignStageSpecialRules に一本化（二重抽選で乱数列がずれるのを防ぐ）
++  gameState.bossActiveRules = [];
+   loadStage(gameState.currentStageIdx, false);
+   showMessage('👹 ラストノード（ボス戦）開始！ゴール達成でボスにダメージを与えよう！');
+ }

@@ -7,7 +7,10 @@ import {
   DISTANCE_BANDS,
   STAGE_DATA,
   LAST_NODE_STAGE,
+  DANGER_RANK_CONFIG,
   getShapeVertices,
+  getDifficultyConfig,
+  getContractFlavorById,
 } from './masters.js';
 import {
   getGameSeed,
@@ -28,25 +31,22 @@ import {
   playErrorSound,
   playStageClearFanfare,
   playGameOverSound,
+  playCreditCountUpSound,
   startMoveBassSound,
   stopMoveBassSound,
+  setBgmVolume,
+  setSeVolume,
+  playBgm,
+  stopBgm,
+  unlockAudio,
 } from './audio.js';
 import {
   bindUiOverlayHooks,
-  hasSkill,
-  countSkill,
-  getEffectiveMaxEnergy,
-  getEffectiveMaxTurns,
   updateTurnUI,
-  getEndTurnHandLimit,
   updateCreditsUI,
+  animateCreditsCountUp,
   flashSkillHUD,
   updateSkillHUD,
-  parseCardAttributes,
-  createCardInstance,
-  getInefficiencyCount,
-  isZeroCostSkillActiveFor,
-  getEffectiveCost,
   updateDeckUI,
   updateHPUI,
   healHP,
@@ -77,7 +77,21 @@ import {
   openPileModal,
   closeCardSelectModal,
   openCardSelectModal,
+  showEuclidMessage,
+  showEuclidDirectMessage,
+  hideEuclidCommBox,
+  setEuclidAvatarLiteMode,
+  playCenterAcquireCardsEffect,
+  dismissCenterAcquireOverlays,
 } from './ui-overlays.js';
+import {
+  stopEventBackground,
+  setEventBackgroundLiteMode,
+} from './event-bg.js';
+import {
+  stopRestBackground,
+  setRestBackgroundLiteMode,
+} from './rest-bg.js';
 import {
   bindMapScreenHooks,
   mapCore,
@@ -89,17 +103,46 @@ import {
   renderShopScreen,
   scrollToMapActiveFloor,
   resetMapTransientState,
+  restoreMapFromSerializedData,
 } from './map-screens.js';
 import {
   loadProfileFromStorage,
   saveProfileToStorage,
+  recordEncounteredInProfile,
   loadRunFromStorage,
   saveRunToStorage,
   clearRunFromStorage,
+  hasSavedRun,
+  hasBrowserSaveData,
+  resetAllSaveData,
+  getProfileRankInfo,
+  parseAndValidateSaveJson,
+  importValidatedSaveBundle,
   createRunSaveSnapshot,
   applyRunSaveToGameState,
+  applyRunConfigToGameState,
   applyRunResultToProfile,
+  calculateRunClearXp,
+  calculateRunXpBreakdown,
+  getAvailableCardPool,
+  getAvailableSkillPool,
 } from './save-profile.js';
+import {
+  initHome,
+  initBriefing,
+  openHomeScreen,
+  closeMetaScreens,
+  isFreeplayModeActive,
+} from './meta-home-briefing.js';
+import {
+  bindMetaArchiveResultHooks,
+  initArchive,
+  initResult,
+  openCodexScreen,
+  openArchiveScreen,
+  openProfileScreen,
+  openResultScreen,
+} from './meta-archive-result.js';
 import {
   hypot2D,
   getPanelVertices,
@@ -114,6 +157,7 @@ import {
   overlapsAnyBoardPolygon,
   findValidRandomTeleportTransform,
   computeMirrorTransform,
+  computeCardMoveTransform,
   solveStagePlacements,
 } from './geometry.js';
 import {
@@ -132,6 +176,7 @@ import {
   hasActiveStageRule,
   hasBossRule,
   pickBossSpecialRules,
+  assignStageSpecialRules,
   getTurnStartDrawCount,
   applyTurn1StockSkills,
   applyStageStartRuleAndSkillInjections,
@@ -145,12 +190,20 @@ import {
   processTurnStartStatusCards,
   evaluateTurnEndRules,
   calculateStageClearRewards,
+  getSkillCount,
+  getEffectiveMaxEnergy,
+  getEffectiveMaxTurns,
+  getEndTurnHandLimit,
+  parseCardAttributes,
+  createCardInstance,
+  getInefficiencyCount,
+  isZeroCostSkillActiveFor,
+  getEffectiveCost,
 } from './battle-rules.js';
 import {
   MAX_HAND_IN_TURN,
   MAX_SKILLS,
   PHASE,
-  debugState,
   gameState,
   captureGameStateSnapshot,
   restoreGameStateSnapshot,
@@ -186,6 +239,7 @@ import {
   animateDiscard,
   spawnFlyToDiscardEffect,
   spawnDrawFromDeckEffect,
+  spawnRewardCardToDeckOrbEffect,
   spawnLinkParticles,
   pivot,
   clearBoardMeshes,
@@ -215,7 +269,16 @@ import {
   playBoardShatterEffect,
   playBossSpawnEffect,
   renderBattleFrame,
+  setRenderQuality,
+  spawnGeometricMoveHighlight,
+  clearGeometricMoveHighlight,
+  updatePredictionGhost,
+  prepareReward3dStage,
+  leaveReward3dStage,
+  playRewardBoxUnlockEffect,
 } from './battle-view.js';
+// [DEBUG ONLY] Phase 3 配布ビルド時はこの import とファイル末尾の初期化ブロックを削除
+import { initDebugTools } from './debug-tools.js';
 
 const $ = id => document.getElementById(id);
 const M = Math, PI = M.PI, rnd = M.random, round = M.round, abs = M.abs, min = M.min, max = M.max;
@@ -226,55 +289,161 @@ const setDisp = (id, val) => {
 };
 
 let viewHooks = null;
+let debugBridge = null;
 let currentProfile = loadProfileFromStorage();
+let pendingStageStartTempCards = [];
+let pendingBattleTempCards = [];
+let tempCardVisualBatchScheduled = false;
+let tempCardVisualChain = Promise.resolve();
 
-function persistCurrentRunSnapshot() {
-  if (gameState.isTutorialMode || !gameState.isMapMode) return;
+function recordEncounter({ cardIds = [], skillIds = [], ruleIds = [] } = {}) {
+  if (gameState.isTutorialMode) return;
+  const { profile, changed } = recordEncounteredInProfile(currentProfile, { cardIds, skillIds, ruleIds });
+  if (changed) {
+    currentProfile = saveProfileToStorage(profile);
+  }
+}
+
+function persistCurrentRunSnapshot(locationOverride = null) {
+  if (gameState.isTutorialMode) return;
+  const resolvedLocation = locationOverride || (gameState.isMapMode ? 'map' : 'battle');
   const snapshot = createRunSaveSnapshot({
-    gameState,
     mapCore,
-    gameSeed: getGameSeed(),
-    stageStartSeed: getStageStartSeed(),
+    difficulty: String(gameState.runDifficulty ?? 1),
+    activeUpgradeIds: gameState.activeUpgradeIds || [],
+    usedStageIds: gameState.seenStageIds || [],
+    location: resolvedLocation,
   });
   saveRunToStorage(snapshot);
 }
 
+/**
+ * ラン終了時（ボス撃破＝勝利／ゲームオーバー＝敗北）に1回だけ呼び、獲得XP算出・プロフィール更新・ラン中断データ破棄を行う。
+ * @param {boolean} isVictory
+ * @returns {{ earnedXp: number, prevRank: number, newRank: number, rankedUp: boolean, newlyUnlocked: object[] } | null}
+ */
 function finalizeRunAndRecordResult(isVictory) {
   if (gameState.isTutorialMode) return null;
+  const difficulty = gameState.runDifficulty ?? 1;
+  const totalFloors = gameState.runTotalFloors || mapCore.totalFloors || 12;
+  const history = Array.isArray(gameState.runPlayHistory) ? gameState.runPlayHistory : [];
+  const hardClearedRules = history
+    .filter(st => st.nodeType === 'hard')
+    .flatMap(st => st.ruleRanks || []);
+  const contractObj = gameState.runContractId ? getContractFlavorById(gameState.runContractId) : null;
+  const reachedBoss = Boolean(gameState.isBossStage || gameState.currentMapNodeType === 'boss');
+  const disclosedBossRules = (Array.isArray(gameState.runBossRules) && gameState.runBossRules.length > 0)
+    ? gameState.runBossRules
+    : gameState.bossActiveRules;
+  const bossRuleIds = (isVictory || reachedBoss)
+    ? (disclosedBossRules || []).map(r => (typeof r === 'string' ? r : r?.id)).filter(Boolean)
+    : [];
+  const battleHistory = history.filter(st => st.nodeType === 'normal' || st.nodeType === 'hard');
+  const clearedBattleCount = battleHistory.length;
+  const clearedHardCount = battleHistory.filter(st => st.nodeType === 'hard').length;
+  const underParBattleCount = battleHistory.filter(
+    st => (Number(st.turnsUsed) || 1) <= (Number(st.maxTurns) || 1)
+  ).length;
+  const mapClearedFloors = mapCore?.completedNodeIds ? mapCore.completedNodeIds.size : 0;
+  const clearedFloors = mapClearedFloors > 0
+    ? Math.min(Math.max(0, totalFloors - 1), mapClearedFloors)
+    : Math.max(0, Math.min(totalFloors - 1, (gameState.currentMapFloor || 1) - 1));
+
+  const xpBreakdown = calculateRunXpBreakdown({
+    isVictory,
+    difficulty,
+    bossRules: isVictory ? gameState.bossActiveRules : (reachedBoss ? disclosedBossRules : []),
+    bossRuleIds,
+    reachedBoss,
+    hardClearedRules,
+    activeUpgradeIds: gameState.activeUpgradeIds,
+    contractXpMult: gameState.runContractXpMult ?? 1,
+    contractId: gameState.runContractId,
+    contractTitle: contractObj?.title || '',
+    retryCount: gameState.retryCount ?? 0,
+    profile: currentProfile,
+    totalFloors,
+    clearedFloors,
+    clearedHardCount,
+    clearedBattleCount,
+    underParBattleCount,
+  });
+  const earnedXp = xpBreakdown.totalXp;
+
+  let cardsPlayedDelta = 0;
+  let totalMoveCards = 0;
+  let totalUnderPar = 0;
+  let noUndoClearsDelta = 0;
+  let hardClearsInRun = 0;
+  let bossWinNoUndo = false;
+  for (const st of history) {
+    if (!st.usedUndo) noUndoClearsDelta += 1;
+    if ((Number(st.turnsUsed) || 1) < (Number(st.maxTurns) || 1)) totalUnderPar += 1;
+    if (st.nodeType === 'hard') hardClearsInRun += 1;
+    if (st.nodeType === 'boss' && isVictory && !st.usedUndo) bossWinNoUndo = true;
+    for (const c of st.cards || []) {
+      cardsPlayedDelta += 1;
+      if (['平行移動', '回転移動', '対称移動'].includes(c.category)) totalMoveCards += 1;
+    }
+  }
+
   const { profile, resultSummary } = applyRunResultToProfile(currentProfile, {
     isVictory,
+    earnedXp,
+    difficulty,
     reachedFloor: gameState.currentMapFloor || 1,
-    earnedCredits: gameState.playerCredits || 0,
-    ownedSkills: gameState.ownedSkills,
-    persistentDeck: gameState.persistentDeck,
+    totalFloors,
+    contractTitle: contractObj?.title || '',
+    stagesClearedDelta: history.length,
+    noUndoClearsDelta,
+    cardsPlayedDelta,
+    cumulative: {
+      totalMoveCards,
+      totalUnderPar,
+    },
+    tricks: isVictory
+      ? {
+          clear_skills: (gameState.ownedSkills || []).length,
+          hard_clears_in_run: hardClearsInRun,
+          ...(bossWinNoUndo ? { boss_win_no_undo: true } : {}),
+        }
+      : {},
   });
-  currentProfile = profile;
-  saveProfileToStorage(currentProfile);
+  if (difficulty !== 0) {
+    currentProfile = profile;
+    saveProfileToStorage(currentProfile);
+  }
   clearRunFromStorage();
-  return resultSummary;
+  return { earnedXp, xpBreakdown, ...resultSummary };
 }
 
 function resumeSavedRun() {
   const saved = loadRunFromStorage();
   if (!saved) return false;
   clearStageTimers();
-  applyRunSaveToGameState(saved);
+  const restoredMeta = applyRunSaveToGameState(saved);
   resetMapTransientState();
   initMapSystemIfNeeded();
-  if (saved.mapCore && typeof mapCore.restoreFromSerialized === 'function') {
-    mapCore.restoreFromSerialized(saved.mapCore);
-  }
-  if (typeof saved.gameSeed === 'number') setGameSeed(saved.gameSeed);
-  if (typeof saved.stageStartSeed === 'number') setStageStartSeed(saved.stageStartSeed);
+  restoreMapFromSerializedData(saved.map);
+  if (typeof saved.seeds?.gameSeed === 'number') setGameSeed(saved.seeds.gameSeed);
+  if (typeof saved.seeds?.stageStartSeed === 'number') setStageStartSeed(saved.seeds.stageStartSeed);
   startGame();
-  showMapScreen(true);
-  renderMapScreen();
-  scrollToMapActiveFloor(true);
+  recordEncounter({
+    cardIds: (gameState.persistentDeck || []).map(e => e.cardId),
+    skillIds: (gameState.ownedSkills || []).map(s => s.id),
+  });
+  if (restoredMeta.location === 'battle' && gameState.currentMapNodeId) {
+    loadStage(gameState.currentStageIdx, true);
+  } else {
+    showMapScreen(true);
+    renderMapScreen();
+    scrollToMapActiveFloor(true);
+  }
   return true;
 }
 
 function acquireSkill(skill, onDone = null) {
-  if (hasSkill(skill.id)) {
+  if (getSkillCount(skill.id)) {
     showMessage(`スキル『${skill['スキル名']}』は既に所持しています（重複不可）`, true);
     onDone?.(false, null);
     return;
@@ -282,10 +451,12 @@ function acquireSkill(skill, onDone = null) {
   const skCopy = { ...skill };
   if (gameState.ownedSkills.length < MAX_SKILLS) {
     gameState.ownedSkills.push(skCopy);
+    recordEncounter({ skillIds: [skCopy.id] });
     applySkillImmediateOnGain(skCopy);
     flashSkillHUD(skCopy.id);
     onDone?.(true, skCopy);
   } else {
+    recordEncounter({ skillIds: [skCopy.id] });
     openSkillReplaceModal(skCopy, onDone);
   }
 }
@@ -407,8 +578,9 @@ function drawCard(logs = null) {
     }
   }
   const cardData = gameState.drawPile.pop();
+  recordEncounter({ cardIds: [cardData.id] });
   cardData.costDiscount = 0;
-  if (hasSkill(49) && cardData['種類'] === '状態異常' && sRnd() < 0.5) {
+  if (getSkillCount(49) && cardData['種類'] === '状態異常' && sRnd() < 0.5) {
     playDestroySound();
     flashSkillHUD(49);
     const destroyLogs = onCardDestroyed(cardData);
@@ -431,6 +603,7 @@ function drawCard(logs = null) {
         const picked = movePool[M.floor(sRnd() * movePool.length)];
         const entry = createDeckEntry(picked.id, true);
         const newInst = createCardInstance(picked.id, 'erode', entry);
+        recordEncounter({ cardIds: [newInst.id] });
         targetMesh.userData = {
           ...newInst,
           basePos: targetMesh.userData.basePos,
@@ -456,7 +629,7 @@ function drawCard(logs = null) {
     return null;
   }
   if (cardData.id === 106) {
-    if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+    if (!gameState.isTutorialMode) {
       gameState.currentEnergy = max(0, gameState.currentEnergy - 1);
       updateEnergyUI();
     }
@@ -483,6 +656,7 @@ function drawCard(logs = null) {
 }
 
 function addCardToHandWithCap(cardData) {
+  recordEncounter({ cardIds: [cardData.id] });
   if (gameState.handCards.length >= MAX_HAND_IN_TURN) {
     const d = extractCardData(parseCardAttributes(cardData));
     d.costDiscount = 0;
@@ -522,6 +696,47 @@ function announceTurn(turnNum) {
   }, 1200);
 }
 
+function triggerHardNodeEntryFlash() {
+  const overlayEl = $('overlay');
+  if (!overlayEl) return;
+  const isLite = gameState.renderQuality === 'lite';
+  overlayEl.classList.remove('hard-entry-flash', 'boss-entry-flash', 'boss-spawn-flash', 'lite');
+  void overlayEl.offsetWidth;
+  overlayEl.classList.add('hard-entry-flash');
+  if (isLite) overlayEl.classList.add('lite');
+  scheduleStageTimer(() => {
+    overlayEl.classList.remove('hard-entry-flash', 'lite');
+  }, isLite ? 450 : 660);
+}
+
+function triggerBossWarningTelop() {
+  playBgm('battle_boss');
+  playSE('boss_06');
+  scheduleStageTimer(() => playSE('boss_06'), 1300);
+  const overlayEl = $('overlay');
+  const bannerEl = $('boss-warning-banner');
+  const isLite = gameState.renderQuality === 'lite';
+  if (overlayEl) {
+    overlayEl.classList.remove('hard-entry-flash', 'boss-entry-flash', 'boss-spawn-flash', 'lite');
+    void overlayEl.offsetWidth;
+    overlayEl.classList.add('boss-entry-flash');
+    if (isLite) overlayEl.classList.add('lite');
+    scheduleStageTimer(() => {
+      overlayEl.classList.remove('boss-entry-flash', 'lite');
+    }, isLite ? 1100 : 1500);
+  }
+  if (bannerEl) {
+    bannerEl.classList.remove('show', 'hide', 'lite');
+    if (isLite) bannerEl.classList.add('lite');
+    void bannerEl.offsetWidth;
+    bannerEl.classList.add('show');
+    scheduleStageTimer(() => {
+      bannerEl.classList.remove('show');
+      bannerEl.classList.add('hide');
+    }, isLite ? 1650 : 2100);
+  }
+}
+
 function scheduleStageTimer(fn, delay) {
   const gen = gameState.stageGeneration;
   const id = setTimeout(() => {
@@ -541,11 +756,23 @@ function clearAutoEndTurnTimer() {
   $('pass-btn')?.classList.remove('pass-urgent-glow');
 }
 
+let activeClearSkipHandler = null;
+$('clear-screen')?.addEventListener('click', e => {
+  e.stopPropagation();
+  activeClearSkipHandler?.(e);
+});
+
 function clearStageTimers() {
   gameState.stageGeneration++;
+  gameState.isGameOverTransitioning = false;
+  activeClearSkipHandler = null;
   clearAutoEndTurnTimer();
   gameState.stageTransitionTimers.forEach(id => clearTimeout(id));
   gameState.stageTransitionTimers = [];
+  pendingStageStartTempCards = [];
+  pendingBattleTempCards = [];
+  tempCardVisualBatchScheduled = false;
+  dismissCenterAcquireOverlays();
   if (gameState.tutorialDrawTimer !== null) {
     clearInterval(gameState.tutorialDrawTimer);
     gameState.tutorialDrawTimer = null;
@@ -554,10 +781,12 @@ function clearStageTimers() {
   clearAllTempEffects();
   if (typeof stopMoveBassSound === 'function') stopMoveBassSound();
   $('turn-announcement')?.classList.remove('show', 'hide');
+  $('boss-warning-banner')?.classList.remove('show', 'hide', 'lite');
   $('clear-text')?.classList.remove('show');
+  $('clear-screen')?.classList.remove('is-skippable');
   $('gameover-text')?.classList.remove('show');
   document.body.classList.remove('shake', 'boss-spawn-shake', 'lite');
-  $('overlay')?.classList.remove('boss-spawn-flash', 'lite');
+  $('overlay')?.classList.remove('boss-spawn-flash', 'hard-entry-flash', 'boss-entry-flash', 'lite');
   document.querySelector('#boss-hud .boss-spawn-card')?.classList.remove('boss-spawn-pulse');
   boardGroup.position.set(0, 0, 0);
   setDisp('clear-screen', 'none');
@@ -567,7 +796,7 @@ function clearStageTimers() {
 function checkAutoEndOrUrgentPass(baseMsg = '') {
   clearAutoEndTurnTimer();
   const passBtn = $('pass-btn');
-  const isUrgentCondition = !gameState.isTutorialMode && gameState.currentPhase === PHASE.MAIN && !debugState.infiniteEnergy && gameState.currentEnergy <= 0 && !canPlayAnyHandCard();
+  const isUrgentCondition = !gameState.isTutorialMode && gameState.currentPhase === PHASE.MAIN && gameState.currentEnergy <= 0 && !canPlayAnyHandCard();
   if (!isUrgentCondition) {
     if (baseMsg) showMessage(baseMsg);
     return false;
@@ -578,7 +807,7 @@ function checkAutoEndOrUrgentPass(baseMsg = '') {
   if (!canUndoNow()) {
     gameState.autoEndTurnTimer = setTimeout(() => {
       gameState.autoEndTurnTimer = null;
-      if (!gameState.isTutorialMode && gameState.currentPhase === PHASE.MAIN && !debugState.infiniteEnergy && gameState.currentEnergy <= 0 && !canPlayAnyHandCard() && !canUndoNow()) {
+      if (!gameState.isTutorialMode && gameState.currentPhase === PHASE.MAIN && gameState.currentEnergy <= 0 && !canPlayAnyHandCard() && !canUndoNow()) {
         triggerTurnEnd(true);
       }
     }, 700);
@@ -588,12 +817,16 @@ function checkAutoEndOrUrgentPass(baseMsg = '') {
 
 async function runStageClearSequence() {
   const gen = gameState.stageGeneration;
+  clearGeometricMoveHighlight();
   gameState.currentPhase = PHASE.ANIMATING;
   if ($('pass-btn')) $('pass-btn').disabled = true;
   updateMulliganUI();
   updateUndoUI();
-  if (!gameState.isTutorialMode && !gameState.isBossStage) {
-    showMessage('💥 防壁突破！セキュリティ座標平面を破壊！');
+  if (!gameState.isTutorialMode) {
+    showEuclidDirectMessage(
+      gameState.isBossStage ? '💥 暴走AI中枢コアを破壊！' : '💥 防壁突破！セキュリティ座標平面を破壊！',
+      { expression: 'JOY', isGood: true, layout: 'battle' }
+    );
     const playShatter = viewHooks?.playBoardShatterEffect || playBoardShatterEffect;
     await playShatter();
     if (gen !== gameState.stageGeneration) return;
@@ -603,200 +836,349 @@ async function runStageClearSequence() {
 
 function showStageClear() {
   clearStageTimers();
+  const gen = gameState.stageGeneration;
   closeAllOverlays();
   gameState.currentPhase = PHASE.CLEARED;
   updateMulliganUI();
+  showEuclidMessage('battle_clear', 'JOY', {}, { layout: 'battle', duration: 0 });
+  if (gameState.isBossStage) {
+    stopBgm(500);
+  }
   playStageClearFanfare();
   const { earnedCredits, clearHealData, bonusLogs, isHardNode } = calculateStageClearRewards();
+  if (!gameState.isTutorialMode) {
+    const stageData = getCurrentStageData();
+    if (!Array.isArray(gameState.runPlayHistory)) gameState.runPlayHistory = [];
+    gameState.runPlayHistory.push({
+      floor: gameState.currentMapFloor || (gameState.isBossStage ? mapCore.totalFloors : 1),
+      nodeType: gameState.isBossStage ? 'boss' : (gameState.currentMapNodeType || 'normal'),
+      stageName: stageData?.stageName || stageData?.['ステージ名'] || formatStageHeaderLabel(stageData),
+      turnsUsed: gameState.currentTurn || 1,
+      maxTurns: getEffectiveMaxTurns(stageData?.maxTurns),
+      usedUndo: Boolean(gameState.hasUsedUndoInStage),
+      ruleRanks: (gameState.bossActiveRules || []).map(r => r['危険度ランク']).filter(Boolean),
+      cards: Array.isArray(gameState.currentStagePlayLog) ? [...gameState.currentStagePlayLog] : [],
+    });
+  }
   setDisp('clear-screen', 'flex');
   $('clear-text').classList.add('show');
   for (let i = 0; i < 3; i++) scheduleStageTimer(() => spawnParticles(V3((rnd() - 0.5) * 10, 5, (rnd() - 0.5) * 10), 0xf1c40f, 600, 1.2, 1.0), i * 300);
-  scheduleStageTimer(() => {
-    if (gameState.currentPhase !== PHASE.CLEARED) return;
-    $('clear-text').classList.remove('show');
-    scheduleStageTimer(() => {
-      if (gameState.currentPhase !== PHASE.CLEARED) return;
-      setDisp('clear-screen', 'none');
-      if (gameState.isTutorialMode) {
-        gameState.tutorialStep++;
-        setupTutorialStep();
-      } else if (gameState.isBossStage) {
-        playSE('last_node_clear');
-        showToast('ラストボス撃破！ゲームクリアおめでとうございます！', () => {
-          gameState.isBossStage = false;
-          updateBossHUD();
-          returnToTitle();
-          gameState.currentStageIdx = 0;
-        });
-      } else if (!gameState.isTutorialMode && gameState.currentMapNodeId) {
-        const rewards = [];
-        if (clearHealData) {
-          const { remTurns, baseHeal } = clearHealData;
-          const getCurrentPlannedHeal = () => baseHeal + countSkill(12);
-          rewards.push({
-            icon: '❤️',
-            getLabel: () => `HP回復 +${getCurrentPlannedHeal()}`,
-            getDesc: () => hasSkill(58) ? `残り${remTurns}ターンボーナスでHP回復（最大HP超過分×10のクレジット獲得）` : `残り${remTurns}ターンボーナスでHPを回復する`,
-            color: '#00ff88',
-            claimed: false,
-            action: markClaimed => {
-              const currentTotalHeal = getCurrentPlannedHeal();
-              const missingHP = max(0, gameState.maxHP - gameState.currentHP);
-              const overflowHeal = max(0, currentTotalHeal - missingHP);
-              healHP(baseHeal, false);
-              if (hasSkill(58) && overflowHeal > 0) {
-                const bonusCredit = overflowHeal * 10 * countSkill(58);
-                gameState.playerCredits += bonusCredit;
-                updateCreditsUI();
-                flashSkillHUD(58);
-              }
-              markClaimed();
-            }
-          });
-        }
-        if (earnedCredits > 0) {
-          rewards.push({
-            icon: '🪙',
-            label: `クレジット +${earnedCredits}`,
-            desc: 'クリックしてクレジットを受け取る',
-            color: '#ffd166',
-            claimed: false,
-            action: markClaimed => {
-              gameState.playerCredits += earnedCredits;
+
+  const STAGE_CLEAR_TEXT_WAIT_MS = 3000;
+  const STAGE_CLEAR_FADE_WAIT_MS = 800;
+  // 標準ウェイトの 1/3 経過時点（ちょうど STAGE CLEAR 登場完了タイミング）以降でクリックスキップ可能にする
+  const STAGE_CLEAR_SKIP_WAIT_MS = Math.round(STAGE_CLEAR_TEXT_WAIT_MS / 3);
+  let clearCompleted = false;
+  let canSkipClear = false;
+  let skipClearRequested = false;
+
+  const completeStageClear = () => {
+    if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
+    clearCompleted = true;
+    activeClearSkipHandler = null;
+    $('clear-screen')?.classList.remove('is-skippable');
+    $('clear-text')?.classList.remove('show');
+    setDisp('clear-screen', 'none');
+    if (gameState.isTutorialMode) {
+      gameState.tutorialStep++;
+      setupTutorialStep();
+    } else if (gameState.isBossStage) {
+      playSE('last_node_clear');
+      const runResult = finalizeRunAndRecordResult(true);
+      const reachedFloor = gameState.currentMapFloor || mapCore.totalFloors || 12;
+      const recapHistory = Array.isArray(gameState.runPlayHistory) ? [...gameState.runPlayHistory] : [];
+      const ownedSkillsSnap = gameState.ownedSkills.map(s => ({ ...s }));
+      const finalHp = gameState.currentHP;
+      const maxHp = gameState.maxHP;
+      const credits = gameState.playerCredits;
+      const difficulty = gameState.runDifficulty ?? 1;
+      const totalFloors = gameState.runTotalFloors || mapCore.totalFloors || 12;
+      gameState.isBossStage = false;
+      updateBossHUD();
+      clearBoardMeshes();
+      clearHandCards();
+      resetTargetingUI();
+      gameState.currentStageIdx = 0;
+      openResultScreen({
+        runResult,
+        xpBreakdown: runResult?.xpBreakdown || null,
+        difficulty,
+        totalFloors,
+        reachedFloor,
+        finalHp,
+        maxHp,
+        credits,
+        playHistory: recapHistory,
+        ownedSkills: ownedSkillsSnap,
+      });
+    } else if (!gameState.isTutorialMode && gameState.currentMapNodeId) {
+      const rewards = [];
+      if (clearHealData) {
+        const { remTurns, baseHeal } = clearHealData;
+        const getCurrentPlannedHeal = () => baseHeal + getSkillCount(12);
+        rewards.push({
+          iconType: 'heal',
+          icon: '❤️',
+          getLabel: () => `HP回復 +${getCurrentPlannedHeal()}`,
+          getDesc: () => getSkillCount(58) ? `残り${remTurns}ターンボーナスでHP回復（最大HP超過分×10のクレジット獲得）` : `残り${remTurns}ターンボーナスでHPを回復する`,
+          color: '#00ff88',
+          claimed: false,
+          action: markClaimed => {
+            const currentTotalHeal = getCurrentPlannedHeal();
+            const missingHP = max(0, gameState.maxHP - gameState.currentHP);
+            const overflowHeal = max(0, currentTotalHeal - missingHP);
+            healHP(baseHeal, false);
+            if (getSkillCount(58) && overflowHeal > 0) {
+              const bonusCredit = overflowHeal * 10 * getSkillCount(58);
+              gameState.playerCredits += bonusCredit;
               updateCreditsUI();
-              markClaimed();
+              flashSkillHUD(58);
             }
-          });
-        }
-        const tempRareBonus = isHardNode ? HARD_NODE_TEMP_RARE_BONUS : 0;
-        if (!gameState.currentMapNodeId || isHardNode) {
-          const preRolledSkills = drawRandomSkillChoices(3, 1, { tempRareBonus, advanceRate: false });
-          if (preRolledSkills.length > 0) {
-            let skillRateCommitted = false;
-            const commitSkillRate = () => {
-              if (skillRateCommitted) return;
-              skillRateCommitted = true;
-              advanceRarityRate('skill', preRolledSkills, 'レアリティ');
-            };
-            rewards.push({
-              icon: '✨',
-              label: 'スキル報酬（3択から1つ獲得）',
-              desc: '別画面を開いてランダムな3つのスキルから選択',
-              color: '#f1c40f',
-              claimed: false,
-              commitRarityRate: commitSkillRate,
-              action: markClaimed => {
-                openClearSkillDraftDirect(preRolledSkills, chosen => {
-                  if (!chosen) return;
-                  commitSkillRate();
-                  markClaimed();
-                });
-              }
-            });
-          }
-        }
-        const cardRewardCount = hasSkill(57) ? 2 : 1;
-        if (hasSkill(57)) flashSkillHUD(57);
-        for (let i = 0; i < cardRewardCount; i++) {
-          const suffix = cardRewardCount > 1 ? ` (${i + 1}回目)` : '';
-          const preRolledCards = drawRandomCardChoices(3, 1, { tempRareBonus, advanceRate: false });
-          let cardRateCommitted = false;
-          const commitCardRate = () => {
-            if (cardRateCommitted) return;
-            cardRateCommitted = true;
-            advanceRarityRate('card', preRolledCards, 'レアリティ');
-          };
-          // [P1-16] ダブルチャンス(57)等で次の抽選枠が連続する場合、2回目抽選前に1回目のRAREリセット等を確定させる
-          if (i < cardRewardCount - 1) {
-            commitCardRate();
-          }
-          rewards.push({
-            icon: '🃏',
-            label: `カード報酬${suffix}（3択から1枚獲得）`,
-            desc: '別画面を開いてデッキに加えるカードを選択',
-            color: '#38bdf8',
-            claimed: false,
-            commitRarityRate: commitCardRate,
-            action: markClaimed => {
-              openCardSelectModal({
-                title: `🃏 カード報酬${suffix} - デッキに1枚追加`,
-                sub: 'デッキに加えるカードを1枚選んでください（スキップでリストへ戻ります）',
-                items: preRolledCards.map((c, idx) => ({ cardData: c, ref: idx })),
-                isRewardMode: true,
-                onCancel: () => {},
-                onSelect: (_, chosenCard) => {
-                  gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
-                  commitCardRate();
-                  markClaimed();
-                }
-              });
-            }
-          });
-        }
-        if (hasSkill(55) && gameState.persistentDeck.length > 0) {
-          flashSkillHUD(55);
-          rewards.push({
-            icon: '🧹',
-            label: '【メモリリリース】カード1枚削除',
-            desc: '別画面を開いてデッキから不要なカードを1枚削除',
-            color: '#c084fc',
-            claimed: false,
-            action: markClaimed => {
-              openDeckCardRemoveModal({
-                title: '🧹 メモリリリース - デッキからカードを1枚削除',
-                sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセルでリストへ戻ります）',
-                onRemoved: cardData => {
-                  showMessage(`【メモリリリース】「${cardData['カード名']}」をデッキから削除しました`);
-                  markClaimed();
-                }
-              });
-            }
-          });
-        }
-        openClearRewardHub({
-          rewards,
-          bonusLogs,
-          onProceed: () => {
-            completeCurrentMapNodeAndReturn();
+            markClaimed();
           }
         });
-      } else {
-        const nonBossStages = STAGE_DATA.filter(s => s.nodeType === 'normal' || s.nodeType === 'hard');
-        const curPos = nonBossStages.findIndex(s => s.id === gameState.currentStageIdx);
-        if (curPos !== -1 && curPos + 1 < nonBossStages.length) {
-          gameState.currentStageIdx = nonBossStages[curPos + 1].id;
-          loadStage(gameState.currentStageIdx, false);
-        } else {
-          showToast('全ステージクリアです！おめでとうございます！', () => {
-            returnToTitle();
-            gameState.currentStageIdx = STAGE_DATA[0]?.id ?? 101;
+      }
+      if (earnedCredits > 0) {
+        rewards.push({
+          iconType: 'credit',
+          icon: '🪙',
+          label: `クレジット +${earnedCredits}`,
+          desc: 'クリックしてクレジットを受け取る',
+          color: '#ffd166',
+          claimed: false,
+          action: markClaimed => {
+            const startCredits = gameState.playerCredits;
+            gameState.playerCredits += earnedCredits;
+            playCreditCountUpSound();
+            animateCreditsCountUp(startCredits, gameState.playerCredits, 1000);
+            markClaimed();
+          }
+        });
+      }
+      const tempRareBonus = isHardNode ? HARD_NODE_TEMP_RARE_BONUS : 0;
+      if (!gameState.currentMapNodeId || isHardNode) {
+        const preRolledSkills = drawRandomSkillChoices(3, 1, { tempRareBonus, advanceRate: false });
+        if (preRolledSkills.length > 0) {
+          let skillRateCommitted = false;
+          const commitSkillRate = () => {
+            if (skillRateCommitted) return;
+            skillRateCommitted = true;
+            advanceRarityRate('skill', preRolledSkills, 'レアリティ');
+          };
+          rewards.push({
+            iconType: 'skill',
+            icon: '✨',
+            label: 'スキル報酬',
+            desc: '別画面を開いて入手するスキルを選択',
+            color: '#f1c40f',
+            claimed: false,
+            commitRarityRate: commitSkillRate,
+            action: markClaimed => {
+              openClearSkillDraftDirect(preRolledSkills, chosen => {
+                if (!chosen) return;
+                commitSkillRate();
+                markClaimed();
+              });
+            }
           });
         }
       }
-    }, 800);
-  }, 3000);
+      const cardRewardCount = getSkillCount(57) ? 2 : 1;
+      if (getSkillCount(57)) flashSkillHUD(57);
+      for (let i = 0; i < cardRewardCount; i++) {
+        const suffix = cardRewardCount > 1 ? ` (${i + 1}回目)` : '';
+        const preRolledCards = drawRandomCardChoices(3, 1, { tempRareBonus, advanceRate: false });
+        let cardRateCommitted = false;
+        const commitCardRate = () => {
+          if (cardRateCommitted) return;
+          cardRateCommitted = true;
+          advanceRarityRate('card', preRolledCards, 'レアリティ');
+        };
+        // [P1-16] ダブルチャンス(57)等で次の抽選枠が連続する場合、2回目抽選前に1回目のRAREリセット等を確定させる
+        if (i < cardRewardCount - 1) {
+          commitCardRate();
+        }
+        rewards.push({
+          iconType: 'card',
+          icon: '🃏',
+          label: 'カード報酬',
+          desc: '別画面を開いてデッキに加えるカードを選択',
+          color: '#38bdf8',
+          claimed: false,
+          commitRarityRate: commitCardRate,
+          action: markClaimed => {
+            openCardSelectModal({
+              title: `🃏 カード報酬${suffix} - デッキに1枚追加`,
+              sub: 'デッキに加えるカードを1枚選んでください（スキップでリストへ戻ります）',
+              items: preRolledCards.map((c, idx) => ({ cardData: c, ref: idx })),
+              isRewardMode: true,
+              onCancel: () => {},
+              onSelect: (_, chosenCard) => {
+                gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
+                updateDeckUI();
+                commitCardRate();
+                markClaimed();
+              }
+            });
+          }
+        });
+      }
+      if (getSkillCount(55) && gameState.persistentDeck.length > 0) {
+        flashSkillHUD(55);
+        rewards.push({
+          iconType: 'remove',
+          icon: '🧹',
+          label: '【メモリリリース】カード1枚削除',
+          desc: '別画面を開いてデッキから不要なカードを1枚削除',
+          color: '#c084fc',
+          claimed: false,
+          action: markClaimed => {
+            openDeckCardRemoveModal({
+              title: '🧹 メモリリリース - デッキからカードを1枚削除',
+              sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセルでリストへ戻ります）',
+              onRemoved: cardData => {
+                showMessage(`【メモリリリース】「${cardData['カード名']}」をデッキから削除しました`);
+                markClaimed();
+              }
+            });
+          }
+        });
+      }
+      openClearRewardHub({
+        rewards,
+        bonusLogs,
+        onProceed: () => {
+          completeCurrentMapNodeAndReturn();
+        }
+      });
+    } else {
+      const nonBossStages = STAGE_DATA.filter(s => s.nodeType === 'normal' || s.nodeType === 'hard');
+      const curPos = nonBossStages.findIndex(s => s.id === gameState.currentStageIdx);
+      if (curPos !== -1 && curPos + 1 < nonBossStages.length) {
+        gameState.currentStageIdx = nonBossStages[curPos + 1].id;
+        loadStage(gameState.currentStageIdx, false);
+      } else {
+        showToast('全ステージクリアです！おめでとうございます！', () => {
+          returnToTitle();
+          gameState.currentStageIdx = STAGE_DATA[0]?.id ?? 101;
+        });
+      }
+    }
+  };
+
+  activeClearSkipHandler = () => {
+    if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
+    if (canSkipClear) {
+      playClickSound();
+      completeStageClear();
+    } else if (!skipClearRequested) {
+      playClickSound();
+      skipClearRequested = true;
+    }
+  };
+
+  scheduleStageTimer(() => {
+    if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
+    canSkipClear = true;
+    $('clear-screen')?.classList.add('is-skippable');
+    if (skipClearRequested) {
+      completeStageClear();
+    }
+  }, STAGE_CLEAR_SKIP_WAIT_MS);
+
+  scheduleStageTimer(() => {
+    if (clearCompleted || gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
+    $('clear-text').classList.remove('show');
+    scheduleStageTimer(() => {
+      completeStageClear();
+    }, STAGE_CLEAR_FADE_WAIT_MS);
+  }, STAGE_CLEAR_TEXT_WAIT_MS);
 }
 
-function showGameOver() {
-  if (gameState.isMapMode && !gameState.isTutorialMode) finalizeRunAndRecordResult(false);
+/**
+ * 敗北確定時にラン結果を保存し、リザルト画面表示用のスナップショットを生成する。
+ */
+function buildDefeatResultContext() {
+  const runResult = finalizeRunAndRecordResult(false);
+  return {
+    runResult,
+    xpBreakdown: runResult?.xpBreakdown || null,
+    isVictory: false,
+    difficulty: gameState.runDifficulty ?? 1,
+    totalFloors: gameState.runTotalFloors || mapCore.totalFloors || 12,
+    reachedFloor: gameState.currentMapFloor || 1,
+    finalHp: gameState.currentHP,
+    maxHp: gameState.maxHP,
+    credits: gameState.playerCredits,
+    playHistory: Array.isArray(gameState.runPlayHistory) ? [...gameState.runPlayHistory] : [],
+    ownedSkills: gameState.ownedSkills.map(s => ({ ...s })),
+  };
+}
+
+/**
+ * 盤面・マップ状態を破棄して敗北リザルト画面へ遷移する。
+ */
+function transitionToDefeatResultScreen(defeatContext, defeatReason) {
   clearStageTimers();
   closeAllOverlays();
+  setDisp('shop-screen', 'none');
+  setDisp('rest-screen', 'none');
+  stopRestBackground();
+  setDisp('event-screen', 'none');
+  stopEventBackground();
+  setDisp('map-screen', 'none');
+  gameState.activeShopState = null;
+  gameState.activeRestState = null;
+  gameState.activeEventState = null;
+  gameState.mapPendingNodeId = null;
+  gameState.isMapMode = false;
+  gameState.isBossStage = false;
+  updateBossHUD();
+  clearBoardMeshes();
+  clearHandCards();
+  resetTargetingUI();
   gameState.currentPhase = PHASE.CLEARED;
+  gameState.currentStageIdx = 0;
+  openResultScreen({
+    ...defeatContext,
+    defeatReason: defeatReason || 'HP 0（作戦失敗）',
+  });
+}
+
+function showGameOver(options = {}) {
+  const { reason = '', openResult = false } = options || {};
+  if (gameState.isGameOverTransitioning) return;
+  if (openResult && !gameState.isTutorialMode) {
+    const defeatContext = buildDefeatResultContext();
+    transitionToDefeatResultScreen(defeatContext, reason || '作戦放棄（リタイア）');
+    return;
+  }
+  const shouldOpenResult = !gameState.isTutorialMode;
+  const defeatContext = shouldOpenResult ? buildDefeatResultContext() : null;
+
+  clearStageTimers();
+  closeAllOverlays();
+  gameState.isGameOverTransitioning = true;
+  gameState.currentPhase = PHASE.CLEARED;
+  if ($('pass-btn')) $('pass-btn').disabled = true;
   updateMulliganUI();
+  stopBgm(500);
   playGameOverSound();
   document.body.classList.add('shake');
   scheduleStageTimer(() => document.body.classList.remove('shake'), 600);
   setDisp('gameover-screen', 'flex');
   $('gameover-text').classList.add('show');
+  const gen = gameState.stageGeneration;
   for (let i = 0; i < 8; i++) scheduleStageTimer(() => spawnParticles(V3((rnd() - 0.5) * 25, 12, (rnd() - 0.5) * 15), 0xff4757, 150, 1.0, 0.6), i * 200);
   scheduleStageTimer(() => {
+    if (gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
     $('gameover-text').classList.remove('show');
     scheduleStageTimer(() => {
+      if (gameState.currentPhase !== PHASE.CLEARED || gen !== gameState.stageGeneration) return;
       setDisp('gameover-screen', 'none');
-      if (!gameState.isTutorialMode && gameState.currentMapNodeId) {
-        showToast('HPが0になりました。タイトル画面へ戻ります。', () => {
-          returnToTitle();
-        });
+      gameState.isGameOverTransitioning = false;
+      if (shouldOpenResult) {
+        transitionToDefeatResultScreen(defeatContext, reason || 'HP 0（作戦失敗）');
       } else {
         showMessage('HPが0になりました。左上のメニューからリトライしてください', true);
       }
@@ -804,172 +1186,13 @@ function showGameOver() {
   }, 3500);
 }
 
-// --- デバッグパネル ---
-const debugToggleBtn = $('debug-toggle-btn'), debugPanel = $('debug-panel'), debugBadge = $('debug-status-badge');
-const dbgEnergyChk = $('dbg-energy'), dbgUndoChk = $('dbg-undo'), dbgMulliganChk = $('dbg-mulligan'), dbgCreditsChk = $('dbg-credits');
-function populateGroupedSelect(sel, items, groups, getGroupKey, getGroupLabel, getOptionText) {
-  sel.innerHTML = '';
-  groups.forEach(g => {
-    const group = document.createElement('optgroup');
-    group.label = `── ${getGroupLabel(g)} ──`;
-    items.filter(it => getGroupKey(it) === g).forEach(it => {
-      const opt = document.createElement('option');
-      opt.value = it.id;
-      opt.textContent = getOptionText(it);
-      group.appendChild(opt);
-    });
-    sel.appendChild(group);
-  });
-}
-
-populateGroupedSelect($('dbg-card-select'), CARD_MASTER, ['平行移動', '回転移動', '対称移動', '特殊', '状態異常'], c => c['種類'], k => k, c => `No.${c.id} ${c['カード名']} (コスト:${c['コスト'] === '全エナジー' ? '全' : c['コスト']})`);
-populateGroupedSelect($('dbg-skill-select'), SKILL_MASTER, ['common', 'strange', 'rare'], s => s['レアリティ'], r => r.toUpperCase(), s => `No.${s.id} ${s['スキル名']}`);
-
-function syncDebugState() {
-  debugState.infiniteEnergy = dbgEnergyChk.checked;
-  debugState.infiniteUndo = dbgUndoChk.checked;
-  debugState.infiniteMulligan = dbgMulliganChk.checked;
-  debugState.infiniteCredits = dbgCreditsChk.checked;
-  const anyOn = debugState.infiniteEnergy || debugState.infiniteUndo || debugState.infiniteMulligan || debugState.infiniteCredits;
-  debugToggleBtn.classList.toggle('active', anyOn);
-  debugBadge.innerText = anyOn ? 'ON' : 'OFF';
-  updateEnergyUI();
-  updateUndoUI();
-  updateMulliganUI();
-  updateCreditsUI();
-  refreshAllHandCardVisuals();
-  if (gameState.activeShopState && $('shop-screen')?.style.display === 'flex') renderShopScreen();
-  if (gameState.currentPhase === PHASE.MAIN) {
-    checkAutoEndOrUrgentPass('移動カードを選択してください');
-  }
-}
-
-function updateDebugDropRateUI() {
-  const skEl = $('dbg-skill-rare-rate'), skDet = $('dbg-skill-rate-detail');
-  const cdEl = $('dbg-card-rare-rate'), cdDet = $('dbg-card-rate-detail');
-  if (!skEl || !cdEl) return;
-  const skCommon = Math.max(0, 70 - gameState.skillRareDropRate);
-  const cdCommon = Math.max(0, 70 - gameState.cardRareDropRate);
-  skEl.innerText = `${gameState.skillRareDropRate}%`;
-  skDet.innerText = `(C:${skCommon}% / S:30%)`;
-  cdEl.innerText = `${gameState.cardRareDropRate}%`;
-  cdDet.innerText = `(C:${cdCommon}% / S:30%)`;
-}
-
-debugToggleBtn.onclick = () => {
-  playSelectSound();
-  debugPanel.classList.toggle('open');
-  if (debugPanel.classList.contains('open')) updateDebugDropRateUI();
-};
-dbgEnergyChk.onchange = dbgUndoChk.onchange = dbgMulliganChk.onchange = dbgCreditsChk.onchange = () => {
-  playSelectSound();
-  syncDebugState();
-};
-$('dbg-all-on').onclick = () => {
-  playSelectSound();
-  dbgEnergyChk.checked = dbgUndoChk.checked = dbgMulliganChk.checked = dbgCreditsChk.checked = true;
-  syncDebugState();
-};
-$('dbg-all-off').onclick = () => {
-  playSelectSound();
-  dbgEnergyChk.checked = dbgUndoChk.checked = dbgMulliganChk.checked = dbgCreditsChk.checked = false;
-  syncDebugState();
-};
-const syncShopIfOpen = () => {
-  if (gameState.activeShopState && $('shop-screen')?.style.display === 'flex') renderShopScreen();
-};
-$('dbg-add-skill-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE) {
-    showMessage('ゲーム開始後にスキルを追加できます', true);
-    return;
-  }
-  if ([PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
-  const skillId = parseInt($('dbg-skill-select').value, 10);
-  const skill = SKILL_MASTER.find(s => s.id === skillId);
-  if (!skill) return;
-  playSelectSound();
-  acquireSkill(skill, acquired => {
-    if (acquired) {
-      refreshAllHandCardVisuals();
-      syncShopIfOpen();
-      showMessage(`【DEBUG】スキル『${skill['スキル名']}』を取得しました`);
-    }
-  });
-};
-$('dbg-skill-draft-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE) {
-    showMessage('ゲーム開始後にテストできます', true);
-    return;
-  }
-  if ([PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
-  playSelectSound();
-  openSkillDraftModal({
-    title: '🎲 【DEBUG】スキル3択テスト',
-    sub: '獲得するスキルを1つ選んでください（スキップ可）',
-    onComplete: sk => {
-      if (sk) {
-        refreshAllHandCardVisuals();
-        syncShopIfOpen();
-        showMessage(`【DEBUG】スキル『${sk['スキル名']}』を取得しました`);
-      }
-    }
-  });
-};
-$('dbg-remove-skill-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
-  playSelectSound();
-  openSkillRemoveModal(() => {
-    refreshAllHandCardVisuals();
-    syncShopIfOpen();
-  });
-};
-$('dbg-add-card-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE) {
-    showMessage('ゲーム開始後にカードを追加できます', true);
-    return;
-  }
-  if ([PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
-  const cardId = parseInt($('dbg-card-select').value, 10);
-  const cardData = createCardInstance(cardId, 'dbg');
-  playSelectSound();
-  const added = addCardToHandWithCap(cardData);
-  if (added) {
-    showMessage(`【DEBUG】手札に「${cardData['カード名']}」を追加しました`);
-  } else {
-    showMessage(`【DEBUG】手札上限(${MAX_HAND_IN_TURN}枚)のため「${cardData['カード名']}」は捨て札へ送られました`, true);
-  }
-};
-$('dbg-heal-hp-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE) return;
-  gameState.currentHP = gameState.maxHP;
-  updateHPUI('heal');
-  playHealSound();
-  showMessage(`【DEBUG】HPを全回復しました (${gameState.currentHP} / ${gameState.maxHP})`);
-};
-$('dbg-force-clear-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE || gameState.isMapMode) {
-    showMessage('バトル中に実行できます', true);
-    return;
-  }
-  if ([PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
-  playSelectSound();
-  resetTargetingUI();
-  gameState.panelMeshes.forEach(p => {
-    p.visible = false;
-  });
-  gameState.holeMeshes.forEach(h => {
-    h.visible = false;
-  });
-  showMessage('【DEBUG】ステージを強制クリアしました');
-  void runStageClearSequence();
-};
-$('dbg-last-node-btn').onclick = () => {
-  playSelectSound();
-  startLastNodeBattle();
-};
-
 // --- 画面遷移・タイトル・メニューボタン ---
-$('btn-single').onclick = () => {
+/**
+ * ブリーフィングで確定した内容（難易度・支援ID・ボス特殊条件・マップシード・階層数）でシングルモードの新規ランを開始する。
+ * meta-home-briefing.js の onLaunch フックから呼ばれる（旧：タイトルの btn-single による直接初期化）。
+ * @param {{ difficulty: number, activeUpgradeIds: string[], bossRules: object[], mapSeed: number, totalFloors: number, freeplay?: boolean }} config
+ */
+function startNewRunFromBriefing(config) {
   playSonarSound();
   clearStageTimers();
   gameState.gameMode = 'single';
@@ -982,34 +1205,43 @@ $('btn-single').onclick = () => {
   gameState.stageStartBossRules = [];
   gameState.bossActiveRules = [];
   gameState.currentStageIdx = STAGE_DATA[0]?.id ?? 101;
-  // 新規ラン開始：イベント・ステージ履歴の状態をリセット
+  // 新規ラン開始：イベント・ステージ履歴・解法履歴の状態をリセット
   gameState.seenEventIds = [];
   gameState.seenStageIds = [];
   gameState.activeEventState = null;
-  setStageStartSeed(Date.now());
-  gameState.maxUndoCount = 3;
-  gameState.totalUndoCount = 3;
-  gameState.stageStartMaxUndoCount = 3;
-  gameState.stageStartUndoCount = 3;
-  gameState.totalMulliganCount = 3;
-  gameState.stageStartMulliganCount = 3;
-  gameState.maxHP = 10;
-  gameState.currentHP = 10;
-  gameState.stageStartHP = 10;
-  gameState.playerCredits = 50;
-  gameState.stageStartCredits = 50;
+  gameState.runPlayHistory = [];
+  gameState.currentStagePlayLog = [];
   gameState.skillRareDropRate = 0;
   gameState.cardRareDropRate = 0;
-  updateDebugDropRateUI();
-  gameState.ownedSkills = [];
-  gameState.stageStartSkills = [];
+  debugBridge?.notifyHudSync?.('dropRate');
   gameState.destroyCounter = 0;
   gameState.stageStartDestroyCounter = 0;
+  gameState.retryCount = 0;
+
+  // 確定情報を現在のラン状態へ保存（HP・クレジット・UNDO・引き直し・初期スキル・ボス特殊条件・シード）
+  const { validUpgradeIds, effects } = applyRunConfigToGameState(config, currentProfile);
+  if (!config.freeplay && config.difficulty >= 1) {
+    currentProfile = saveProfileToStorage({
+      ...currentProfile,
+      lastLoadout: {
+        difficulty: config.difficulty,
+        activeUpgradeIds: [...validUpgradeIds],
+      },
+    });
+  }
+  setGameSeed(config.mapSeed);
+  setStageStartSeed(config.mapSeed);
+
   gameState.persistentDeck = buildInitialDeck();
   gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
+  recordEncounter({
+    cardIds: gameState.persistentDeck.map(e => e.cardId),
+    skillIds: (gameState.ownedSkills || []).map(s => s.id),
+  });
   gameState.undoStack = [];
   gameState.hasUsedUndoInStage = false;
   gameState.hasUsedCardInStage = false;
+  gameState.currentStagePlayLog = [];
   resetStageSkillFlags();
   clearBoardMeshes();
   clearHandCards();
@@ -1031,33 +1263,74 @@ $('btn-single').onclick = () => {
   updateUndoUI();
   updateMulliganUI();
   startGame();
+
+  // マップ初期化（生成と描画）：階層数・シード・難易度＆支援ノード補正はブリーフィング確定値を使用
   initMapSystemIfNeeded();
-  mapCore.generate(getGameSeed());
+  const diffCfg = getDifficultyConfig(config.difficulty);
+  const isPractice = config.difficulty === 0;
+  mapCore.setGenerationOptions({
+    totalFloors: config.totalFloors,
+    hardRateBonus: isPractice ? 0 : (diffCfg?.hardRateBonus || 0),
+    diffHardCapBonus: isPractice ? 0 : (diffCfg?.diffHardCapBonus || 0),
+    extraShopNodes: isPractice ? 0 : (effects.shopNodeBonus || 0),
+    extraRestNodes: isPractice ? 0 : (effects.restNodeBonus || 0),
+    extraHardNodes: isPractice ? 0 : (effects.hardNodeBonus || 0),
+  });
+  mapCore.generate(config.mapSeed);
   showMapScreen(true);
   renderMapScreen();
-  openSkillDraftModal({
-    title: '✨ 初期スキル選択',
-    sub: '冒険の開始にあたり、ランダムな3つのスキルから1つ選んで取得できます（スキップ可）',
-    tempRareBonus: 0,
-    advanceRate: false,
-    onComplete: () => {
-      gameState.stageStartSkills = gameState.ownedSkills.map(s => ({ ...s }));
-      gameState.stageStartMaxUndoCount = gameState.maxUndoCount;
-      gameState.stageStartUndoCount = gameState.totalUndoCount;
-      gameState.stageStartMulliganCount = gameState.totalMulliganCount;
-      gameState.stageStartHP = gameState.currentHP;
-      updateSkillHUD();
-      openCardRewardSequence(1, () => {
-        gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
-        updateDeckUI();
-        persistCurrentRunSnapshot();
-        renderMapScreen();
-        scrollToMapActiveFloor(true);
-      }, { tempRareBonus: 0, advanceRate: false });
+  // 確定した初期ラン状態をセーブへ保存
+  persistCurrentRunSnapshot();
+
+  const finishStartSelection = () => {
+    gameState.stageStartDeck = cloneDeck(gameState.persistentDeck);
+    gameState.stageStartSkills = gameState.ownedSkills.map(s => ({ ...s }));
+    gameState.stageStartMaxUndoCount = gameState.maxUndoCount;
+    gameState.stageStartUndoCount = gameState.totalUndoCount;
+    gameState.stageStartMulliganCount = gameState.totalMulliganCount;
+    gameState.stageStartHP = gameState.currentHP;
+    updateSkillHUD();
+    updateDeckUI();
+    persistCurrentRunSnapshot();
+    renderMapScreen();
+    scrollToMapActiveFloor(true);
+  };
+  const runRemoveStep = () => {
+    if (effects.startCardRemove > 0 && gameState.persistentDeck.length > 1) {
+      openDeckCardRemoveModal({
+        title: '🧹 初期カード削除契約',
+        sub: '依頼開始時：デッキからカードを1枚選択して永続削除できます（スキップ可）',
+        isCancellable: true,
+        onRemoved: finishStartSelection,
+        onCancel: finishStartSelection,
+      });
+    } else {
+      finishStartSelection();
     }
-  });
-};
-$('btn-tutorial').onclick = () => {
+  };
+  const runSkillStep = () => {
+    if (effects.startSkillChoice > 0) {
+      openSkillDraftModal({
+        title: '✨ 初期スキル選択',
+        sub: '初期スキル支給契約：ランダムな3つのスキルから1つ選んで取得できます（スキップ可）',
+        tempRareBonus: 0,
+        advanceRate: false,
+        onComplete: runRemoveStep,
+      });
+    } else {
+      runRemoveStep();
+    }
+  };
+  // 開始時選択の競合時は「カード入手(sup_16) → スキル入手(sup_17) → 削除(sup_21)」の順で処理
+  if (effects.startCardChoice > 0) {
+    openCardRewardSequence(1, runSkillStep, { tempRareBonus: 0, advanceRate: false });
+  } else {
+    runSkillStep();
+  }
+}
+
+/** チュートリアル開始（タイトル画面メニューから呼ばれる） */
+function startTutorialMode() {
   playSonarSound();
   gameState.gameMode = 'tutorial';
   gameState.isTutorialMode = true;
@@ -1065,26 +1338,295 @@ $('btn-tutorial').onclick = () => {
   gameState.currentMapNodeId = null;
   startGame();
   startTutorial();
-};
-$('btn-vs').onclick = () => {
+}
+
+function openTitleSingleModal() {
+  const savedRun = loadRunFromStorage();
+  const canResume = hasSavedRun() && Boolean(savedRun);
+  const hasSaveData = hasBrowserSaveData();
+  const resumeBtn = $('btn-single-resume');
+  const resumeSub = $('single-resume-sub');
+  const continueMain = $('single-continue-main') || $('btn-single-continue')?.querySelector('.home-cmd-main');
+  const continueSub = $('single-continue-sub');
+
+  if (resumeBtn) {
+    resumeBtn.disabled = !canResume;
+  }
+  if (resumeSub) {
+    if (canResume) {
+      const diffNum = savedRun.state?.runDifficulty ?? 1;
+      const diffCfg = getDifficultyConfig(diffNum);
+      const floor = savedRun.state?.currentMapFloor || 1;
+      resumeSub.textContent = `${diffCfg?.code || 'SEC-01'} / ${floor}F から作戦を再開します`;
+    } else {
+      resumeSub.textContent = '現在中断中の作戦データはありません';
+    }
+  }
+  if (continueMain) {
+    continueMain.textContent = hasSaveData ? 'つづきから' : 'はじめから';
+  }
+  if (continueSub) {
+    if (hasSaveData) {
+      const prof = loadProfileFromStorage();
+      const rankInfo = getProfileRankInfo(prof);
+      continueSub.textContent = `RANK ${rankInfo.rank}（${rankInfo.title}）でホームメニューへ進みます`;
+    } else {
+      continueSub.textContent = '新しいプロフィールでホームメニューへ進みます';
+    }
+  }
+  setDisp('title-single-modal', 'flex');
+}
+
+function openTitleSystemModal() {
+  const prof = currentProfile || loadProfileFromStorage();
+  const bgmPct = Math.round((prof.bgmVolume ?? 0.8) * 100);
+  const sePct = Math.round((prof.seVolume ?? 1.0) * 100);
+  const bgmSlider = $('sys-bgm-volume');
+  const bgmVal = $('sys-bgm-volume-val');
+  const seSlider = $('sys-se-volume');
+  const seVal = $('sys-se-volume-val');
+  const qualityToggle = $('sys-render-quality');
+
+  if (bgmSlider) bgmSlider.value = String(bgmPct);
+  if (bgmVal) bgmVal.textContent = `${bgmPct}%`;
+  if (seSlider) seSlider.value = String(sePct);
+  if (seVal) seVal.textContent = `${sePct}%`;
+  if (qualityToggle) qualityToggle.checked = prof.renderQuality === 'lite';
+
+  setDisp('system-screen', 'flex');
+}
+
+$('btn-single')?.addEventListener('click', () => {
+  unlockAudio();
+  playSelectSound();
+  openTitleSingleModal();
+});
+$('btn-single-close')?.addEventListener('click', () => {
+  playClickSound();
+  setDisp('title-single-modal', 'none');
+});
+$('title-single-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('title-single-modal')) {
+    playClickSound();
+    setDisp('title-single-modal', 'none');
+  }
+});
+$('btn-single-resume')?.addEventListener('click', () => {
+  if (!hasSavedRun()) return;
+  playSelectSound();
+  setDisp('title-single-modal', 'none');
+  if (!resumeSavedRun()) {
+    showToast('再開可能な中断データが見つかりませんでした。');
+    openHomeScreen();
+  }
+});
+$('btn-single-continue')?.addEventListener('click', () => {
+  playSelectSound();
+  setDisp('title-single-modal', 'none');
+  currentProfile = loadProfileFromStorage();
+  setBgmVolume(currentProfile.bgmVolume ?? 0.8);
+  setSeVolume(currentProfile.seVolume ?? 1.0);
+  syncRenderQuality(currentProfile.renderQuality || 'high');
+  openHomeScreen();
+});
+
+const singleLoadInput = $('single-load-file-input');
+$('btn-single-load')?.addEventListener('click', () => {
+  playSelectSound();
+  if (singleLoadInput) {
+    singleLoadInput.value = '';
+    singleLoadInput.click();
+  }
+});
+singleLoadInput?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  const res = parseAndValidateSaveJson(text);
+  if (!res.valid) {
+    playErrorSound();
+    showToast(`セーブ読み込み失敗: ${res.error}`);
+    return;
+  }
+  const imported = importValidatedSaveBundle(res.data);
+  currentProfile = imported.profile;
+  setBgmVolume(currentProfile.bgmVolume ?? 0.8);
+  setSeVolume(currentProfile.seVolume ?? 1.0);
+  syncRenderQuality(currentProfile.renderQuality || 'high');
+  setDisp('title-single-modal', 'none');
+  openHomeScreen();
+  showToast('セーブデータをロードしてホームメニューへ進みました');
+});
+
+$('btn-title-system')?.addEventListener('click', () => {
+  unlockAudio();
+  playSelectSound();
+  openTitleSystemModal();
+});
+$('btn-system-back')?.addEventListener('click', () => {
+  playClickSound();
+  setDisp('system-screen', 'none');
+});
+$('system-screen')?.addEventListener('click', (e) => {
+  if (e.target === $('system-screen')) {
+    playClickSound();
+    setDisp('system-screen', 'none');
+  }
+});
+$('sys-bgm-volume')?.addEventListener('input', (e) => {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+  const vol = pct / 100;
+  setBgmVolume(vol);
+  const valEl = $('sys-bgm-volume-val');
+  if (valEl) valEl.textContent = `${pct}%`;
+  const homeSlider = $('home-bgm-volume');
+  const homeVal = $('home-bgm-volume-val');
+  if (homeSlider) homeSlider.value = String(pct);
+  if (homeVal) homeVal.textContent = `${pct}%`;
+  currentProfile = saveProfileToStorage({ ...currentProfile, bgmVolume: vol });
+});
+$('sys-se-volume')?.addEventListener('input', (e) => {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+  const vol = pct / 100;
+  setSeVolume(vol);
+  const valEl = $('sys-se-volume-val');
+  if (valEl) valEl.textContent = `${pct}%`;
+  const homeSlider = $('home-se-volume');
+  const homeVal = $('home-se-volume-val');
+  if (homeSlider) homeSlider.value = String(pct);
+  if (homeVal) homeVal.textContent = `${pct}%`;
+  currentProfile = saveProfileToStorage({ ...currentProfile, seVolume: vol });
+});
+$('sys-se-volume')?.addEventListener('change', (e) => {
+  if ((Number(e.target.value) || 0) > 0) {
+    playClickSound();
+  }
+});
+$('sys-render-quality')?.addEventListener('change', (e) => {
+  const mode = e.target.checked ? 'lite' : 'high';
+  playClickSound();
+  syncRenderQuality(mode);
+  currentProfile = saveProfileToStorage({ ...currentProfile, renderQuality: mode });
+  const homeLiteChk = $('chk-home-lite-mode');
+  if (homeLiteChk) homeLiteChk.checked = mode === 'lite';
+});
+$('btn-sys-reset-profile')?.addEventListener('click', () => {
+  playSelectSound();
+  setDisp('confirm-reset-modal', 'flex');
+});
+$('confirm-reset-cancel')?.addEventListener('click', () => {
+  playClickSound();
+  setDisp('confirm-reset-modal', 'none');
+});
+$('confirm-reset-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('confirm-reset-modal')) {
+    playClickSound();
+    setDisp('confirm-reset-modal', 'none');
+  }
+});
+$('confirm-reset-ok')?.addEventListener('click', () => {
+  playSelectSound();
+  resetAllSaveData();
+  window.location.reload();
+});
+$('btn-tutorial')?.addEventListener('click', () => {
+  unlockAudio();
+  startTutorialMode();
+});
+$('btn-vs')?.addEventListener('click', () => {
+  unlockAudio();
   playSelectSound();
   showToast('対戦モードは現在工事中です！今後のアップデートをお待ちください。');
-};
+});
+
 const confirmQuitModal = $('confirm-quit-modal');
-$('quit-btn').onclick = () => {
+$('btn-sys-suspend')?.addEventListener('click', () => {
+  if (gameState.isGameOverTransitioning) return;
   playSelectSound();
   closeSystemMenu();
-  confirmQuitModal.style.display = 'flex';
-};
-$('confirm-quit-cancel').onclick = () => {
-  playSelectSound();
-  confirmQuitModal.style.display = 'none';
-};
-$('confirm-quit-ok').onclick = () => {
-  playSelectSound();
-  confirmQuitModal.style.display = 'none';
+  if (!gameState.isTutorialMode) {
+    persistCurrentRunSnapshot(gameState.isMapMode ? 'map' : 'battle');
+  }
   returnToTitle();
-};
+});
+$('btn-sys-retire')?.addEventListener('click', () => {
+  if (gameState.isGameOverTransitioning) return;
+  playSelectSound();
+  closeSystemMenu();
+  if (gameState.isTutorialMode) {
+    returnToTitle();
+    return;
+  }
+  setDisp('confirm-retire-modal', 'flex');
+});
+$('confirm-retire-cancel')?.addEventListener('click', () => {
+  playClickSound();
+  setDisp('confirm-retire-modal', 'none');
+});
+$('confirm-retire-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('confirm-retire-modal')) {
+    playClickSound();
+    setDisp('confirm-retire-modal', 'none');
+  }
+});
+$('confirm-retire-ok')?.addEventListener('click', () => {
+  playSelectSound();
+  setDisp('confirm-retire-modal', 'none');
+  showGameOver({ reason: '作戦放棄（リタイア）', openResult: true });
+});
+$('btn-sys-retry')?.addEventListener('click', () => {
+  if (gameState.isGameOverTransitioning) return;
+  playSelectSound();
+  closeSystemMenu();
+  if (gameState.isTutorialMode) {
+    startTutorial();
+    return;
+  }
+  const descEl = $('confirm-retry-desc');
+  const curRetry = Number(gameState.retryCount) || 0;
+  if (descEl) {
+    if (curRetry >= 4) {
+      descEl.innerHTML = 'このステージを最初からやり直しますか？<br><span class="retry-penalty-warn">※これ以上XP報酬は獲得できません</span>';
+    } else if (curRetry === 3) {
+      descEl.innerHTML = 'このステージを最初からやり直しますか？<br><span class="retry-penalty-warn">※クリア時のXP報酬が30%減少し、今回のリトライでXP報酬は 0 になります</span>';
+    } else {
+      descEl.innerHTML = `このステージを最初からやり直しますか？<br><span class="retry-penalty-warn">※クリア時のXP報酬が30%減少します（現在: -${curRetry * 30}% → リトライ後: -${(curRetry + 1) * 30}%）</span>`;
+    }
+  }
+  setDisp('confirm-retry-modal', 'flex');
+});
+$('confirm-retry-cancel')?.addEventListener('click', () => {
+  playClickSound();
+  setDisp('confirm-retry-modal', 'none');
+});
+$('confirm-retry-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('confirm-retry-modal')) {
+    playClickSound();
+    setDisp('confirm-retry-modal', 'none');
+  }
+});
+$('confirm-retry-ok')?.addEventListener('click', () => {
+  playSelectSound();
+  setDisp('confirm-retry-modal', 'none');
+  if (gameState.isTutorialMode) {
+    startTutorial();
+  } else {
+    gameState.retryCount = (Number(gameState.retryCount) || 0) + 1;
+    loadStage(gameState.currentStageIdx, true);
+  }
+});
+$('confirm-quit-cancel')?.addEventListener('click', () => {
+  playSelectSound();
+  confirmQuitModal.style.display = 'none';
+});
+$('confirm-quit-ok')?.addEventListener('click', () => {
+  playSelectSound();
+  confirmQuitModal.style.display = 'none';
+  if (!gameState.isTutorialMode && (gameState.isMapMode || gameState.currentMapNodeId)) {
+    clearRunFromStorage();
+  }
+  returnToTitle();
+});
 $('tut-quit-btn').onclick = () => {
   playSelectSound();
   closeSystemMenu();
@@ -1093,15 +1635,6 @@ $('tut-quit-btn').onclick = () => {
 $('tut-retry-btn').onclick = () => {
   playSelectSound();
   if (gameState.isTutorialMode) setupTutorialStep();
-};
-$('retry-btn').onclick = () => {
-  playSelectSound();
-  closeSystemMenu();
-  if (gameState.isTutorialMode) {
-    startTutorial();
-  } else {
-    loadStage(gameState.currentStageIdx, true);
-  }
 };
 $('mulligan-btn').onclick = () => {
   if (!canExecuteMulligan()) return;
@@ -1114,7 +1647,7 @@ $('mulligan-btn').onclick = () => {
     }
     playSelectSound();
     resetTargetingUI();
-    if (!debugState.infiniteMulligan) gameState.totalMulliganCount--;
+    gameState.totalMulliganCount--;
     gameState.handCards.forEach(c => {
       if (c.userData.isTempGenerated) return;
       const d = extractCardData(c.userData);
@@ -1194,20 +1727,25 @@ function returnToTitle() {
   gameState.activeRestState = null;
   setDisp('shop-screen', 'none');
   setDisp('rest-screen', 'none');
+  stopRestBackground();
   setDisp('event-screen', 'none');
+  stopEventBackground();
   setDisp('map-screen', 'none');
+  closeMetaScreens();
   updateBossHUD();
   clearStageTimers();
   clearBoardMeshes();
   clearHandCards();
   closeAllOverlays();
   resetTargetingUI();
+  hideEuclidCommBox();
   gameState.currentPhase = PHASE.TITLE;
   updateMulliganUI();
   setDisp('ui-layer', 'none');
   setDisp('title-screen', 'flex');
   setDisp('tutorial-dialog', 'none');
   setupTitleBackdrop();
+  playBgm('home');
 }
 
 function formatStageHeaderLabel(stage) {
@@ -1282,20 +1820,14 @@ function loadStage(stageIdx, isRetry = false) {
   setDisp('credit-display', 'block');
   gameState.isBossStage = !!stage.isBoss;
   if (gameState.isBossStage) {
-    finalizeRunAndRecordResult(true);
-    if (!isRetry && (!Array.isArray(gameState.bossActiveRules) || gameState.bossActiveRules.length === 0)) {
-      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
-    }
+    // ※ ラン結果の確定はボス撃破時（showStageClear 内）で行う（開始時には呼ばない）
+    assignStageSpecialRules({ isBoss: true, isRetry });
     stage = getCurrentStageData();
     gameState.bossMaxHP = stage.bossMaxHP || 10;
     gameState.bossCurrentHP = gameState.bossMaxHP;
     gameState.bossSpawnCountdown = stage.spawnIntervalTurns || 3;
-  } else if (gameState.currentMapNodeType === 'hard') {
-    if (!isRetry) {
-      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
-    }
-  } else if (!isRetry) {
-    gameState.bossActiveRules = [];
+  } else {
+    assignStageSpecialRules({ isBoss: false, nodeType: gameState.currentMapNodeType, isRetry });
   }
   $('stage-display').innerText = formatStageHeaderLabel(stage);
   updateTurnUI();
@@ -1341,10 +1873,11 @@ function loadStage(stageIdx, isRetry = false) {
   }
   gameState.hasUsedUndoInStage = false;
   gameState.hasUsedCardInStage = false;
+  gameState.currentStagePlayLog = [];
   resetStageSkillFlags();
   const startLogs = [];
-  if (hasSkill(11)) {
-    const healed = healHP(countSkill(11), true);
+  if (getSkillCount(11)) {
+    const healed = healHP(getSkillCount(11), true);
     flashSkillHUD(11);
     if (healed > 0) startLogs.push(`【クイックリペア】HP+${healed}`);
   }
@@ -1353,8 +1886,8 @@ function loadStage(stageIdx, isRetry = false) {
   updateCreditsUI();
   updateSkillHUD();
   gameState.currentEnergy = getEffectiveMaxEnergy();
-  if (hasSkill(60) && gameState.currentHP === 1) {
-    gameState.currentEnergy += countSkill(60);
+  if (getSkillCount(60) && gameState.currentHP === 1) {
+    gameState.currentEnergy += getSkillCount(60);
     flashSkillHUD(60);
     startLogs.push('【デッドライン】エナジー+1');
   }
@@ -1405,21 +1938,40 @@ function loadStage(stageIdx, isRetry = false) {
   const initialDrawCount = getTurnStartDrawCount(1, startLogs);
   for (let i = 0; i < initialDrawCount; i++) drawCard(startLogs);
   applyTurn1StockSkills(startLogs);
-  if (!gameState.isBossStage && gameState.currentMapNodeType === 'hard' && gameState.bossActiveRules.length > 0) {
+  if ((gameState.isBossStage || gameState.currentMapNodeType === 'hard') && gameState.bossActiveRules.length > 0) {
     const names = gameState.bossActiveRules.map(r => r['ルール名'] || r.name).join('・');
     startLogs.unshift(`⚠️ 特殊条件【${names}】発動`);
   }
   applyStageStartRuleAndSkillInjections(startLogs);
+  flushStageStartTempCardVisual(gameState.isBossStage ? 1850 : 180);
+  recordEncounter({
+    ruleIds: (gameState.bossActiveRules || []).map(r => r.id),
+    cardIds: [
+      ...(gameState.drawPile || []).map(c => c.id),
+      ...(gameState.handCards || []).map(m => m.userData?.id),
+    ],
+  });
   refreshAllHandCardVisuals();
   updateCardPositions();
   checkBackupPowerTrigger(startLogs);
   if (checkDeckOutDefeat()) return;
   updateMulliganUI();
-  announceTurn(1);
-  showMessage(startLogs.length ? `${startLogs.join(' / ')} / 移動カードを選択してください` : '移動カードを選択してください');
+  if (gameState.isBossStage) {
+    triggerBossWarningTelop();
+    scheduleStageTimer(() => announceTurn(1), 1700);
+    showEuclidMessage('battle_boss_enter', 'ALERT', {}, { layout: 'battle', duration: 0 });
+  } else {
+    playBgm('battle_normal');
+    if (gameState.currentMapNodeType === 'hard') {
+      triggerHardNodeEntryFlash();
+    }
+    announceTurn(1);
+    showMessage(startLogs.length ? `${startLogs.join(' / ')} / 移動カードを選択してください` : '移動カードを選択してください');
+  }
 }
 
 function startTutorial() {
+  playBgm('battle_normal');
   gameState.isMapMode = false;
   setDisp('map-screen', 'none');
   setBattleHudVisible(true);
@@ -1435,18 +1987,21 @@ function startTutorial() {
   $('stage-display').innerText = '🔰 チュートリアル';
   gameState.currentTurn = 1;
   updateTurnUI();
-  setDisp('hp-display', 'none');
+  setDisp('hp-display', 'block');
+  gameState.maxHP = 10;
+  gameState.currentHP = 10;
+  updateHPUI();
   setDisp('credit-display', 'none');
   gameState.isBossStage = false;
   updateBossHUD();
-  setDisp('skill-hud', 'none');
+  setDisp('skill-hud', 'flex');
+  updateSkillHUD();
   setDisp('side-buttons', 'none');
   setDisp('tutorial-dialog', 'flex');
   setDisp('pass-btn', 'flex');
   setDisp('tut-retry-btn', 'block');
+  setDisp('tut-quit-btn', 'none');
   $('pass-btn').disabled = false;
-  $('tut-quit-btn').innerText = 'タイトルへ戻る';
-  Object.assign($('tut-quit-btn').style, { background: 'linear-gradient(45deg, #d63031, #e84393)', color: '#fff' });
   gameState.persistentDeck = buildInitialDeck();
   initDeck();
   setupTutorialStep();
@@ -1526,6 +2081,8 @@ function setupTutorialStep() {
   };
   if (steps[gameState.tutorialStep]) {
     const [t, html, card] = steps[gameState.tutorialStep];
+    setDisp('tut-retry-btn', 'block');
+    setDisp('tut-quit-btn', 'none');
     if (gameState.tutorialStep === 1) {
       card.distMode = 'exact';
       card.limit = 5;
@@ -1541,9 +2098,10 @@ function setupTutorialStep() {
     clearBoardMeshes();
     initDeck();
     titleEl.innerText = '🔰 STEP 4: ゲームの基本ルール';
-    textEl.innerHTML = formatEffectHtml('最後に、基本ルールの説明です。<br><br><ul><li>道中で獲得できる<b>スキル（最大4個）</b>は画面左上に表示され、パッシブ効果を発揮します。</li><li>手札は最初に<b>5枚</b>配られ、ターン開始時に1枚引きます。</li><li>カード使用には左下の<b>エナジー</b>を消費します。</li><li>画面上部の<b>山札・捨て札アイコン</b>をクリックすると中身を確認できます。</li><li>特殊な効果として<b>【貫通】【回復】【補充】【連携】【破壊】</b>などを持つカードもあります。</li></ul><br>以上でチュートリアルは終了です！右上のボタンを押してタイトルへ戻りましょう。');
+    textEl.innerHTML = formatEffectHtml('最後に、基本ルールの説明です。<br><br><ul><li>道中で獲得できる<b>スキル（最大4個）</b>は画面左上に表示され、パッシブ効果を発揮します。</li><li>手札は最初に<b>5枚</b>配られ、ターン開始時に1枚引きます。</li><li>ターン終了時に<b>6枚以上</b>カードを持っている場合は、<b>5枚</b>になるまで捨てなければなりません。</li><li>カード使用には左下の<b>エナジー</b>を消費します。</li><li>画面上部の<b>山札・捨て札アイコン</b>をクリックすると中身を確認できます。</li><li>カードを使い切ると、<b>捨て札</b>をシャッフルして<b>山札</b>に積みなおします。</li><li>特殊な効果として<b>【貫通】【回復】【補充】【連携】【破壊】【暴走】</b>などを持つカードもあります。</li><li>⏳<b>規定ターン</b>を超えると❤️<b>HPが1減少</b>します。HPが0になるとゲームオーバーです。</li><li>各ミッションの最後に待ち受ける<b>ボスのHP</b>は、パズルを成功させるごとに減少します。ボスのHPが0になると<b>ミッションクリア</b>です。</li></ul><br>以上でチュートリアルは終了です！右上のボタンを押してタイトルへ戻りましょう。');
     stepEl.innerText = 'Step 4 / 4';
     setDisp('tut-retry-btn', 'none');
+    setDisp('tut-quit-btn', 'block');
     $('tut-quit-btn').innerText = 'チュートリアルを終了する';
     Object.assign($('tut-quit-btn').style, { background: 'linear-gradient(45deg, #00d2d3, #0984e3)', color: '#fff' });
     gameState.currentPhase = PHASE.CLEARED;
@@ -1574,7 +2132,9 @@ function checkDeckOutDefeat() {
   if (gameState.drawPile.length === 0 && gameState.handCards.length === 0 && gameState.discardPile.length === 0) {
     showMessage('山札・手札・捨て札がすべて0枚になり、行動不能になりました！', true);
     scheduleStageTimer(() => {
-      if (gameState.currentPhase !== PHASE.CLEARED && gameState.currentPhase !== PHASE.TITLE) showGameOver();
+      if (gameState.currentPhase !== PHASE.CLEARED && gameState.currentPhase !== PHASE.TITLE) {
+        showGameOver({ reason: 'カード枯渇（行動不能）' });
+      }
     }, 400);
     return true;
   }
@@ -1602,7 +2162,7 @@ function saveUndoState() {
 }
 
 $('undo-btn').onclick = () => {
-  if ((!debugState.infiniteUndo && gameState.totalUndoCount <= 0) || !gameState.undoStack.length || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
+  if (gameState.totalUndoCount <= 0 || !gameState.undoStack.length || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
   playSelectSound();
   clearAllTempEffects();
   resetTargetingUI();
@@ -1656,7 +2216,8 @@ $('undo-btn').onclick = () => {
   restoreGameStateSnapshot(s.stateSnapshot);
   syncObstaclesFromSpecs(gameState.activeObstacleSpecs);
   if (s.turn !== undefined) gameState.currentTurn = s.turn;
-  if (!debugState.infiniteUndo) gameState.totalUndoCount--;
+  clearGeometricMoveHighlight();
+  gameState.totalUndoCount--;
   updateTurnUI();
   refreshAllHandCardVisuals();
   gameState.lastRenderedEnergy = null;
@@ -1841,7 +2402,7 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
     for (let i = 0; i < 3; i++) if (drawCard(logs)) drawnCount++;
     logs.push(`カードを${drawnCount}枚引きました`);
   } else if (id === 53) {
-    if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+    if (!gameState.isTutorialMode) {
       gameState.currentEnergy += 1;
       updateEnergyUI();
     }
@@ -1886,7 +2447,7 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
       logs.push(added ? `山札から「${picked['カード名']}」を手札に加えました` : `手札上限のため「${picked['カード名']}」は捨て札へ送られました`);
     }
   } else if (id === 65) {
-    if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+    if (!gameState.isTutorialMode) {
       gameState.currentEnergy += 2;
       updateEnergyUI();
     }
@@ -1905,11 +2466,19 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
   finalizeSpecialOrStatusExecution(usedCard, u, { preLogs: logs, preCommittedSnapshot: cardSnapshot });
 }
 
-function commitCardPlayState(usedCard, u, logs) {
+function commitCardPlayState(usedCard, u, logs, moveSummary = '') {
   saveUndoState();
   if (!gameState.isTutorialMode) {
     gameState.hasUsedCardInStage = true;
     updateMulliganUI();
+    if (!Array.isArray(gameState.currentStagePlayLog)) gameState.currentStagePlayLog = [];
+    gameState.currentStagePlayLog.push({
+      cardId: u.id,
+      label: u['カード名'],
+      category: u['種類'],
+      turn: gameState.currentTurn,
+      summary: moveSummary,
+    });
   }
   const cardSnapshot = extractCardData(u);
   const isZeroCost = isZeroCostSkillActiveFor(u);
@@ -1918,7 +2487,7 @@ function commitCardPlayState(usedCard, u, logs) {
   const penalty = u.id !== 102 ? getInefficiencyCount() : 0;
   const effCostWithoutSwing = isZeroCost ? 0 : max(0, baseCost - (u.costDiscount || 0) + penalty);
   let actualSpent = 0;
-  if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+  if (!gameState.isTutorialMode) {
     actualSpent = min(gameState.currentEnergy, effCost);
     gameState.currentEnergy = max(0, gameState.currentEnergy - effCost);
   }
@@ -1963,7 +2532,7 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
         for (let i = 0; i < 3; i++) if (drawCard(logs)) dCnt++;
         logs.push(`「${destroyedData['カード名']}」を破壊し、${dCnt}枚ドロー`);
       } else {
-        if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+        if (!gameState.isTutorialMode) {
           gameState.currentEnergy += 2;
           updateEnergyUI();
         }
@@ -1988,6 +2557,16 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
       const tp = ctx.teleportTarget;
       const { pos: endPos, quat: endQuat, scale: endScale } = ctx.teleportDest;
       const startPos = tp.position.clone(), startQuat = tp.quaternion.clone(), startScale = tp.scale.clone();
+      spawnGeometricMoveHighlight({
+        moveType: 'teleport',
+        localPoints: tp.userData?.localPoints,
+        startPos,
+        startQuat,
+        startScale,
+        endPos,
+        endQuat,
+        endScale: endScale || startScale,
+      });
       spawnParticles(startPos, 0x2ee59d, 45, 0.25, 0.2);
       startMoveBassSound();
       gameState.animations.push({
@@ -2013,7 +2592,7 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
       });
     } else {
       if (gameState.currentHP <= 0 && !gameState.isTutorialMode) {
-        showGameOver();
+        showGameOver({ reason: 'HP 0（作戦失敗）' });
         return;
       }
       scheduleStageTimer(() => onCardActionCompleted(cardSnapshot, logs), 220);
@@ -2061,7 +2640,7 @@ function handleCardClick(clicked) {
     if (wasOverheat && !gameState.isTutorialMode) {
       damageHP(2);
       if (gameState.currentHP <= 0) {
-        showGameOver();
+        showGameOver({ reason: 'HP 0（熱暴走）' });
         return;
       }
     }
@@ -2069,7 +2648,7 @@ function handleCardClick(clicked) {
       executeNextTurn();
     } else {
       const over = gameState.handCards.length - getEndTurnHandLimit();
-      showMessage(`${wasOverheat ? '【熱暴走】2ダメージ！ ' : ''}あと${over}枚捨ててください`, true);
+      showMessage(`${wasOverheat ? '【熱暴走】2ダメージ！ ' : ''}あと${over}枚捨ててください`, wasOverheat);
     }
     return;
   }
@@ -2079,12 +2658,12 @@ function handleCardClick(clicked) {
     showMessage(`「${clicked.userData['カード名']}」は使用不可のカードです！`, true);
     return;
   }
-  if (clicked.userData.isAllEnergy && !gameState.isTutorialMode && !debugState.infiniteEnergy && gameState.currentEnergy <= 0) {
+  if (clicked.userData.isAllEnergy && !gameState.isTutorialMode && gameState.currentEnergy <= 0) {
     playErrorSound();
     showMessage('エナジーが足りません！', true);
     return;
   }
-  if (!clicked.userData.isAllEnergy && !gameState.isTutorialMode && !debugState.infiniteEnergy && gameState.currentEnergy < getEffectiveCost(clicked.userData)) {
+  if (!clicked.userData.isAllEnergy && !gameState.isTutorialMode && gameState.currentEnergy < getEffectiveCost(clicked.userData)) {
     playErrorSound();
     showMessage('エナジーが足りません！', true);
     return;
@@ -2099,10 +2678,9 @@ function handleCardClick(clicked) {
   const u = clicked.userData;
   if (u.type === 'status' || u['種類'] === '状態異常') {
     gameState.selectedPanel = null;
-    gameState.pendingSpecialExec = { card: clicked, isStatusPlay: true };
-    gameState.currentPhase = PHASE.CONFIRM_CARD;
-    showConfirmCardActionUI('状態異常を使用する（確定）');
-    showMessage(`状態異常「${u['カード名']}」を使用しますか？確定ボタンを押してください`);
+    // 1ステップ確定：クリックで即時に解除（使用）処理を実行する
+    gameState.pendingSpecialExec = null;
+    executeSpecialOrStatusCard(clicked, null, { isStatusPlay: true });
     return;
   }
   if (u['種類'] === '特殊') {
@@ -2240,12 +2818,14 @@ $('cw-btn').onclick = () => {
   gameState.selectedRotDir = 'cw';
   $('cw-btn').classList.add('selected');
   $('ccw-btn').classList.remove('selected');
+  updatePredictionGhost();
 };
 $('ccw-btn').onclick = () => {
   playSelectSound();
   gameState.selectedRotDir = 'ccw';
   $('ccw-btn').classList.add('selected');
   $('cw-btn').classList.remove('selected');
+  updatePredictionGhost();
 };
 $('cancel-action-btn').onclick = () => {
   cancelCardSelection();
@@ -2276,50 +2856,36 @@ $('confirm-btn').onclick = () => {
   }
   playSelectSound();
   const targetPanel = gameState.selectedPanel;
-  const startPos = targetPanel.position.clone();
-  const startQuat = targetPanel.quaternion.clone();
-  const endPos = startPos.clone();
-  const endQuat = startQuat.clone();
-  let rotAngle = 0, rotAxis = null;
-  if (u.type === 'translate') endPos.add(gameState.pendingVec);
-  else if (u.type === 'rotate') {
-    rotAngle = u.angle === 180 ? (gameState.selectedRotDir === 'cw' ? -PI : PI) : (gameState.selectedRotDir === 'cw' ? -PI / 2 : PI / 2);
-    rotAxis = V3(0, 1, 0);
-    endPos.copy(startPos).sub(gameState.rotCenter).applyAxisAngle(rotAxis, rotAngle).add(gameState.rotCenter);
-    endQuat.premultiply(new THREE.Quaternion().setFromAxisAngle(rotAxis, rotAngle));
-  } else if (u.type === 'reflect') {
-    rotAxis = u.axisType === '-' ? V3(1, 0, 0) : u.axisType === '|' ? V3(0, 0, 1) : u.axisType === '/' ? V3(1, 0, -1).normalize() : V3(1, 0, 1).normalize();
-    rotAngle = PI;
-    const qMirror = new THREE.Quaternion().setFromAxisAngle(rotAxis, rotAngle);
-    endPos.copy(startPos).sub(gameState.rotCenter).applyQuaternion(qMirror).add(gameState.rotCenter);
-    const mirrored = computeMirrorTransform(startQuat, targetPanel.scale, rotAxis);
-    endQuat.copy(mirrored.endQuat);
-    var endScale = mirrored.endScale;
-  }
-  const testPanel = targetPanel.clone();
-  testPanel.position.copy(endPos);
-  testPanel.quaternion.copy(endQuat);
-  if (typeof endScale !== 'undefined' && endScale) testPanel.scale.copy(endScale);
-  testPanel.updateMatrixWorld();
-  const outOfBounds = getPanelVertices(testPanel).some(v => round(v.x) < -10 || round(v.x) > 10 || round(v.z) < -10 || round(v.z) > 10);
+  const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
+  const moveRes = computeCardMoveTransform(targetPanel, u, {
+    pendingVec: gameState.pendingVec,
+    rotCenter: gameState.rotCenter,
+    selectedRotDir: gameState.selectedRotDir,
+    blockers,
+  });
+  const {
+    startPos,
+    startQuat,
+    endPos,
+    endQuat,
+    endScale,
+    rotAngle,
+    rotAxis,
+    outOfBounds,
+    isSamePlacement,
+    hasCollision,
+  } = moveRes;
   if (outOfBounds) {
     playErrorSound();
     showMessage('盤面の外にはみ出すため移動できません！', true);
     animateShake(targetPanel);
     return;
   }
-  if (isSamePolygonPlacement(targetPanel, endPos, endQuat, typeof endScale !== 'undefined' ? endScale : null)) {
+  if (isSamePlacement) {
     playErrorSound();
     showMessage('図形の位置・向きが変化しないため移動できません（0マス移動不可）！', true);
     animateShake(targetPanel);
     return;
-  }
-  let hasCollision = false;
-  const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
-  if (u.hasPierce) {
-    hasCollision = checkFinalOverlap(targetPanel, endPos, endQuat, blockers, false, typeof endScale !== 'undefined' ? endScale : null);
-  } else {
-    hasCollision = u.type === 'reflect' ? checkReflectCollision(targetPanel, gameState.rotCenter, u.axisType, blockers) : checkSweepCollision(targetPanel, startPos, endPos, startQuat, endQuat, blockers, gameState.rotCenter, rotAxis, rotAngle);
   }
   if (hasCollision) {
     playErrorSound();
@@ -2329,8 +2895,30 @@ $('confirm-btn').onclick = () => {
   }
   const usedCard = gameState.selectedCard;
   const skillLogs = [];
-  const usedCardSnapshot = commitCardPlayState(usedCard, u, skillLogs);
+  const moveSummary = u.type === 'translate'
+    ? `(${round(gameState.pendingVec.x) >= 0 ? '+' : ''}${round(gameState.pendingVec.x)},${round(gameState.pendingVec.z) >= 0 ? '+' : ''}${round(gameState.pendingVec.z)})`
+    : u.type === 'rotate'
+      ? `(${gameState.selectedRotDir === 'cw' ? '-' : '+'}${u.angle === 180 ? 180 : 90}°)`
+      : u.type === 'reflect'
+        ? `(軸${u.axisType})`
+        : '';
+  const usedCardSnapshot = commitCardPlayState(usedCard, u, skillLogs, moveSummary);
   const animCenter = gameState.rotCenter ? gameState.rotCenter.clone() : null;
+  const startScaleClone = targetPanel.scale.clone();
+  const endScaleResolved = (typeof endScale !== 'undefined' && endScale) ? endScale.clone() : startScaleClone;
+  spawnGeometricMoveHighlight({
+    moveType: u.type,
+    localPoints: targetPanel.userData?.localPoints,
+    startPos,
+    startQuat,
+    startScale: startScaleClone,
+    endPos,
+    endQuat,
+    endScale: endScaleResolved,
+    rotCenter: animCenter,
+    rotAngle,
+    axisType: u.axisType,
+  });
   finishCardDiscardAndRefresh(usedCard, usedCardSnapshot);
   const startPanelMove = () => {
     startMoveBassSound();
@@ -2378,7 +2966,7 @@ function triggerTurnEnd(isAuto = false) {
   if (gameState.handCards.length > endHandLimit) {
     gameState.currentPhase = PHASE.DISCARD;
     updateMulliganUI();
-    showMessage(`手札が${endHandLimit}枚を超えています。捨てるカードを${gameState.handCards.length - endHandLimit}枚クリックしてください`, true);
+    showMessage(`手札が${endHandLimit}枚を超えています。捨てるカードを${gameState.handCards.length - endHandLimit}枚クリックしてください`, false);
     return;
   }
   executeNextTurn();
@@ -2387,10 +2975,13 @@ function triggerTurnEnd(isAuto = false) {
 $('pass-btn').onclick = () => triggerTurnEnd(false);
 
 function executeNextTurn() {
+  clearGeometricMoveHighlight();
   const currentTurn = gameState.currentTurn;
   const { isGameOver, turnEndLogs } = evaluateTurnEndRules();
   if (isGameOver) {
-    showGameOver();
+    if (turnEndLogs.length > 0) showMessage(turnEndLogs.join(' / '), true);
+    const turnOvertimeFailed = turnEndLogs.some(l => l.includes('規定ターン'));
+    showGameOver({ reason: turnOvertimeFailed ? 'HP 0（規定ターン超過）' : 'HP 0（作戦失敗）' });
     return;
   }
   if (gameState.handCards.length > 0) {
@@ -2422,7 +3013,8 @@ function executeNextTurn() {
         const ruleName = hasActiveStageRule('rule_19') ? '急速展開+' : '急速展開';
         turnEndLogs.push(`👹 【${ruleName}】盤面満杯により1ダメージ！`);
         if (gameState.currentHP <= 0 && !gameState.isTutorialMode) {
-          showGameOver();
+          if (turnEndLogs.length > 0) showMessage(turnEndLogs.join(' / '), true);
+          showGameOver({ reason: 'HP 0（作戦失敗）' });
           return;
         }
       } else {
@@ -2433,21 +3025,21 @@ function executeNextTurn() {
   }
   applyTurnStartStageRules(newTurn, turnEndLogs);
   let carry = 0;
-  if (!gameState.isTutorialMode && !debugState.infiniteEnergy && hasSkill(40) && gameState.currentEnergy > 0) {
+  if (!gameState.isTutorialMode && getSkillCount(40) && gameState.currentEnergy > 0) {
     carry = min(3, gameState.currentEnergy);
     flashSkillHUD(40);
   }
   resetTurnSkillFlags();
   gameState.currentEnergy = getEffectiveMaxEnergy() + carry;
   if (carry > 0) turnEndLogs.push(`【バッテリーブースト】エナジー+${carry}持ち越し`);
-  if (!gameState.isTutorialMode && hasSkill(23) && newTurn % 3 === 0) {
-    const gain = countSkill(23);
+  if (!gameState.isTutorialMode && getSkillCount(23) && newTurn % 3 === 0) {
+    const gain = getSkillCount(23);
     gameState.currentEnergy += gain;
     flashSkillHUD(23);
     turnEndLogs.push(`【リアクターブースト】エナジー+${gain}`);
   }
-  if (!gameState.isTutorialMode && hasSkill(60) && gameState.currentHP === 1) {
-    const gain = countSkill(60);
+  if (!gameState.isTutorialMode && getSkillCount(60) && gameState.currentHP === 1) {
+    const gain = getSkillCount(60);
     gameState.currentEnergy += gain;
     flashSkillHUD(60);
     turnEndLogs.push(`【デッドライン】エナジー+${gain}`);
@@ -2472,31 +3064,72 @@ function executeNextTurn() {
 }
 
 const showMessage = (text, isError = false) => {
-  const el = $('message');
-  el.innerText = text;
-  el.classList.toggle('error-msg', isError);
+  showEuclidDirectMessage(text, { isError, layout: 'battle' });
 };
 
 // --- ボス戦HUD・生成 ---
 function updateBossHUD() {
   const hud = $('boss-hud');
+  const hardHud = $('hard-rules-hud');
+  const hardListEl = $('hard-rule-badge-list');
   if (!hud) return;
   if (!gameState.isBossStage) {
     hud.style.display = 'none';
+    if (hardHud && hardListEl) {
+      const isHardWithRules =
+        !gameState.isTutorialMode &&
+        gameState.currentMapNodeType === 'hard' &&
+        Array.isArray(gameState.bossActiveRules) &&
+        gameState.bossActiveRules.length > 0;
+      if (isHardWithRules) {
+        hardHud.style.display = 'flex';
+        hardListEl.innerHTML = gameState.bossActiveRules.map(r => {
+          const ruleName = r['ルール名'] || r.name || '特殊ルール';
+          const ruleDesc = r['説明文'] || r.desc || '';
+          const rankStr = r['危険度ランク'] || '低';
+          const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
+          const hex = dc?.badgeHex || '#fbbf24';
+          const multText = dc ? `ハードXP倍率 ×${dc.hardMultiplier.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}` : '';
+          const tipTitle = `⚠️ ${ruleName}（危険度：${rankStr}）`;
+          const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
+          return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
+        }).join('');
+      } else {
+        hardHud.style.display = 'none';
+        hardListEl.innerHTML = '';
+      }
+    }
     return;
+  }
+  if (hardHud) {
+    hardHud.style.display = 'none';
+    if (hardListEl) hardListEl.innerHTML = '';
   }
   hud.style.display = 'flex';
   const curEl = $('boss-current-hp');
   const maxEl = $('boss-max-hp');
   const barEl = $('boss-hp-bar-fill');
   const cdEl = $('boss-spawn-countdown');
+  const ruleWrapEl = $('boss-rules-wrap');
   const ruleListEl = $('boss-rule-list');
   if (curEl) curEl.innerText = max(0, gameState.bossCurrentHP);
   if (maxEl) maxEl.innerText = gameState.bossMaxHP;
   if (barEl) barEl.style.width = `${min(100, max(0, (gameState.bossCurrentHP / max(1, gameState.bossMaxHP)) * 100))}%`;
   if (cdEl) cdEl.innerText = max(0, gameState.bossSpawnCountdown);
   if (ruleListEl) {
-    ruleListEl.innerHTML = gameState.bossActiveRules.map(r => `<div class="boss-rule-item"><strong>${r['ルール名'] || r.name}</strong>：${r['説明文'] || r.desc}</div>`).join('');
+    const activeRules = Array.isArray(gameState.bossActiveRules) ? gameState.bossActiveRules : [];
+    if (ruleWrapEl) ruleWrapEl.style.display = activeRules.length > 0 ? 'flex' : 'none';
+    ruleListEl.innerHTML = activeRules.map(r => {
+      const ruleName = r['ルール名'] || r.name || '特殊ルール';
+      const ruleDesc = r['説明文'] || r.desc || '';
+      const rankStr = r['危険度ランク'] || '低';
+      const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
+      const hex = dc?.badgeHex || '#c084fc';
+      const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+      const tipTitle = `${ruleName}（危険度：${rankStr}）`;
+      const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
+      return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
+    }).join('');
   }
 }
 
@@ -2607,6 +3240,8 @@ function startLastNodeBattle() {
     gameState.activeEventState = null;
     gameState.ownedSkills = [];
     gameState.destroyCounter = 0;
+    gameState.runPlayHistory = [];
+    gameState.currentStagePlayLog = [];
     startGame();
   }
   if (gameState.isMapMode) {
@@ -2619,9 +3254,9 @@ function startLastNodeBattle() {
   if (!curStage || curStage.nodeType !== 'boss') {
     selectStageIdForNode({ type: 'boss', floor: gameState.currentMapFloor || 18 }, mapCore.totalFloors || 18);
   }
-  gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
+  // 特殊条件の抽選は loadStage 内の assignStageSpecialRules に一本化（二重抽選で乱数列がずれるのを防ぐ）
+  gameState.bossActiveRules = [];
   loadStage(gameState.currentStageIdx, false);
-  showMessage('👹 ラストノード（ボス戦）開始！ゴール達成でボスにダメージを与えよう！');
 }
 
 function playLinkSound() {
@@ -2656,6 +3291,44 @@ viewHooks = bindBattleViewHooks({
   findValidRandomTeleportTransform: panel => findValidRandomTeleportTransform(panel, [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])], sRnd),
 });
 
+function flushStageStartTempCardVisual(delayMs = 180) {
+  if (pendingStageStartTempCards.length === 0) return;
+  const batch = pendingStageStartTempCards.splice(0, pendingStageStartTempCards.length);
+  const gen = gameState.stageGeneration;
+  scheduleStageTimer(() => {
+    if (gen !== gameState.stageGeneration || gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+    tempCardVisualChain = tempCardVisualChain.then(() => {
+      if (gen !== gameState.stageGeneration || gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+      return playCenterAcquireCardsEffect(batch, {
+        title: '⚠️ 特殊効果：山札にカード混入',
+      });
+    });
+  }, delayMs);
+}
+
+function handleTempCardsInjectedVisual(insertedCards = [], options = {}) {
+  if (!Array.isArray(insertedCards) || insertedCards.length === 0) return;
+  if (options?.isStageStartInjection) {
+    pendingStageStartTempCards.push(...insertedCards);
+    return;
+  }
+  const gen = gameState.stageGeneration;
+  pendingBattleTempCards.push(...insertedCards);
+  if (tempCardVisualBatchScheduled) return;
+  tempCardVisualBatchScheduled = true;
+  scheduleStageTimer(() => {
+    tempCardVisualBatchScheduled = false;
+    const batch = pendingBattleTempCards.splice(0, pendingBattleTempCards.length);
+    if (batch.length === 0 || gen !== gameState.stageGeneration || gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+    tempCardVisualChain = tempCardVisualChain.then(() => {
+      if (gen !== gameState.stageGeneration || gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+      return playCenterAcquireCardsEffect(batch, {
+        title: '⚠️ 特殊効果：山札にカード混入',
+      });
+    });
+  }, 60);
+}
+
 bindBattleRuleHooks({
   flashSkillHUD,
   updateSkillHUD,
@@ -2678,6 +3351,8 @@ bindBattleRuleHooks({
   playDestroySound,
   animateCardDestroy,
   extractCardData,
+  onEncounter: recordEncounter,
+  onTempCardsInjected: handleTempCardsInjectedVisual,
 });
 
 bindUiOverlayHooks({
@@ -2686,30 +3361,106 @@ bindUiOverlayHooks({
   acquireSkill,
   revertSkillOnLoss,
   applySkillImmediateOnGain,
-  updateDebugDropRateUI,
+  onEncounter: recordEncounter,
+  onHudSync: (channel) => debugBridge?.notifyHudSync?.(channel),
+  canOverrideMulliganRule: () => Boolean(debugBridge?.canOverrideMulliganRule?.()),
+  getCardPool: () => getAvailableCardPool(
+    (isFreeplayModeActive() || gameState.freePlayRun) ? { ...currentProfile, freePlayUnlockAll: true } : currentProfile
+  ),
+  getSkillPool: () => getAvailableSkillPool(
+    (isFreeplayModeActive() || gameState.freePlayRun) ? { ...currentProfile, freePlayUnlockAll: true } : currentProfile
+  ),
   createCyberCardTexture,
   getCardDimensions: () => ({ width: CARD_WIDTH, height: CARD_HEIGHT, depth: CARD_DEPTH }),
   getUiCamera: () => uiCamera,
+  spawnRewardCardToDeckOrb: spawnRewardCardToDeckOrbEffect,
 });
+
+// メタ画面（ホーム／ブリーフィング／アーカイブ／リザルト）の初期化と本結線
+const syncRenderQuality = (mode = 'high') => {
+  const resolved = setRenderQuality(mode);
+  setEuclidAvatarLiteMode(resolved === 'lite');
+  setEventBackgroundLiteMode(resolved === 'lite');
+  setRestBackgroundLiteMode(resolved === 'lite');
+  const sysQualityToggle = $('sys-render-quality');
+  if (sysQualityToggle) sysQualityToggle.checked = resolved === 'lite';
+  return resolved;
+};
+
+const metaCommonHooks = {
+  getProfile: () => currentProfile,
+  setProfile: (nextProfile) => { currentProfile = nextProfile; },
+  onLaunchRun: (runConfig) => startNewRunFromBriefing(runConfig),
+  onResumeRun: () => {
+    if (!resumeSavedRun()) {
+      showToast('再開可能な中断データが見つかりませんでした。');
+      openHomeScreen();
+    }
+  },
+  onOpenCodex: () => openCodexScreen(currentProfile),
+  onOpenArchive: () => openArchiveScreen(currentProfile),
+  onOpenProfile: () => openProfileScreen(currentProfile),
+  onBackToTitle: () => returnToTitle(),
+  onBackToHome: () => {
+    returnToTitle();
+    openHomeScreen();
+  },
+  setRenderQuality: syncRenderQuality,
+  prepareReward3dStage,
+  leaveReward3dStage,
+  playRewardBoxUnlockEffect,
+};
+setBgmVolume(currentProfile.bgmVolume ?? 0.8);
+setSeVolume(currentProfile.seVolume ?? 1.0);
+syncRenderQuality(currentProfile.renderQuality || 'high');
+initHome(metaCommonHooks);
+initBriefing(metaCommonHooks);
+bindMetaArchiveResultHooks(metaCommonHooks);
 
 bindMapScreenHooks({
   getCurrentStageData,
   acquireSkill,
   loadStage,
   startLastNodeBattle,
+  scheduleStageTimer,
   showMessage,
   showGameOver,
   initDeck,
-  updateDebugDropRateUI,
   refreshAllHandCardVisuals,
   resetTargetingUI,
   clearBoardMeshes,
   clearHandCards,
   persistCurrentRunSnapshot,
   applySkillImmediateOnGain,
+  onEncounter: recordEncounter,
 });
 
+// === [DEBUG ONLY] 配布ビルド時はここを削除（[P2-25] 外部注入方式） ===
+debugBridge = initDebugTools({
+  getProfile: () => currentProfile,
+  setProfile: (nextProfile) => { currentProfile = nextProfile; },
+  showMessage,
+  acquireSkill,
+  addCardToHandWithCap,
+  refreshAllHandCardVisuals,
+  checkAutoEndOrUrgentPass,
+  startNewRunFromBriefing,
+  startLastNodeBattle,
+  returnToTitle,
+  setRenderQuality: syncRenderQuality,
+  openResultScreen,
+  forceStageClear: () => {
+    resetTargetingUI();
+    gameState.panelMeshes.forEach(p => { p.visible = false; });
+    gameState.holeMeshes.forEach(h => { h.visible = false; });
+    showMessage('【DEBUG】ステージを強制クリアしました');
+    void runStageClearSequence();
+  },
+});
+// === [/DEBUG ONLY] ===
+
 initBattlePointerListeners();
+playBgm('home');
 
 function animate() {
   requestAnimationFrame(animate);

@@ -11,21 +11,9 @@ import {
 } from './masters.js';
 import { sRnd, shuffleArray } from './prng.js';
 import {
-  hasSkill,
-  countSkill,
-  getEffectiveMaxEnergy,
-  getEffectiveMaxTurns,
-  parseCardAttributes,
-  createCardInstance,
-  getInefficiencyCount,
-  isZeroCostSkillActiveFor,
-  getPreZeroCost,
-  getEffectiveCost,
-} from './ui-overlays.js';
-import {
   MAX_SKILLS,
+  MAX_HAND_IN_TURN,
   PHASE,
-  debugState,
   gameState,
   createDeckEntry,
   normalizeDeckEntries,
@@ -59,7 +47,171 @@ let ruleHooks = {
   playDestroySound: () => {},
   animateCardDestroy: () => {},
   extractCardData: (u) => ({ ...u }),
+  onEncounter: () => {},
+  onTempCardsInjected: () => {},
 };
+
+/**
+ * 所持スキルの個数を返す（0 のとき偽）。真偽判定にもスタック数の算出にもそのまま使える。
+ * 旧 hasSkill / countSkill は本関数（getSkillCount）へ統合済み。
+ */
+export const getSkillCount = (id) => gameState.ownedSkills.filter((s) => s.id === id).length;
+
+/**
+ * スキル5『プレディクション』が対象移動カードに対して有効か判定する
+ * （ターン最初に使用する移動カード＝そのターンにまだ平行・回転・対称移動を使用していない場合のみ有効）
+ */
+export function isPredictionActiveForMoveCard(cardData) {
+  if (!cardData || getSkillCount(5) <= 0) return false;
+  const isMoveKind = ['平行移動', '回転移動', '対称移動'].includes(cardData['種類'])
+    || ['translate', 'rotate', 'reflect'].includes(cardData.type);
+  if (!isMoveKind) return false;
+  return !gameState.usedTranslateThisTurn
+    && !gameState.usedRotateThisTurn
+    && !gameState.usedReflectThisTurn;
+}
+
+export function getEffectiveMaxEnergy() {
+  const bonus = getSkillCount(17) + getSkillCount(18) + getSkillCount(19) + getSkillCount(20) + getSkillCount(21) + getSkillCount(22);
+  return 3 + bonus;
+}
+
+export function getEffectiveMaxTurns(baseMaxTurns) {
+  const stageData = getCurrentStageData();
+  const resolvedBase = Number.isFinite(Number(baseMaxTurns))
+    ? Number(baseMaxTurns)
+    : Number(stageData?.maxTurns ?? STAGE_DATA[0]?.maxTurns ?? 5);
+  const diffMod = Number(getDifficultyConfig(gameState.runDifficulty ?? 1)?.turnLimitMod || 0);
+  const supMod = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_09') ? 1 : 0;
+  const ruleMod = Array.isArray(gameState.bossActiveRules) && gameState.bossActiveRules.some(r => r.id === 'rule_16') ? -1 : 0;
+  const skillDelta = getSkillCount(30) * 1 + getSkillCount(31) * 2 - getSkillCount(17) * 2;
+  return max(1, resolvedBase + diffMod + supMod + ruleMod + skillDelta);
+}
+
+export function getEndTurnHandLimit() {
+  const supBonus = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_25') ? 1 : 0;
+  return min(MAX_HAND_IN_TURN, max(1, 5 - getSkillCount(21) + getSkillCount(52) + supBonus));
+}
+
+export function parseJpNumber(str, fallback = 3) {
+  const match = (str || '').match(/[０-９0-9]+/);
+  if (!match) return fallback;
+  return parseInt(match[0].replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)), 10);
+}
+export function parseCardAttributes(base) {
+  const parsed = { ...base };
+  if (base?.discardGuard) {
+    parsed.discardGuard = { ...base.discardGuard };
+  }
+  const kind = parsed['種類'],
+  name = parsed['カード名'] || '',
+  eff = parsed['効果'] || '',
+  costStr = parsed['コスト'] || '0';
+  parsed.hasPierce = eff.includes('【貫通】');
+  parsed.hasHeal = eff.includes('【回復】');
+  parsed.hasDraw = eff.includes('【補充】');
+  parsed.hasLink = eff.includes('【連携】');
+  parsed.hasDestroy = /(?:【破壊】)+$/.test(eff.trim()) || Boolean(parsed.hasDestroy);
+  parsed.hasRampage = eff.includes('【暴走】');
+  parsed.isAllEnergy = costStr === '全エナジー';
+  parsed.isUnplayable = Boolean(parsed.unplayable) || costStr === '-';
+  parsed.baseCost = (parsed.isAllEnergy || parsed.isUnplayable) ? null : (parseInt(costStr, 10) || 0);
+  parsed.costDiscount = parsed.costDiscount || 0;
+  if (kind === '平行移動') {
+    parsed.type = 'translate';
+    if (!parsed.dirMode) {
+      if (name.includes('←→')) parsed.dirMode = 'horizontal';
+      else if (name.includes('↑↓') || name.includes('↓↑')) parsed.dirMode = 'vertical';
+      else parsed.dirMode = 'any';
+    }
+    if (parsed.id === 23 || name.includes('≦X') || name.includes('<=X')) {
+      parsed.distMode = 'x_max';
+      parsed.limit = null;
+    } else if (name.includes('≦') || name.includes('<=')) {
+      parsed.distMode = parsed.distMode || 'lte';
+      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
+    } else {
+      parsed.distMode = parsed.distMode || 'exact';
+      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
+    }
+  } else if (kind === '回転移動') {
+    parsed.type = 'rotate';
+    parsed.angle = parsed.angle ?? ((name.includes('180') || name.includes('１８０')) ? 180 : 90);
+  } else if (kind === '対称移動') {
+    parsed.type = 'reflect';
+    if (!parsed.axisType) {
+      if (/[―ー－-]/.test(name)) parsed.axisType = '-';
+      else if (/[｜|]/.test(name)) parsed.axisType = '|';
+      else if (/[／/]/.test(name)) parsed.axisType = '/';
+      else if (/[＼\\]/.test(name)) parsed.axisType = '\\';
+      else parsed.axisType = '|';
+    }
+  } else if (kind === '状態異常') {
+    parsed.type = 'status';
+  } else {
+    parsed.type = 'special';
+    parsed.specialType = parsed.id === 60 ? 'teleport' : 'other';
+  }
+  return parsed;
+}
+
+export const getCardMasterById = id => CARD_MASTER.find(c => c.id === id) || (console.warn('Unknown cardId:', id), CARD_MASTER[0]);
+
+export function createCardInstance(cardId, uidSuffix = '', entry = null) {
+  const resolvedId = entry?.cardId ?? cardId;
+  const base = getCardMasterById(resolvedId);
+  const parsed = parseCardAttributes(base);
+  parsed.cardId = resolvedId;
+  parsed.uid = entry?.uid || `card_${resolvedId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
+  parsed.temporary = Boolean(entry?.temporary);
+  parsed.tempKeywords = Array.isArray(entry?.tempKeywords) ? [...entry.tempKeywords] : [];
+  if (parsed.tempKeywords.includes('破壊') || parsed.tempKeywords.includes('【破壊】')) parsed.hasDestroy = true;
+  if (parsed.tempKeywords.includes('暴走') || parsed.tempKeywords.includes('【暴走】')) parsed.hasRampage = true;
+  parsed.costDiscount = 0;
+  return parsed;
+}
+
+export function getInefficiencyCount() {
+  return gameState.handCards.filter(c => c.userData.id === 102).length;
+}
+
+export function isZeroCostSkillActiveFor(cardData) {
+  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー' || cardData.isUnplayable || cardData['コスト'] === '-') return false;
+  if (getSkillCount(34) && gameState.cardsPlayedThisTurn === 3) return true;
+  const turnNum = gameState.currentTurn;
+  const kind = cardData['種類'];
+  if (turnNum === 1) {
+    if (getSkillCount(42) && kind === '平行移動' && !gameState.usedTranslateTurn1) return true;
+    if (getSkillCount(43) && kind === '回転移動' && !gameState.usedRotateTurn1) return true;
+    if (getSkillCount(44) && kind === '対称移動' && !gameState.usedReflectTurn1) return true;
+  }
+  return false;
+}
+
+export function getPreZeroCost(cardData) {
+  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
+  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
+  const turnNum = gameState.currentTurn;
+  const kind = cardData['種類'];
+  const base = cardData.baseCost !== undefined && cardData.baseCost !== null ? cardData.baseCost : (parseInt(cardData['コスト'], 10) || 0);
+  let discount = cardData.costDiscount || 0;
+  if (turnNum === 1 && kind === '特殊' && !gameState.usedSpecialTurn1) {
+    discount += getSkillCount(33);
+  }
+  if (gameState.swingByCharges > 0 && (kind === '平行移動' || kind === '対称移動')) {
+    discount += gameState.swingByCharges;
+  }
+  const penalty = cardData.id !== 102 ? getInefficiencyCount() : 0;
+  return max(0, base - discount + penalty);
+}
+
+export function getEffectiveCost(cardData) {
+  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
+  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
+  const afterAddSub = getPreZeroCost(cardData);
+  if (isZeroCostSkillActiveFor(cardData)) return 0;
+  return afterAddSub;
+}
 
 export function bindBattleRuleHooks(hooks) {
   Object.assign(ruleHooks, hooks);
@@ -148,7 +300,7 @@ export const revertSkillOnLoss = (skill) => syncSkillStatSideEffects(skill.id, f
 
 export function getEffectiveTranslateLimit(cardData) {
   if (cardData.isAllEnergy || cardData.distMode === 'x_max') {
-    if (debugState.infiniteEnergy || gameState.isTutorialMode) return getEffectiveMaxEnergy() * 3;
+    if (gameState.isTutorialMode) return getEffectiveMaxEnergy() * 3;
     return gameState.currentEnergy * 3;
   }
   return cardData.limit || 0;
@@ -172,10 +324,10 @@ export function canPlayCardNow(cardData) {
     return false;
   }
   if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') {
-    if (gameState.isTutorialMode || debugState.infiniteEnergy) return true;
+    if (gameState.isTutorialMode) return true;
     return gameState.currentEnergy >= 1;
   }
-  if (gameState.isTutorialMode || debugState.infiniteEnergy) return true;
+  if (gameState.isTutorialMode) return true;
   return gameState.currentEnergy >= getEffectiveCost(cardData);
 }
 
@@ -241,7 +393,41 @@ export function initDeck() {
 }
 
 /**
- * ハード・ボス戦に適用されている特殊条件ID（rule_01〜rule_32）の有無を共通判定する
+ * ステージ開始時の特殊条件を一元的に割り当てる（ラストノード＝ボス／ハード／ノーマル共通）。
+ * - ボス（ラストノード）: 難易度の bossRuleCount 個を抽選（難易度0は0個）
+ * - ハード: 1個を抽選
+ * - その他: 特殊条件なし
+ * リトライ時は既存の抽選結果を維持する（ボスのみ、未抽選の場合は抽選する）。
+ * @param {{ isBoss: boolean, nodeType?: string, isRetry?: boolean }} opts
+ * @returns {Array} 適用された特殊条件
+ */
+export function assignStageSpecialRules({ isBoss, nodeType, isRetry = false }) {
+  const current = Array.isArray(gameState.bossActiveRules) ? gameState.bossActiveRules : [];
+  if (isBoss) {
+    if ((gameState.runDifficulty ?? 1) === 0) {
+      gameState.bossActiveRules = [];
+      return gameState.bossActiveRules;
+    }
+    if (isRetry && current.length > 0) return current;
+    if (Array.isArray(gameState.runBossRules) && gameState.runBossRules.length > 0) {
+      gameState.bossActiveRules = gameState.runBossRules.map((r) => ({ ...r }));
+      return gameState.bossActiveRules;
+    }
+    gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
+  } else if (nodeType === 'hard') {
+    if ((gameState.runDifficulty ?? 1) === 0) {
+      gameState.bossActiveRules = [];
+      return gameState.bossActiveRules;
+    }
+    if (!isRetry) gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
+  } else if (!isRetry) {
+    gameState.bossActiveRules = [];
+  }
+  return gameState.bossActiveRules;
+}
+
+/**
+ * ハード・ボス戦に適用されている特殊条件IDの有無を共通判定する
  */
 export function hasActiveStageRule(id) {
   const rules = gameState.bossActiveRules;
@@ -388,32 +574,32 @@ export function selectStageIdForNode(node, totalFloors = 18) {
 export function getTurnStartDrawCount(turnNum, logs = []) {
   let count = turnNum === 1 ? 5 : 1;
   const effectiveMaxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
-  if (turnNum === 1 && hasSkill(1)) {
-    count += 2 * countSkill(1);
+  if (turnNum === 1 && getSkillCount(1)) {
+    count += 2 * getSkillCount(1);
     ruleHooks.flashSkillHUD(1);
   }
-  if (turnNum >= 1 && turnNum <= 5 && hasSkill(2)) {
-    count += 1 * countSkill(2);
+  if (turnNum >= 1 && turnNum <= 5 && getSkillCount(2)) {
+    count += 1 * getSkillCount(2);
     ruleHooks.flashSkillHUD(2);
   }
-  if (turnNum > effectiveMaxTurns && hasSkill(3)) {
-    count += 2 * countSkill(3);
+  if (turnNum > effectiveMaxTurns && getSkillCount(3)) {
+    count += 2 * getSkillCount(3);
     ruleHooks.flashSkillHUD(3);
   }
-  if (hasSkill(50) && gameState.handCards.some((c) => c.userData['種類'] === '状態異常')) {
-    count += 1 * countSkill(50);
+  if (getSkillCount(50) && gameState.handCards.some((c) => c.userData['種類'] === '状態異常')) {
+    count += 1 * getSkillCount(50);
     ruleHooks.flashSkillHUD(50);
     logs.push('【アンチウイルス】ドロー+1');
   }
-  if (hasSkill(54)) {
+  if (getSkillCount(54)) {
     const emptySlots = max(0, MAX_SKILLS - gameState.ownedSkills.length);
     if (emptySlots > 0) {
-      count += emptySlots * countSkill(54);
+      count += emptySlots * getSkillCount(54);
       ruleHooks.flashSkillHUD(54);
     }
   }
-  if (hasSkill(60) && gameState.currentHP === 1) {
-    count += 2 * countSkill(60);
+  if (getSkillCount(60) && gameState.currentHP === 1) {
+    count += 2 * getSkillCount(60);
     ruleHooks.flashSkillHUD(60);
   }
   return count;
@@ -422,7 +608,7 @@ export function getTurnStartDrawCount(turnNum, logs = []) {
 export function applyTurn1StockSkills(logs = []) {
   if (gameState.isTutorialMode) return;
   const spawnTempCard = (skillId, label, makeCardFn) => {
-    const n = countSkill(skillId);
+    const n = getSkillCount(skillId);
     if (!n) return;
     for (let i = 0; i < n; i++) {
       const inst = makeCardFn(i);
@@ -461,8 +647,8 @@ export function onCardDestroyed(cardData) {
   const logs = [];
   gameState.destroyCounter++;
   ruleHooks.updateSkillHUD();
-  if (hasSkill(4) && gameState.destroyCounter % 3 === 0) {
-    const drawCount = countSkill(4);
+  if (getSkillCount(4) && gameState.destroyCounter % 3 === 0) {
+    const drawCount = getSkillCount(4);
     let drawn = 0;
     for (let i = 0; i < drawCount; i++) {
       if (ruleHooks.drawCard()) drawn++;
@@ -473,9 +659,9 @@ export function onCardDestroyed(cardData) {
       logs.push(`【リサイクル】${drawn}枚ドロー`);
     }
   }
-  if (hasSkill(51) && cardData && cardData['種類'] === '状態異常') {
-    const gain = countSkill(51);
-    if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+  if (getSkillCount(51) && cardData && cardData['種類'] === '状態異常') {
+    const gain = getSkillCount(51);
+    if (!gameState.isTutorialMode) {
       gameState.currentEnergy += gain;
       ruleHooks.updateEnergyUI();
     }
@@ -487,17 +673,15 @@ export function onCardDestroyed(cardData) {
 
 export function checkBackupPowerTrigger(logs = []) {
   if (gameState.isTutorialMode || gameState.isTriggeringBackupPower) return false;
-  if (hasSkill(41) && !gameState.usedBackupPowerInStage && gameState.handCards.length === 0) {
+  if (getSkillCount(41) && !gameState.usedBackupPowerInStage && gameState.handCards.length === 0) {
     gameState.isTriggeringBackupPower = true;
     gameState.usedBackupPowerInStage = true;
     let drawn = 0;
     for (let i = 0; i < 2; i++) {
       if (ruleHooks.drawCard(logs)) drawn++;
     }
-    if (!debugState.infiniteEnergy) {
-      gameState.currentEnergy += 2;
-      ruleHooks.updateEnergyUI();
-    }
+    gameState.currentEnergy += 2;
+    ruleHooks.updateEnergyUI();
     ruleHooks.refreshAllHandCardVisuals();
     ruleHooks.updateCardPositions();
     ruleHooks.flashSkillHUD(41);
@@ -526,8 +710,8 @@ export function triggerLinkEffect(logs = []) {
   }
   ruleHooks.spawnLinkParticles(chosen);
   ruleHooks.playLinkSound();
-  if (hasSkill(47)) {
-    const cCount = countSkill(47);
+  if (getSkillCount(47)) {
+    const cCount = getSkillCount(47);
     let drawn = 0;
     for (let i = 0; i < cCount; i++) {
       if (ruleHooks.drawCard(logs)) drawn++;
@@ -572,45 +756,48 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
   }
   if (turnNum === 1) {
     if (kind === '特殊' && !gameState.usedSpecialTurn1) {
-      if (hasSkill(33)) ruleHooks.flashSkillHUD(33);
+      if (getSkillCount(33)) ruleHooks.flashSkillHUD(33);
       gameState.usedSpecialTurn1 = true;
     } else if (kind === '平行移動' && !gameState.usedTranslateTurn1) {
-      if (hasSkill(42)) ruleHooks.flashSkillHUD(42);
+      if (getSkillCount(42)) ruleHooks.flashSkillHUD(42);
       gameState.usedTranslateTurn1 = true;
     } else if (kind === '回転移動' && !gameState.usedRotateTurn1) {
-      if (hasSkill(43)) ruleHooks.flashSkillHUD(43);
+      if (getSkillCount(43)) ruleHooks.flashSkillHUD(43);
       gameState.usedRotateTurn1 = true;
     } else if (kind === '対称移動' && !gameState.usedReflectTurn1) {
-      if (hasSkill(44)) ruleHooks.flashSkillHUD(44);
+      if (getSkillCount(44)) ruleHooks.flashSkillHUD(44);
       gameState.usedReflectTurn1 = true;
     }
   }
-  if (hasSkill(34) && gameState.cardsPlayedThisTurn === 3 && !usedCardData.isAllEnergy) {
+  if (getSkillCount(34) && gameState.cardsPlayedThisTurn === 3 && !usedCardData.isAllEnergy) {
     ruleHooks.flashSkillHUD(34);
+  }
+  if (isPredictionActiveForMoveCard(usedCardData)) {
+    ruleHooks.flashSkillHUD(5);
   }
   gameState.cardsPlayedThisTurn++;
   gameState.stageCardsPlayedCount = (gameState.stageCardsPlayedCount || 0) + 1;
   if (kind === '平行移動') gameState.usedTranslateThisTurn = true;
   if (kind === '回転移動') {
     gameState.usedRotateThisTurn = true;
-    if (hasSkill(36)) {
-      gameState.swingByCharges += countSkill(36);
+    if (getSkillCount(36)) {
+      gameState.swingByCharges += getSkillCount(36);
       ruleHooks.flashSkillHUD(36);
       extraLogs.push(`【スイングバイ】次の平行/対称コスト-${gameState.swingByCharges}`);
     }
   }
   if (kind === '対称移動') {
     gameState.usedReflectThisTurn = true;
-    if (hasSkill(37) && !gameState.usedMirrorDrawThisTurn) {
+    if (getSkillCount(37) && !gameState.usedMirrorDrawThisTurn) {
       gameState.usedMirrorDrawThisTurn = true;
       const drawn = ruleHooks.drawCard(extraLogs);
       ruleHooks.updateCardPositions();
       ruleHooks.flashSkillHUD(37);
       if (drawn) extraLogs.push('【ミラードロー】1枚ドロー');
     }
-    if (hasSkill(39) && sRnd() < 0.5) {
-      const gain = countSkill(39);
-      if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+    if (getSkillCount(39) && sRnd() < 0.5) {
+      const gain = getSkillCount(39);
+      if (!gameState.isTutorialMode) {
         gameState.currentEnergy += gain;
         ruleHooks.updateEnergyUI();
       }
@@ -619,14 +806,14 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
     }
   }
   if (
-    hasSkill(38) &&
+    getSkillCount(38) &&
     !gameState.usedTrinityThisTurn &&
     gameState.usedTranslateThisTurn &&
     gameState.usedRotateThisTurn &&
     gameState.usedReflectThisTurn
   ) {
     gameState.usedTrinityThisTurn = true;
-    const healed = ruleHooks.healHP(3 * countSkill(38));
+    const healed = ruleHooks.healHP(3 * getSkillCount(38));
     ruleHooks.flashSkillHUD(38);
     extraLogs.push(`【トリニティー】HP+${healed}`);
   }
@@ -690,6 +877,10 @@ export function injectTempCardsIntoDrawPile(cardIds, options = {}) {
   });
   if (inserted.length > 0) {
     ruleHooks.updateDeckUI();
+    ruleHooks.onEncounter?.({ cardIds: inserted.map((c) => c.id) });
+    if (!options.suppressVisual) {
+      ruleHooks.onTempCardsInjected?.(inserted, options);
+    }
   }
   return inserted;
 }
@@ -701,7 +892,7 @@ export function applyStageStartRuleAndSkillInjections(logs = []) {
   if (gameState.isTutorialMode) return logs;
   const injectIds = [];
 
-  const overloadStacks = countSkill(22);
+  const overloadStacks = getSkillCount(22);
   if (overloadStacks > 0) {
     for (let i = 0; i < overloadStacks; i++) {
       injectIds.push(106, 106);
@@ -714,7 +905,7 @@ export function applyStageStartRuleAndSkillInjections(logs = []) {
     ['rule_03', [108, 108, 108], '📡 【通信妨害α】山札に「ノイズ」を3枚混入'],
     ['rule_04', [108], '📡 【通信妨害β】山札に「ノイズ」を1枚混入'],
     ['rule_05', [107, 107, 107, 107, 107], '🗑️ 【データインジェクションα】山札に「ジャンクデータ」を5枚混入'],
-    ['rule_06', [107, 107, 107], '🗑️ 【データインジェクションβ】山札に「ジャンクデータ」を3枚混入'],
+    ['rule_06', [107, 107], '🗑️ 【データインジェクションβ】山札に「ジャンクデータ」を2枚混入'],
     ['rule_07', [104, 104], '🔥 【ヒートコアα】山札に「熱暴走」を2枚混入'],
     ['rule_09', [103], '❄️ 【フリーズ】山札に「凍結」を1枚混入'],
     ['rule_10', [102, 102, 102], '🧱 【データ細分化】山札に「ボトルネック」を3枚混入'],
@@ -753,8 +944,8 @@ export function applyTurnStartStageRules(newTurn, logs = []) {
     logs.push('👹 【通信妨害β】山札に「ノイズ」を1枚混入');
   }
   if (hasActiveStageRule('rule_06') && newTurn % 3 === 0) {
-    injectTempCardsIntoDrawPile([107, 107, 107]);
-    logs.push('👹 【データインジェクションβ】山札に「ジャンクデータ」を3枚混入');
+    injectTempCardsIntoDrawPile([107, 107]);
+    logs.push('👹 【データインジェクションβ】山札に「ジャンクデータ」を2枚混入');
   }
   if (hasActiveStageRule('rule_09') && newTurn % 3 === 0) {
     injectTempCardsIntoDrawPile([103]);
@@ -860,8 +1051,8 @@ export function evaluateTurnEndRules() {
       }
     }
   }
-  if (!gameState.isTutorialMode && hasSkill(18) && !gameState.energyUsedThisTurn) {
-    const dmg = 2 * countSkill(18);
+  if (!gameState.isTutorialMode && getSkillCount(18) && !gameState.energyUsedThisTurn) {
+    const dmg = 2 * getSkillCount(18);
     ruleHooks.damageHP(dmg);
     ruleHooks.flashSkillHUD(18);
     turnEndLogs.push(`【クロックアップ】エナジー未使用で${dmg}ダメージ`);
@@ -871,8 +1062,8 @@ export function evaluateTurnEndRules() {
   }
   if (!gameState.isTutorialMode && currentTurn >= maxTurns) {
     let overtimeDmg = 1;
-    if (hasSkill(19)) {
-      const stacks = countSkill(19);
+    if (getSkillCount(19)) {
+      const stacks = getSkillCount(19);
       let extra = 0;
       for (let i = 0; i < stacks; i++) {
         if (sRnd() < 0.5) extra++;
@@ -917,21 +1108,21 @@ export function calculateStageClearRewards() {
     const dangerMult = dangerCfg ? Number(dangerCfg.hardMultiplier ?? 1.0) : 1.0;
 
     earnedCredits = max(1, M.floor(baseCr * diffMult * nodeMult * dangerMult));
-    if (hasSkill(56)) {
+    if (getSkillCount(56)) {
       earnedCredits = M.floor(earnedCredits * 1.5);
       ruleHooks.flashSkillHUD(56);
     }
     if (clearedTurn < effectiveMaxTurns) {
       const remTurns = effectiveMaxTurns - clearedTurn;
       let baseHeal = max(1, M.floor(remTurns * 0.3));
-      if (hasSkill(53)) {
-        baseHeal += countSkill(53);
+      if (getSkillCount(53)) {
+        baseHeal += getSkillCount(53);
         ruleHooks.flashSkillHUD(53);
       }
       clearHealData = { remTurns, baseHeal };
     }
-    if (hasSkill(26)) {
-      const reloadAdd = countSkill(26);
+    if (getSkillCount(26)) {
+      const reloadAdd = getSkillCount(26);
       gameState.totalMulliganCount += reloadAdd;
       ruleHooks.updateMulliganUI();
       ruleHooks.flashSkillHUD(26);

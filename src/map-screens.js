@@ -5,12 +5,13 @@ import {
   playSE,
   playSelectSound,
   playErrorSound,
+  playBgm,
+  playCreditCountUpSound,
 } from './audio.js';
 import { MapCore } from './map-core.js';
 import {
   MAX_SKILLS,
   PHASE,
-  debugState,
   gameState,
   createDeckEntry,
   normalizeDeckEntries,
@@ -19,16 +20,19 @@ import {
   EVENT_MASTER,
   CARD_MASTER,
   SKILL_MASTER,
+  DANGER_RANK_CONFIG,
+  BOSS_SPECIAL_RULES_POOL,
   getCardById,
   isStatusCard,
 } from './masters.js';
 import {
   selectStageIdForNode,
+  getSkillCount,
+  createCardInstance,
 } from './battle-rules.js';
 import {
-  hasSkill,
-  countSkill,
   updateCreditsUI,
+  animateCreditsCountUp,
   flashSkillHUD,
   updateSkillHUD,
   updateDeckUI,
@@ -48,8 +52,21 @@ import {
   openCardRewardSequence,
   openCardSelectModal,
   drawRandomCardChoices,
-  createCardInstance,
+  showEuclidMessage,
+  hideEuclidCommBox,
+  playCenterAcquireCardsEffect,
+  playCenterAcquireSkillEffect,
+  triggerCardAcquireOrb,
+  triggerSkillAcquireOrb,
 } from './ui-overlays.js';
+import {
+  startEventBackground,
+  stopEventBackground,
+} from './event-bg.js';
+import {
+  startRestBackground,
+  stopRestBackground,
+} from './rest-bg.js';
 
 const $ = id => document.getElementById(id), M = Math, max = M.max;
 const setDisp = (id, val) => {
@@ -67,6 +84,7 @@ const mapHooks = {
   applySkillImmediateOnGain: () => {},
   onMapNodeCompleted: () => {},
   persistCurrentRunSnapshot: () => {},
+  onEncounter: () => {},
 };
 
 export function bindMapScreenHooks(hooks) {
@@ -364,8 +382,8 @@ export class WhiteParticleBackground {
     bg: '#22103b'
   },
   rest: {
-    label: 'REST',
-    jp: '休憩所',
+    label: 'SAFE',
+    jp: 'セーフゾーン',
     icon: '✚',
     color: '#00e68a',
     bg: '#092e22'
@@ -421,8 +439,9 @@ export function restoreMapFromSerializedData(savedMap) {
     }
   }
   const completedIds = Array.isArray(savedMap.completedNodeIds) ? savedMap.completedNodeIds : [];
+  const visitedIds = Array.isArray(savedMap.visitedNodeIds) ? savedMap.visitedNodeIds : completedIds;
   mapCore.completedNodeIds = new Set(completedIds);
-  mapCore.visitedNodeIds = new Set(completedIds);
+  mapCore.visitedNodeIds = new Set(visitedIds);
   if (mapCore.currentNodeId) {
     mapCore.visitedNodeIds.add(mapCore.currentNodeId);
   }
@@ -444,22 +463,26 @@ export function initMapSystemIfNeeded() {
 }
 
 export function setBattleHudVisible(visible) {
+  setDisp('system-menu-wrapper', 'flex');
   setDisp('turn-display', visible ? 'block' : 'none');
   setDisp('discard-view-btn', visible ? 'inline-flex' : 'none');
-  setDisp('retry-btn', visible ? 'flex' : 'none');
-  setDisp('message', visible ? 'block' : 'none');
+  setDisp('btn-sys-retry', visible ? 'flex' : 'none');
+  setDisp('btn-sys-suspend', gameState.isTutorialMode ? 'none' : 'flex');
   setDisp('side-buttons', visible ? 'flex' : 'none');
   setDisp('energy-hud', visible ? 'flex' : 'none');
   setDisp('pass-btn', visible ? 'flex' : 'none');
   if (!visible) {
+    hideEuclidCommBox();
     setDisp('action-ui', 'none');
     setDisp('translate-dist-hud', 'none');
     setDisp('boss-hud', 'none');
+    setDisp('hard-rules-hud', 'none');
   }
   updateDeckUI();
 }
 
 export function showMapScreen(instantScroll = false) {
+  playBgm('map');
   gameState.isMapMode = true;
   gameState.isBossStage = false;
   gameState.activeShopState = null;
@@ -468,7 +491,9 @@ export function showMapScreen(instantScroll = false) {
   setDisp('clear-screen', 'none');
   setDisp('shop-screen', 'none');
   setDisp('rest-screen', 'none');
+  stopRestBackground();
   setDisp('event-screen', 'none');
+  stopEventBackground();
   gameState.mapPendingNodeId = null;
   setDisp('ui-layer', 'flex');
   mapHooks.clearBoardMeshes();
@@ -485,6 +510,7 @@ export function showMapScreen(instantScroll = false) {
   updateDeckUI();
   renderMapScreen();
   setTimeout(() => scrollToMapActiveFloor(instantScroll), 30);
+  showEuclidMessage('map_navigate', {}, { duration: 5000, layout: 'meta' });
 }
 
 export function completeCurrentMapNodeAndReturn() {
@@ -573,6 +599,8 @@ export function renderMapScreen() {
   const wrap = $('map-canvas-wrap');
   if (!svg || !wrap || !mapCore.floors.length) return;
   svg.innerHTML = '';
+  const oldBossBadges = $('map-boss-rule-badges');
+  if (oldBossBadges) oldBossBadges.remove();
   const sampleCoord = getMapNodeCoords(mapCore.floors[0][0]);
   const width = sampleCoord.totalWidth;
   const height = sampleCoord.totalHeight;
@@ -588,12 +616,10 @@ export function renderMapScreen() {
   }
   const availableIds = mapCore.getAvailableNodeIds();
   const currentNode = mapCore.currentNodeId ? mapCore.nodeMap.get(mapCore.currentNodeId) : null;
-  const activeFloor = currentNode ? Math.min(18, currentNode.floor + 1) : 1;
+  const activeFloor = currentNode ? Math.min(mapCore.totalFloors, currentNode.floor + 1) : 1;
+  const peekBtn = $('btn-map-peek-boss');
+  if (peekBtn) peekBtn.innerText = `${mapCore.totalFloors}F ラスト確認`;
   $('stage-display').innerText = `${activeFloor}F`;
-  const guideBanner = $('map-guide-banner');
-  if (guideBanner) {
-    guideBanner.innerText = `${activeFloor}F のルートノードを選択してください`;
-  }
   const reachableFutureIds = new Set(availableIds);
   const queue = [...availableIds];
   while (queue.length > 0) {
@@ -633,6 +659,39 @@ export function renderMapScreen() {
     bandGroup.appendChild(label);
   }
   svg.appendChild(bandGroup);
+
+  const rawBossRules = Array.isArray(gameState.runBossRules) ? gameState.runBossRules : [];
+  const resolvedBossRules = rawBossRules
+    .map((r) => (typeof r === 'string' ? BOSS_SPECIAL_RULES_POOL.find((x) => x.id === r) : r))
+    .filter(Boolean);
+  if (resolvedBossRules.length > 0) {
+    const bossFloorY = height - MAP_LAYOUT.paddingBottom - (mapCore.totalFloors - 1) * MAP_LAYOUT.floorHeight;
+    const badgeLeft = 132;
+    const maxBadgeAreaWidth = Math.max(160, bossCoord.x - badgeLeft - 84);
+    const badgeWrap = document.createElement('div');
+    badgeWrap.id = 'map-boss-rule-badges';
+    badgeWrap.style.top = `${bossFloorY}px`;
+    badgeWrap.style.left = `${badgeLeft}px`;
+    badgeWrap.style.maxWidth = `${maxBadgeAreaWidth}px`;
+    for (const rule of resolvedBossRules) {
+      const rankStr = rule['危険度ランク'] || '低';
+      const dc = DANGER_RANK_CONFIG.find((d) => d.rank === rankStr);
+      const hex = dc?.badgeHex || '#fbbf24';
+      const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+      const tipTitle = `${rule['ルール名']}（危険度：${rankStr}）`;
+      const tipDesc = `${rule['説明文']}${multText ? `\n[${multText}]` : ''}`;
+      const chip = document.createElement('span');
+      chip.className = 'map-boss-rule-badge boss-rule-chip';
+      chip.tabIndex = 0;
+      chip.dataset.tipTitle = tipTitle;
+      chip.dataset.tipDesc = tipDesc;
+      chip.style.borderColor = hex;
+      chip.style.color = hex;
+      chip.textContent = `${rule['ルール名']} (${rankStr})`;
+      badgeWrap.appendChild(chip);
+    }
+    wrap.appendChild(badgeWrap);
+  }
   const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   for (const floorNodes of mapCore.floors) {
     for (const u of floorNodes) {
@@ -742,7 +801,7 @@ export function scrollToMapActiveFloor(instant = false) {
   const viewport = $('map-viewport');
   if (!viewport || !mapCore.floors.length) return;
   const currentNode = mapCore.currentNodeId ? mapCore.nodeMap.get(mapCore.currentNodeId) : null;
-  const targetFloor = currentNode ? Math.min(18, currentNode.floor + 1) : 1;
+  const targetFloor = currentNode ? Math.min(mapCore.totalFloors, currentNode.floor + 1) : 1;
   const targetNode = mapCore.floors[targetFloor - 1][0];
   const { x, y } = getMapNodeCoords(targetNode);
   const top = Math.max(0, y - viewport.clientHeight * 0.58);
@@ -756,6 +815,10 @@ const SHOP_SKILL_PRICE = { common: 50, strange: 75, rare: 110 };
 
 const SHOP_REMOVE_PRICE = 50;
 
+const SHOP_COIN_SVG = `<svg class="shop-svg-icon is-btn-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.22"/><path d="M14.5 9.2a3.8 3.8 0 1 0 0 5.6"/></svg>`;
+const SHOP_TRASH_SVG = `<svg class="shop-svg-icon is-service" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>`;
+const SHOP_CARD_PURGE_SVG = `<svg class="shop-svg-icon is-service" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" fill="currentColor" fill-opacity="0.16"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>`;
+
 function setShopStatusMessage(msg, isWarn = false) {
   const el = $('shop-status-msg');
   if (!el) return;
@@ -763,10 +826,10 @@ function setShopStatusMessage(msg, isWarn = false) {
   el.style.color = isWarn ? '#ff9ff3' : '#fde68a';
 }
 
-export function renderShopScreen() {
+export function renderShopScreen({ skipCredits = false, skipSkillHud = false } = {}) {
   if (!gameState.activeShopState) return;
-  updateCreditsUI();
-  updateSkillHUD();
+  if (!skipCredits) updateCreditsUI();
+  if (!skipSkillHud) updateSkillHUD();
   updateDeckUI();
   const cardGrid = $('shop-card-grid');
   if (cardGrid) {
@@ -774,7 +837,7 @@ export function renderShopScreen() {
     gameState.activeShopState.cards.forEach(item => {
       const card = item.card;
       const slot = document.createElement('div');
-      const canBuy = !item.sold && (debugState.infiniteCredits || gameState.playerCredits >= item.price);
+      const canBuy = !item.sold && gameState.playerCredits >= item.price;
       slot.className = 'shop-slot' + (item.sold ? ' sold-out' : (canBuy ? ' can-buy' : ' unaffordable'));
       const cardEl = createModalCardElement(card, false);
       slot.appendChild(cardEl);
@@ -787,20 +850,23 @@ export function renderShopScreen() {
       const btn = document.createElement('button');
       btn.className = 'shop-price-btn' + (!item.sold && !canBuy ? ' unaffordable' : '');
       btn.disabled = item.sold;
-      btn.innerHTML = item.sold ? '✓ SOLD OUT' : `🪙 ${item.price} C で購入`;
+      btn.innerHTML = item.sold ? '✓ SOLD OUT' : `${SHOP_COIN_SVG} ${item.price} C で購入`;
       const attemptBuyCard = () => {
         if (item.sold) return;
-        if (!debugState.infiniteCredits && gameState.playerCredits < item.price) {
+        if (gameState.playerCredits < item.price) {
           playErrorSound();
           setShopStatusMessage(`クレジットが不足しています（必要：${item.price} C / 所持：${gameState.playerCredits} C）`, true);
           return;
         }
-        playSelectSound();
-        if (!debugState.infiniteCredits) gameState.playerCredits -= item.price;
+        const prevCr = gameState.playerCredits;
+        gameState.playerCredits -= item.price;
         gameState.persistentDeck.push(createDeckEntry(card.id, false));
         item.sold = true;
         setShopStatusMessage(`カード「${card['カード名']}」をデッキに加えました（-${item.price} C）`);
-        renderShopScreen();
+        triggerCardAcquireOrb(cardEl, card);
+        renderShopScreen({ skipCredits: true });
+        playCreditCountUpSound();
+        animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
       };
       cardEl.onclick = attemptBuyCard;
       btn.onclick = attemptBuyCard;
@@ -815,9 +881,9 @@ export function renderShopScreen() {
       const sk = item.skill;
       const rar = sk['レアリティ'] || 'common';
       const rarColor = rar === 'rare' ? '#f1c40f' : rar === 'strange' ? '#c084fc' : '#74b9ff';
-      const alreadyOwned = hasSkill(sk.id);
+      const alreadyOwned = getSkillCount(sk.id);
       const isDisabled = item.sold || alreadyOwned;
-      const canBuy = !isDisabled && (debugState.infiniteCredits || gameState.playerCredits >= item.price);
+      const canBuy = !isDisabled && gameState.playerCredits >= item.price;
       const slot = document.createElement('div');
       slot.className = 'shop-slot' + (isDisabled ? ' sold-out' : (canBuy ? ' can-buy' : ' unaffordable'));
       const cardEl = document.createElement('div');
@@ -849,36 +915,46 @@ export function renderShopScreen() {
       const btn = document.createElement('button');
       btn.className = 'shop-price-btn' + (!isDisabled && !canBuy ? ' unaffordable' : '');
       btn.disabled = isDisabled;
-      btn.innerHTML = item.sold ? '✓ SOLD OUT' : (alreadyOwned ? '✓ 所持済み' : `🪙 ${item.price} C で購入`);
+      btn.innerHTML = item.sold ? '✓ SOLD OUT' : (alreadyOwned ? '✓ 所持済み' : `${SHOP_COIN_SVG} ${item.price} C で購入`);
       const attemptBuySkill = () => {
         if (isDisabled) return;
-        if (!debugState.infiniteCredits && gameState.playerCredits < item.price) {
+        if (gameState.playerCredits < item.price) {
           playErrorSound();
           setShopStatusMessage(`クレジットが不足しています（必要：${item.price} C / 所持：${gameState.playerCredits} C）`, true);
           return;
         }
-        playSelectSound();
         const skCopy = { ...sk };
         if (gameState.ownedSkills.length < MAX_SKILLS) {
-          if (!debugState.infiniteCredits) gameState.playerCredits -= item.price;
+          const prevCr = gameState.playerCredits;
+          gameState.playerCredits -= item.price;
           gameState.ownedSkills.push(skCopy);
           mapHooks.applySkillImmediateOnGain(skCopy, true);
           updateHPUI();
-          flashSkillHUD(skCopy.id);
+          updateSkillHUD();
           item.sold = true;
           setShopStatusMessage(`スキル「${skCopy['スキル名']}」を獲得しました（-${item.price} C）`);
-          renderShopScreen();
+          triggerSkillAcquireOrb(cardEl, skCopy, () => {
+            flashSkillHUD(skCopy.id);
+          });
+          renderShopScreen({ skipCredits: true, skipSkillHud: true });
+          playCreditCountUpSound();
+          animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
         } else {
+          playSE('normal_10');
           openSkillReplaceModal(skCopy, (replaced) => {
             if (replaced) {
-              if (!debugState.infiniteCredits) gameState.playerCredits -= item.price;
+              const prevCr = gameState.playerCredits;
+              gameState.playerCredits -= item.price;
               item.sold = true;
               updateHPUI();
               setShopStatusMessage(`スキル「${skCopy['スキル名']}」に入れ替えました（-${item.price} C）`);
+              renderShopScreen({ skipCredits: true });
+              playCreditCountUpSound();
+              animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
             } else {
               setShopStatusMessage(`スキル「${skCopy['スキル名']}」の購入をキャンセルしました`);
+              renderShopScreen();
             }
-            renderShopScreen();
           });
         }
       };
@@ -891,13 +967,13 @@ export function renderShopScreen() {
   const serviceGrid = $('shop-service-grid');
   if (serviceGrid) {
     serviceGrid.innerHTML = '';
-    const canRemoveSkill = gameState.ownedSkills.length > 0 && (debugState.infiniteCredits || gameState.playerCredits >= SHOP_REMOVE_PRICE);
+    const canRemoveSkill = gameState.ownedSkills.length > 0 && gameState.playerCredits >= SHOP_REMOVE_PRICE;
     const skService = document.createElement('div');
     skService.className = 'shop-service-card' + (canRemoveSkill ? ' can-buy' : '');
     skService.innerHTML = `
             <div>
                 <div class="shop-service-top">
-                    <div class="shop-service-title">🗑️ スキル削除</div>
+                    <div class="shop-service-title">${SHOP_TRASH_SVG} スキル削除</div>
                     <span class="shop-service-limit">回数無制限</span>
                 </div>
                 <p class="shop-service-desc">所持しているスキルを1つ選んで削除します（現在所持：${gameState.ownedSkills.length} / ${MAX_SKILLS} 個）。</p>
@@ -906,35 +982,39 @@ export function renderShopScreen() {
     const skRemBtn = document.createElement('button');
     skRemBtn.className = 'shop-price-btn' + (!canRemoveSkill && gameState.ownedSkills.length > 0 ? ' unaffordable' : '');
     skRemBtn.disabled = gameState.ownedSkills.length === 0;
-    skRemBtn.innerHTML = gameState.ownedSkills.length === 0 ? '削除できるスキルがありません' : `🪙 ${SHOP_REMOVE_PRICE} C でスキル削除`;
+    skRemBtn.innerHTML = gameState.ownedSkills.length === 0 ? '削除できるスキルがありません' : `${SHOP_COIN_SVG} ${SHOP_REMOVE_PRICE} C でスキル削除`;
     skRemBtn.onclick = () => {
       if (gameState.ownedSkills.length === 0) return;
-      if (!debugState.infiniteCredits && gameState.playerCredits < SHOP_REMOVE_PRICE) {
+      if (gameState.playerCredits < SHOP_REMOVE_PRICE) {
         playErrorSound();
         setShopStatusMessage(`クレジットが不足しています（必要：${SHOP_REMOVE_PRICE} C / 所持：${gameState.playerCredits} C）`, true);
         return;
       }
-      playSelectSound();
+      playSE('normal_10');
       openSkillRemoveModal(removedSk => {
         if (removedSk) {
-          if (!debugState.infiniteCredits) gameState.playerCredits -= SHOP_REMOVE_PRICE;
+          const prevCr = gameState.playerCredits;
+          gameState.playerCredits -= SHOP_REMOVE_PRICE;
           setShopStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました（-${SHOP_REMOVE_PRICE} C）`);
+          renderShopScreen({ skipCredits: true });
+          playCreditCountUpSound();
+          animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
         } else {
           setShopStatusMessage('スキル削除をキャンセルしました');
+          renderShopScreen();
         }
-        renderShopScreen();
       });
     };
     skService.appendChild(skRemBtn);
     serviceGrid.appendChild(skService);
     const cardRemoveSold = Boolean(gameState.activeShopState.cardRemoveSold);
-    const canRemoveCard = !cardRemoveSold && gameState.persistentDeck.length > 1 && (debugState.infiniteCredits || gameState.playerCredits >= SHOP_REMOVE_PRICE);
+    const canRemoveCard = !cardRemoveSold && gameState.persistentDeck.length > 1 && gameState.playerCredits >= SHOP_REMOVE_PRICE;
     const cdService = document.createElement('div');
     cdService.className = 'shop-service-card' + (cardRemoveSold ? ' sold-out' : (canRemoveCard ? ' can-buy' : ''));
     cdService.innerHTML = `
             <div>
                 <div class="shop-service-top">
-                    <div class="shop-service-title">🧹 カード削除</div>
+                    <div class="shop-service-title">${SHOP_CARD_PURGE_SVG} カード削除</div>
                     <span class="shop-service-limit">1ショップ1回限定</span>
                 </div>
                 <p class="shop-service-desc">現在のデッキから不要なカードを1枚選んで永続的に削除します（現在デッキ：${gameState.persistentDeck.length} 枚）。</p>
@@ -949,27 +1029,30 @@ export function renderShopScreen() {
     const cdRemBtn = document.createElement('button');
     cdRemBtn.className = 'shop-price-btn' + (!cardRemoveSold && !canRemoveCard && gameState.persistentDeck.length > 1 ? ' unaffordable' : '');
     cdRemBtn.disabled = cardRemoveSold || gameState.persistentDeck.length <= 1;
-    cdRemBtn.innerHTML = cardRemoveSold ? '✓ SOLD OUT' : (gameState.persistentDeck.length <= 1 ? 'デッキが1枚以下のため削除できません' : `🪙 ${SHOP_REMOVE_PRICE} C でカード削除`);
+    cdRemBtn.innerHTML = cardRemoveSold ? '✓ SOLD OUT' : (gameState.persistentDeck.length <= 1 ? 'デッキが1枚以下のため削除できません' : `${SHOP_COIN_SVG} ${SHOP_REMOVE_PRICE} C でカード削除`);
     cdRemBtn.onclick = () => {
       if (cardRemoveSold || gameState.persistentDeck.length <= 1) return;
-      if (!debugState.infiniteCredits && gameState.playerCredits < SHOP_REMOVE_PRICE) {
+      if (gameState.playerCredits < SHOP_REMOVE_PRICE) {
         playErrorSound();
         setShopStatusMessage(`クレジットが不足しています（必要：${SHOP_REMOVE_PRICE} C / 所持：${gameState.playerCredits} C）`, true);
         return;
       }
-      playSelectSound();
+      playSE('normal_10');
       openDeckCardRemoveModal({
-        title: `🧹 カード削除（${SHOP_REMOVE_PRICE} クレジット）`,
+        title: `カード削除（${SHOP_REMOVE_PRICE} クレジット）`,
         sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセル可）',
         onCancel: () => {
           setShopStatusMessage('カード削除をキャンセルしました');
           renderShopScreen();
         },
         onRemoved: cardData => {
-          if (!debugState.infiniteCredits) gameState.playerCredits -= SHOP_REMOVE_PRICE;
+          const prevCr = gameState.playerCredits;
+          gameState.playerCredits -= SHOP_REMOVE_PRICE;
           gameState.activeShopState.cardRemoveSold = true;
           setShopStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました（-${SHOP_REMOVE_PRICE} C）`);
-          renderShopScreen();
+          renderShopScreen({ skipCredits: true });
+          playCreditCountUpSound();
+          animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
         }
       });
     };
@@ -979,18 +1062,25 @@ export function renderShopScreen() {
 }
 
 export function openShopScreen(node) {
+  playBgm('map');
   gameState.isMapMode = true;
   gameState.isBossStage = false;
   gameState.currentPhase = PHASE.MAIN;
   setDisp('map-screen', 'none');
   setDisp('rest-screen', 'none');
+  stopRestBackground();
   setDisp('event-screen', 'none');
+  stopEventBackground();
   setBattleHudVisible(false);
   setDisp('skill-hud', 'flex');
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
   $('stage-display').innerText = `${node.floor}F - SHOP`;
   const lineup = drawShopLineup();
+  mapHooks.onEncounter?.({
+    cardIds: lineup.cards.map(c => c.id),
+    skillIds: lineup.skills.map(s => s.id),
+  });
   gameState.activeShopState = {
     floor: node.floor,
     cards: lineup.cards.map(card => ({
@@ -1003,8 +1093,8 @@ export function openShopScreen(node) {
     sold: false })),
     cardRemoveSold: false
   };
-  const titleEl = $('shop-screen-title');
-  if (titleEl) titleEl.innerText = `◈ ショップ（${node.floor}F）`;
+  const titleEl = $('shop-screen-title-text') || $('shop-screen-title');
+  if (titleEl) titleEl.innerText = `ショップ（${node.floor}F）`;
   setShopStatusMessage('クレジットを消費してカード・スキルの購入や削除ができます（併用可）');
   const scrollBody = $('shop-scroll-body');
   if (scrollBody) scrollBody.scrollTop = 0;
@@ -1019,6 +1109,72 @@ function setRestStatusMessage(msg, isWarn = false) {
   el.style.color = isWarn ? '#ff9ff3' : '#a7f3d0';
 }
 
+function getRestOptionVectorIcon(optionId) {
+  switch (optionId) {
+    case 'restore':
+      return `
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="rest-heal-grad" x1="4" y1="5" x2="28" y2="27" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#6ee7b7"/>
+              <stop offset="100%" stop-color="#10b981"/>
+            </linearGradient>
+          </defs>
+          <path d="M16 27.2S5.4 20.6 3.7 13.8C2.4 8.7 5.7 4.8 10.2 4.8c2.6 0 4.6 1.4 5.8 3.2 1.2-1.8 3.2-3.2 5.8-3.2 4.5 0 7.8 3.9 6.5 9-1.7 6.8-12.3 13.4-12.3 13.4Z" fill="url(#rest-heal-grad)" fill-opacity="0.22" stroke="url(#rest-heal-grad)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M16 10.8v7.4M12.3 14.5h7.4" stroke="#a7f3d0" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="24.5" cy="7.5" r="1.3" fill="#6ee7b7"/>
+        </svg>
+      `;
+    case 'skill_draft':
+      return `
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="rest-skill-grad" x1="5" y1="4" x2="27" y2="28" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fef08a"/>
+              <stop offset="100%" stop-color="#f59e0b"/>
+            </linearGradient>
+          </defs>
+          <circle cx="16" cy="16" r="11.5" stroke="#fbbf24" stroke-opacity="0.32" stroke-width="1.4" stroke-dasharray="3 3"/>
+          <path d="M16 4.5 18.8 13.2 27.5 16l-8.7 2.8L16 27.5l-2.8-8.7L4.5 16l8.7-2.8L16 4.5Z" fill="url(#rest-skill-grad)" fill-opacity="0.24" stroke="url(#rest-skill-grad)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M25.2 5.2v3.6M23.4 7h3.6M6.8 22.8v2.8M5.4 24.2h2.8" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      `;
+    case 'skill_remove':
+      return `
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="rest-skrem-grad" x1="6" y1="6" x2="26" y2="28" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fda4af"/>
+              <stop offset="100%" stop-color="#ef4444"/>
+            </linearGradient>
+          </defs>
+          <path d="M7.5 10.5h17" stroke="url(#rest-skrem-grad)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M12.5 10.5V7.8a1.3 1.3 0 0 1 1.3-1.3h4.4a1.3 1.3 0 0 1 1.3 1.3v2.7" stroke="url(#rest-skrem-grad)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M9.5 10.5 10.6 25a2 2 0 0 0 2 1.8h6.8a2 2 0 0 0 2-1.8l1.1-14.5" fill="url(#rest-skrem-grad)" fill-opacity="0.18" stroke="url(#rest-skrem-grad)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M16 14.5l1.1 2.7 2.8.9-2.8.9L16 21.8l-1.1-2.8-2.8-.9 2.8-.9 1.1-2.7Z" fill="#fecaca" fill-opacity="0.3" stroke="#fecaca" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M12 14.5l8 7.4" stroke="#fca5a5" stroke-width="1.9" stroke-linecap="round"/>
+        </svg>
+      `;
+    case 'card_remove':
+      return `
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="rest-cdrem-grad" x1="6" y1="4" x2="26" y2="28" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#e9d5ff"/>
+              <stop offset="100%" stop-color="#a855f7"/>
+            </linearGradient>
+          </defs>
+          <rect x="8" y="4.8" width="14.5" height="20.4" rx="2.6" fill="url(#rest-cdrem-grad)" fill-opacity="0.18" stroke="url(#rest-cdrem-grad)" stroke-width="2"/>
+          <path d="M12 10.5h6.5M12 14.5h4.5" stroke="#e9d5ff" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.7"/>
+          <circle cx="22.2" cy="22.2" r="5.5" fill="#130f26" stroke="#c084fc" stroke-width="1.9"/>
+          <path d="M20.2 20.2l4 4M24.2 20.2l-4 4" stroke="#f3e8ff" stroke-width="1.9" stroke-linecap="round"/>
+        </svg>
+      `;
+    default:
+      return '';
+  }
+}
+
 export function renderRestScreen() {
   if (!gameState.activeRestState) return;
   updateHPUI();
@@ -1029,14 +1185,14 @@ export function renderRestScreen() {
   grid.innerHTML = '';
   const used = gameState.activeRestState.used;
   const chosenId = gameState.activeRestState.chosenId;
-  const hasMastery = hasSkill(59);
+  const hasMastery = getSkillCount(59);
   const ratio = hasMastery ? 0.5 : 0.3;
   const baseHeal = max(1, M.floor(gameState.maxHP * ratio));
-  const totalHeal = baseHeal + (hasSkill(12) ? countSkill(12) : 0);
+  const totalHeal = baseHeal + (getSkillCount(12) ? getSkillCount(12) : 0);
   const options = [
     {
       id: 'restore',
-      icon: '💚',
+      iconColor: '#2ed573',
       title: hasMastery ? 'レストア（HP50%回復＋カード3択）' : 'レストア（最大HPの30%回復）',
       desc: hasMastery
       ? `【レストアマスタリー発動中】HPを ${totalHeal} 回復し、さらにカード3択から1枚獲得します。`
@@ -1055,15 +1211,15 @@ export function renderRestScreen() {
     },
     {
       id: 'skill_draft',
-      icon: '✨',
+      iconColor: '#fbbf24',
       title: 'スキル習得（ランダム3択）',
       desc: 'ランダムな3つのスキルから1つを選んで習得します。',
       disabled: used,
       onChoose: () => {
-        playSelectSound();
+        playSE('normal_10');
         openSkillDraftModal({
-          title: '✨ 休憩所 - スキル習得',
-          sub: '獲得するスキルを1つ選んでください（スキップで休憩所へ戻ります）',
+          title: '✨ セーフゾーン - スキル習得',
+          sub: '獲得するスキルを1つ選んでください（スキップでセーフゾーンへ戻ります）',
           onComplete: chosen => {
             if (chosen) {
               playSE('rest_select');
@@ -1078,7 +1234,7 @@ export function renderRestScreen() {
     },
     {
       id: 'skill_remove',
-      icon: '🗑️',
+      iconColor: '#f87171',
       title: 'スキルを1つ削除',
       desc: gameState.ownedSkills.length > 0
       ? `所持中のスキル（現在 ${gameState.ownedSkills.length} 個）から1つ選んで削除します。`
@@ -1090,7 +1246,7 @@ export function renderRestScreen() {
           setRestStatusMessage('削除できる所持スキルがありません', true);
           return;
         }
-        playSelectSound();
+        playSE('normal_10');
         openSkillRemoveModal(removedSk => {
           if (removedSk) {
             playSE('rest_select');
@@ -1104,7 +1260,7 @@ export function renderRestScreen() {
     },
     {
       id: 'card_remove',
-      icon: '🧹',
+      iconColor: '#c084fc',
       title: 'カードを1枚削除',
       desc: gameState.persistentDeck.length > 1
       ? `デッキ（現在 ${gameState.persistentDeck.length} 枚）から不要なカードを1枚永続削除します。`
@@ -1116,9 +1272,9 @@ export function renderRestScreen() {
           setRestStatusMessage('デッキが1枚以下のためカードを削除できません', true);
           return;
         }
-        playSelectSound();
+        playSE('normal_10');
         openDeckCardRemoveModal({
-          title: '🧹 休憩所 - カードを1枚削除',
+          title: '🧹 セーフゾーン - カードを1枚削除',
           sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセル可）',
           onCancel: () => {
             renderRestScreen();
@@ -1132,20 +1288,6 @@ export function renderRestScreen() {
           }
         });
       }
-    },
-    {
-      id: 'nothing',
-      icon: '🌙',
-      title: 'なにもしない',
-      desc: '何も行わず静かに体力を整えて先へ進みます。',
-      disabled: used,
-      onChoose: () => {
-        playSE('rest_select');
-        gameState.activeRestState.used = true;
-        gameState.activeRestState.chosenId = 'nothing';
-        setRestStatusMessage('何もせず休憩を終えました。「マップへ戻る」で次へ進めます');
-        renderRestScreen();
-      }
     }
   ];
   options.forEach(opt => {
@@ -1153,38 +1295,41 @@ export function renderRestScreen() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'rest-option-card' + (isChosen ? ' chosen' : (opt.disabled ? ' disabled' : ''));
+    card.style.setProperty('--rest-icon-color', opt.iconColor);
     card.disabled = opt.disabled;
-    card.innerHTML = `<div class="rest-opt-icon">${opt.icon}</div><div class="rest-opt-title">${opt.title}</div><div class="rest-opt-desc">${opt.desc}</div><span class="rest-opt-tag">${isChosen ? '✓ 選択済み' : (used ? '選択不可' : '選択する')}</span>`;
+    card.innerHTML = `<div class="rest-opt-icon">${getRestOptionVectorIcon(opt.id)}</div><div class="rest-opt-title">${opt.title}</div><div class="rest-opt-desc">${opt.desc}</div>`;
     if (!opt.disabled) {
       card.onclick = opt.onChoose;
     }
     grid.appendChild(card);
   });
-  const topBtn = $('rest-leave-top-btn');
   const bottomBtn = $('rest-leave-bottom-btn');
-  if (topBtn) topBtn.innerText = used ? 'マップへ戻る ➔' : '何もせずマップへ戻る ➔';
   if (bottomBtn) bottomBtn.innerText = used ? '休憩を終えてマップへ戻る ➔' : '何もせずマップへ戻る ➔';
 }
 
 export function openRestScreen(node) {
+  playBgm('map');
   gameState.isMapMode = true;
   gameState.isBossStage = false;
   gameState.currentPhase = PHASE.MAIN;
   setDisp('map-screen', 'none');
   setDisp('shop-screen', 'none');
   setDisp('event-screen', 'none');
+  stopEventBackground();
   setBattleHudVisible(false);
   setDisp('skill-hud', 'flex');
   setDisp('hp-display', 'block');
   setDisp('credit-display', 'block');
-  $('stage-display').innerText = `${node.floor}F - REST`;
+  $('stage-display').innerText = `${node.floor}F - SAFE`;
   isLeavingRest = false;
   gameState.activeRestState = { floor: node.floor, used: false, chosenId: null };
   const titleEl = $('rest-screen-title');
-  if (titleEl) titleEl.innerText = `✚ 休憩所（${node.floor}F）`;
+  if (titleEl) titleEl.innerText = `✚ セーフゾーン（${node.floor}F）`;
   setRestStatusMessage('以下の行動から1つだけ選択できます');
   renderRestScreen();
   setDisp('rest-screen', 'flex');
+  startRestBackground($('rest-bg-canvas'), gameState.renderQuality === 'lite');
+  showEuclidMessage('rest_enter', {}, { duration: 5000, layout: 'meta' });
 }
 
 // ============================================================================
@@ -1270,7 +1415,7 @@ function evalEventCondition(cond) {
     const [key, raw] = tok.split(':');
     const v = Number(raw);
     switch (key) {
-      case 'minCr': return debugState.infiniteCredits || gameState.playerCredits >= v;
+      case 'minCr': return gameState.playerCredits >= v;
       case 'minHp': return gameState.currentHP >= v;
       case 'minMaxHp': return gameState.maxHP >= v;
       case 'minDeckSize': return gameState.persistentDeck.length >= v;
@@ -1289,7 +1434,7 @@ function evalEventEffectsFeasible(effects) {
   for (const ef of effects || []) {
     const p = Number(ef.param);
     switch (ef.type) {
-      case 'lose_cr': if (!debugState.infiniteCredits && gameState.playerCredits < p) return false; break;
+      case 'lose_cr': if (gameState.playerCredits < p) return false; break;
       case 'lose_hp': if (gameState.currentHP <= p) return false; break;
       case 'lose_max_hp': if (gameState.maxHP <= p) return false; break;
       case 'remove_card_select': deckRemoval += p; break;
@@ -1323,9 +1468,9 @@ function eventSkillPool(rarity) {
   return SKILL_MASTER.filter(s => !owned.has(s.id) && (!rarity || rarity === 'any' || s['レアリティ'] === rarity));
 }
 
-function refreshEventHud() {
+function refreshEventHud({ skipCredits = false } = {}) {
   updateHPUI();
-  updateCreditsUI();
+  if (!skipCredits) updateCreditsUI();
   updateSkillHUD();
   updateDeckUI();
 }
@@ -1360,15 +1505,21 @@ function applyEventEffect(ef, log, next) {
       log.push('何も起こりませんでした。');
       return next();
     case 'gain_cr': {
+      const prevCr = gameState.playerCredits;
       gameState.playerCredits += Number(p);
       log.push(`クレジット +${p} C`);
-      refreshEventHud();
+      refreshEventHud({ skipCredits: true });
+      playCreditCountUpSound();
+      animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
       return next();
     }
     case 'lose_cr': {
-      if (!debugState.infiniteCredits) gameState.playerCredits = max(0, gameState.playerCredits - Number(p));
+      const prevCr = gameState.playerCredits;
+      gameState.playerCredits = max(0, gameState.playerCredits - Number(p));
       log.push(`クレジット -${p} C`);
-      refreshEventHud();
+      refreshEventHud({ skipCredits: true });
+      playCreditCountUpSound();
+      animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
       return next();
     }
     case 'heal_hp': {
@@ -1418,24 +1569,52 @@ function applyEventEffect(ef, log, next) {
     case 'add_status_card': {
       // 規約R1：イベントで得る状態異常は永続（temporary: false）
       const [id, count] = parseIdCount(p);
-      for (let i = 0; i < count; i++) gameState.persistentDeck.push(createDeckEntry(id, false));
-      log.push(`「${getCardById(id)?.['カード名'] ?? id}」×${count} をデッキに永続追加`);
-      refreshEventHud();
-      return next();
+      const addedCards = [];
+      const baseCard = getCardById(id);
+      for (let i = 0; i < count; i++) {
+        gameState.persistentDeck.push(createDeckEntry(id, false));
+        if (baseCard) addedCards.push(baseCard);
+      }
+      mapHooks.onEncounter?.({ cardIds: [id] });
+      log.push(`「${baseCard?.['カード名'] ?? id}」×${count} をデッキに永続追加`);
+      refreshEventHud({ skipCredits: true });
+      playCenterAcquireCardsEffect(addedCards, {
+        title: '⚠️ 状態異常カード追加',
+        onDone: () => next(),
+      });
+      return undefined;
     }
     case 'gain_card_id': {
       const [id, count] = parseIdCount(p);
-      for (let i = 0; i < count; i++) gameState.persistentDeck.push(createDeckEntry(id, false));
-      log.push(`「${getCardById(id)?.['カード名'] ?? id}」×${count} を獲得`);
-      refreshEventHud();
-      return next();
+      const addedCards = [];
+      const baseCard = getCardById(id);
+      for (let i = 0; i < count; i++) {
+        gameState.persistentDeck.push(createDeckEntry(id, false));
+        if (baseCard) addedCards.push(baseCard);
+      }
+      mapHooks.onEncounter?.({ cardIds: [id] });
+      log.push(`「${baseCard?.['カード名'] ?? id}」×${count} を獲得`);
+      refreshEventHud({ skipCredits: true });
+      playCenterAcquireCardsEffect(addedCards, {
+        title: '🃏 カード獲得',
+        onDone: () => next(),
+      });
+      return undefined;
     }
     case 'gain_card_random': {
       const [rarity, countStr] = String(p).split(':');
       const picked = pickRandomDistinct(eventCardPool(rarity), max(1, Number(countStr) || 1));
       picked.forEach(c => gameState.persistentDeck.push(createDeckEntry(c.id, false)));
+      if (picked.length > 0) mapHooks.onEncounter?.({ cardIds: picked.map(c => c.id) });
       log.push(picked.length ? `カード「${picked.map(c => c['カード名']).join('」「')}」を獲得` : '獲得できるカードがありませんでした。');
-      refreshEventHud();
+      refreshEventHud({ skipCredits: true });
+      if (picked.length > 0) {
+        playCenterAcquireCardsEffect(picked, {
+          title: '🃏 カード獲得',
+          onDone: () => next(),
+        });
+        return undefined;
+      }
       return next();
     }
     case 'gain_card_choice': {
@@ -1454,6 +1633,7 @@ function applyEventEffect(ef, log, next) {
         onCancel: null,
         onSelect: (_, chosen) => {
           gameState.persistentDeck.push(createDeckEntry(chosen.id, false));
+          updateDeckUI();
           log.push(`カード「${chosen['カード名']}」を獲得`);
           refreshEventHud();
           next();
@@ -1467,10 +1647,15 @@ function applyEventEffect(ef, log, next) {
         log.push('獲得できるスキルがありませんでした。');
         return next();
       }
-      mapHooks.acquireSkill(sk, (ok, got) => {
-        log.push(ok ? `スキル「${(got || sk)['スキル名']}」を獲得` : `スキル「${sk['スキル名']}」の獲得を見送りました`);
-        refreshEventHud();
-        next();
+      playCenterAcquireSkillEffect(sk, {
+        title: '✨ イベント報酬 - スキル獲得',
+        onDone: () => {
+          mapHooks.acquireSkill(sk, (ok, got) => {
+            log.push(ok ? `スキル「${(got || sk)['スキル名']}」を獲得` : `スキル「${sk['スキル名']}」の獲得を見送りました`);
+            refreshEventHud({ skipCredits: true });
+            next();
+          });
+        },
       });
       return undefined;
     }
@@ -1538,9 +1723,17 @@ function applyEventEffect(ef, log, next) {
           sub: '複製するカードを1枚選んでください（キャンセル不可）',
           onPick: entry => {
             if (entry) {
+              const dupCard = getCardById(entry.cardId);
               gameState.persistentDeck.push(createDeckEntry(entry.cardId, false));
-              log.push(`カード「${getCardById(entry.cardId)?.['カード名']}」を複製`);
-              refreshEventHud();
+              log.push(`カード「${dupCard?.['カード名']}」を複製`);
+              refreshEventHud({ skipCredits: true });
+              if (dupCard) {
+                playCenterAcquireCardsEffect([dupCard], {
+                  title: '🧬 カード複製',
+                  onDone: () => step(),
+                });
+                return;
+              }
             }
             step();
           }
@@ -1568,8 +1761,14 @@ function applyEventEffect(ef, log, next) {
                 const replaced = createDeckEntry(to.id, false);
                 gameState.persistentDeck[idx] = replaced;
                 transformed.add(replaced.uid);
+                mapHooks.onEncounter?.({ cardIds: [to.id] });
                 log.push(`「${getCardById(entry.cardId)?.['カード名']}」→「${to['カード名']}」に変化`);
-                refreshEventHud();
+                refreshEventHud({ skipCredits: true });
+                playCenterAcquireCardsEffect([to], {
+                  title: '🔄 カード変化',
+                  onDone: () => step(),
+                });
+                return;
               }
             }
             step();
@@ -1600,13 +1799,48 @@ export function executeEventChoice(choice, onDone) {
   next();
 }
 
+function classifyEventEffectSegment(seg) {
+  const s = String(seg || '').trim();
+  if (!s || s === '何も起こらない') return 'neu';
+  if (
+    /-\d+\s*C(R)?/i.test(s)
+    || /HP\s*-/.test(s)
+    || /最大HP\s*-/.test(s)
+    || /永続追加/.test(s)
+    || /「(過負荷|ショート|バグ|ノイズ|呪い)[^」]*」/.test(s)
+    || /ダメージ/.test(s)
+  ) {
+    return 'neg';
+  }
+  if (
+    /\+\d+\s*C(R)?/i.test(s)
+    || /回復|獲得|削除|変化|複製|強化|最大HP\s*\+/.test(s)
+  ) {
+    return 'pos';
+  }
+  return 'neu';
+}
+
+function formatEventEffectHtml(effectText) {
+  return String(effectText || '')
+    .split('/')
+    .map((part) => {
+      const trimmed = part.trim();
+      const cls = classifyEventEffectSegment(trimmed);
+      return `<span class="fx-${cls}">${escHtml(trimmed)}</span>`;
+    })
+    .join('<span class="fx-sep">/</span>');
+}
+
 export function openEventScreen(node) {
+  playBgm('map');
   gameState.isMapMode = true;
   gameState.isBossStage = false;
   gameState.currentPhase = PHASE.MAIN;
   setDisp('map-screen', 'none');
   setDisp('shop-screen', 'none');
   setDisp('rest-screen', 'none');
+  stopRestBackground();
   setBattleHudVisible(false);
   setDisp('skill-hud', 'flex');
   setDisp('hp-display', 'block');
@@ -1622,8 +1856,8 @@ export function openEventScreen(node) {
   const resultBox = $('event-result-box');
   const proceedBtn = $('event-proceed-btn');
 
-  if (badgeEl) badgeEl.innerText = `${node.floor}F / ${ev.category}`;
-  if (titleEl) titleEl.innerText = `？ ${ev.title}`;
+  if (badgeEl) badgeEl.innerText = `EVENT NODE // ${node.floor}F - ${ev.category}`;
+  if (titleEl) titleEl.innerText = ev.title;
   if (descEl) descEl.innerText = ev.desc;
   if (resultBox) {
     resultBox.style.display = 'none';
@@ -1636,7 +1870,7 @@ export function openEventScreen(node) {
     grid.innerHTML = '';
     const completeChoice = msg => {
       if (gameState.activeEventState) gameState.activeEventState.resolved = true;
-      refreshEventHud();
+      refreshEventHud({ skipCredits: true });
       if (resultBox) {
         resultBox.innerText = msg;
         resultBox.style.display = 'block';
@@ -1647,21 +1881,41 @@ export function openEventScreen(node) {
     ev.choices.slice(0, 3).forEach(ch => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'event-choice-btn';
       const selectable = evalEventCondition(ch.condition) && evalEventEffectsFeasible(ch.effects);
+      btn.className = `t03-btn ${selectable ? '' : 'is-disabled'}`;
       btn.disabled = !selectable;
+      const lockHTML = selectable ? '' : '<span class="lock-badge">🔒 条件未達</span>';
       btn.innerHTML = `
-        <div style="font-weight:900;font-size:.93rem;color:#f5d0fe;line-height:1.35">${escHtml(ch.label)}</div>
-        <div style="font-size:.8rem;color:#e2e8f0;line-height:1.38">${escHtml(ch.effectText)}</div>
-        <div style="font-size:.74rem;font-weight:800;color:${selectable ? '#7dd3fc' : '#f87171'};margin-top:auto">${selectable ? '選択可能' : '条件を満たしていません'}</div>
+        <span class="circuit-wire"></span>
+        <div class="t03-btn-inner">
+          <div class="t03-label">
+            <span class="hex-node" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="currentColor" stroke-width="2.2" fill="rgba(0,240,255,0.12)"/>
+                <circle cx="12" cy="12" r="3" fill="currentColor"/>
+              </svg>
+            </span>
+            <span>${escHtml(ch.label)}</span>
+            ${lockHTML}
+          </div>
+          <div class="t03-plate">
+            <div>${formatEventEffectHtml(ch.effectText)}</div>
+          </div>
+        </div>
       `;
       btn.onclick = () => {
         if (resolved || btn.disabled) return;
         resolved = true;
-        playSelectSound();
-        Array.from(grid.children).forEach(el => { el.disabled = true; });
-        btn.style.borderColor = '#00ffff';
-        btn.style.boxShadow = '0 0 20px rgba(0, 255, 255, 0.45)';
+        playSE('normal_10');
+        Array.from(grid.children).forEach(el => {
+          el.disabled = true;
+          if (el === btn) {
+            el.classList.add('is-selected');
+            el.insertAdjacentHTML('afterbegin', '<span class="confirm-burst-ring"></span>');
+          } else if (!el.classList.contains('is-disabled')) {
+            el.classList.add('is-unselected');
+          }
+        });
         executeEventChoice(ch, completeChoice);
       };
       grid.appendChild(btn);
@@ -1671,6 +1925,7 @@ export function openEventScreen(node) {
   }
 
   setDisp('event-screen', 'flex');
+  startEventBackground(ev.bgType, $('event-bg-canvas'), gameState.renderQuality === 'lite');
 }
 
 function pickStageIndexFromPool(pool, lastIdx) {
@@ -1686,15 +1941,20 @@ export function handleMapNodeEnter(node) {
   gameState.currentMapFloor = node.floor;
   gameState.currentMapNodeType = node.type;
   $('stage-display').innerText = `${node.floor}F - ${String(node.type || 'normal').toUpperCase()}`;
-  const seMap = {
-    normal: 'node_normal',
-    hard: 'node_hard',
-    shop: 'node_shop',
-    rest: 'node_rest',
-    event: 'node_event',
-    boss: 'sonar_start'
-  };
-  playSE(seMap[node.type] || 'select');
+  
+  // カスタムSEによる難易度別ノード突入音の分岐
+  if (node.type === 'normal') {
+    playSE('boss_10');
+  } else if (node.type === 'hard') {
+    playSE('boss_09');
+  } else if (node.type === 'boss' || node.type === 'boss_part') {
+    // ボス戦突入時の boss_06（2連続再生）は loadStage -> triggerBossWarningTelop 側でWARNING演出と同期再生する
+    playSelectSound();
+  } else {
+    // shop, rest, event等その他のノード用
+    const seMap = { shop: 'node_shop', rest: 'node_rest', event: 'node_event' };
+    playSE(seMap[node.type] || 'select');
+  }
   renderMapScreen();
   mapHooks.scheduleStageTimer(() => {
     gameState.mapPendingNodeId = null;
@@ -1741,24 +2001,25 @@ let isLeavingRest = false;
 const leaveRestScreen = () => {
   if (isLeavingRest || gameState.isReturningToMap) return;
   isLeavingRest = true;
-  playSelectSound();
+  playSE('normal_10');
   setDisp('rest-screen', 'none');
+  stopRestBackground();
   gameState.activeRestState = null;
   completeCurrentMapNodeAndReturn();
 };
-$('rest-leave-top-btn').onclick = leaveRestScreen;
-$('rest-leave-bottom-btn').onclick = leaveRestScreen;
+if ($('rest-leave-bottom-btn')) $('rest-leave-bottom-btn').onclick = leaveRestScreen;
 
 $('event-proceed-btn').onclick = () => {
   if (gameState.isReturningToMap) return;
-  playSelectSound();
+  playSE('normal_10');
   setDisp('event-screen', 'none');
+  stopEventBackground();
   completeCurrentMapNodeAndReturn();
 };
 
 const leaveShopScreen = () => {
   if (gameState.isReturningToMap) return;
-  playSelectSound();
+  playSE('normal_10');
   setDisp('shop-screen', 'none');
   gameState.activeShopState = null;
   completeCurrentMapNodeAndReturn();
@@ -1766,10 +2027,10 @@ const leaveShopScreen = () => {
 $('shop-leave-top-btn').onclick = leaveShopScreen;
 $('shop-leave-bottom-btn').onclick = leaveShopScreen;
 $('btn-map-peek-boss').onclick = () => {
-  playSelectSound();
-  scrollToMapFloor(18, false);
+  playSE('normal_10');
+  scrollToMapFloor(mapCore.totalFloors, false);
 };
 $('btn-map-scroll-current').onclick = () => {
-  playSelectSound();
+  playSE('normal_10');
   scrollToMapActiveFloor(false);
 };

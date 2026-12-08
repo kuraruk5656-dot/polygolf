@@ -15,13 +15,6 @@ export const PHASE = {
   CLEARED: 'CLEARED',
 };
 
-export const debugState = {
-  infiniteEnergy: false,
-  infiniteUndo: false,
-  infiniteMulligan: false,
-  infiniteCredits: false,
-};
-
 /**
  * gameState の初期状態テンプレート（新規ラン・テスト・リセット時の基準値）
  */
@@ -38,6 +31,13 @@ export const defaultState = {
   runDifficulty: 1,
   activeUpgradeIds: [],
   seenStageIds: [],
+  runTotalFloors: 12,
+  runMapSeed: 0,
+  runContractId: null,
+  runBossRules: [],
+  runContractXpMult: 1,
+  freePlayRun: false,
+  retryCount: 0,
   currentTurn: 1,
   currentMapNodeId: null,
   currentMapFloor: 1,
@@ -157,6 +157,13 @@ export const defaultState = {
   // イベント（Phase 1 優先度1）
   seenEventIds: [],        // 同一依頼内でのイベント重複除外トラッキング用
   activeEventState: null,  // イベントモーダル展開中の一時状態（セーブ対象外）
+
+  // 解法履歴・リキャップ用（リザルト画面）
+  runPlayHistory: [],
+  currentStagePlayLog: [],
+
+  // ゲームオーバー演出からリザルト画面への遷移中フラグ
+  isGameOverTransitioning: false,
 };
 
 export const gameState = structuredClone ? structuredClone(defaultState) : JSON.parse(JSON.stringify(defaultState));
@@ -194,6 +201,7 @@ export const UNDO_SNAPSHOT_KEYS = [
   'stageCardsPlayedCount',
   'stageTempCardSeq',
   'activeObstacleSpecs',
+  'currentStagePlayLog',
 ];
 
 function cloneSnapshotValue(value) {

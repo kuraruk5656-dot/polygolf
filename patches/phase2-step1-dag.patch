@@ -1,0 +1,766 @@
+﻿diff --git a/src/battle-rules.js b/src/battle-rules.js
+index b1de539..61d32a9 100644
+--- a/src/battle-rules.js
++++ b/src/battle-rules.js
+@@ -10,20 +10,9 @@ import {
+   getDifficultyConfig,
+ } from './masters.js';
+ import { sRnd, shuffleArray } from './prng.js';
+-import {
+-  hasSkill,
+-  countSkill,
+-  getEffectiveMaxEnergy,
+-  getEffectiveMaxTurns,
+-  parseCardAttributes,
+-  createCardInstance,
+-  getInefficiencyCount,
+-  isZeroCostSkillActiveFor,
+-  getPreZeroCost,
+-  getEffectiveCost,
+-} from './ui-overlays.js';
+ import {
+   MAX_SKILLS,
++  MAX_HAND_IN_TURN,
+   PHASE,
+   debugState,
+   gameState,
+@@ -61,6 +50,154 @@ let ruleHooks = {
+   extractCardData: (u) => ({ ...u }),
+ };
+ 
++/**
++ * 所持スキルの個数を返す（0 のとき偽）。真偽判定にもスタック数の算出にもそのまま使える。
++ * 旧 countSkill は本関数へ統合済み。
++ */
++export const hasSkill = (id) => gameState.ownedSkills.filter((s) => s.id === id).length;
++
++export function getEffectiveMaxEnergy() {
++  const bonus = hasSkill(17) + hasSkill(18) + hasSkill(19) + hasSkill(20) + hasSkill(21) + hasSkill(22);
++  return 3 + bonus;
++}
++
++export function getEffectiveMaxTurns(baseMaxTurns) {
++  const stageData = getCurrentStageData();
++  const resolvedBase = Number.isFinite(Number(baseMaxTurns))
++    ? Number(baseMaxTurns)
++    : Number(stageData?.maxTurns ?? STAGE_DATA[0]?.maxTurns ?? 5);
++  const diffMod = Number(getDifficultyConfig(gameState.runDifficulty ?? 1)?.turnLimitMod || 0);
++  const supMod = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_09') ? 1 : 0;
++  const ruleMod = Array.isArray(gameState.bossActiveRules) && gameState.bossActiveRules.some(r => r.id === 'rule_16') ? -1 : 0;
++  const skillDelta = hasSkill(30) * 1 + hasSkill(31) * 2 - hasSkill(17) * 2;
++  return max(1, resolvedBase + diffMod + supMod + ruleMod + skillDelta);
++}
++
++export function getEndTurnHandLimit() {
++  const supBonus = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_25') ? 1 : 0;
++  return min(MAX_HAND_IN_TURN, max(1, 5 - hasSkill(21) + hasSkill(52) + supBonus));
++}
++
++export function parseJpNumber(str, fallback = 3) {
++  const match = (str || '').match(/[０-９0-9]+/);
++  if (!match) return fallback;
++  return parseInt(match[0].replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)), 10);
++}
++export function parseCardAttributes(base) {
++  const parsed = { ...base };
++  if (base?.discardGuard) {
++    parsed.discardGuard = { ...base.discardGuard };
++  }
++  const kind = parsed['種類'],
++  name = parsed['カード名'] || '',
++  eff = parsed['効果'] || '',
++  costStr = parsed['コスト'] || '0';
++  parsed.hasPierce = eff.includes('【貫通】');
++  parsed.hasHeal = eff.includes('【回復】');
++  parsed.hasDraw = eff.includes('【補充】');
++  parsed.hasLink = eff.includes('【連携】');
++  parsed.hasDestroy = /(?:【破壊】)+$/.test(eff.trim()) || Boolean(parsed.hasDestroy);
++  parsed.hasRampage = eff.includes('【暴走】');
++  parsed.isAllEnergy = costStr === '全エナジー';
++  parsed.isUnplayable = Boolean(parsed.unplayable) || costStr === '-';
++  parsed.baseCost = (parsed.isAllEnergy || parsed.isUnplayable) ? null : (parseInt(costStr, 10) || 0);
++  parsed.costDiscount = parsed.costDiscount || 0;
++  if (kind === '平行移動') {
++    parsed.type = 'translate';
++    if (!parsed.dirMode) {
++      if (name.includes('←→')) parsed.dirMode = 'horizontal';
++      else if (name.includes('↑↓') || name.includes('↓↑')) parsed.dirMode = 'vertical';
++      else parsed.dirMode = 'any';
++    }
++    if (parsed.id === 23 || name.includes('≦X') || name.includes('<=X')) {
++      parsed.distMode = 'x_max';
++      parsed.limit = null;
++    } else if (name.includes('≦') || name.includes('<=')) {
++      parsed.distMode = parsed.distMode || 'lte';
++      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
++    } else {
++      parsed.distMode = parsed.distMode || 'exact';
++      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
++    }
++  } else if (kind === '回転移動') {
++    parsed.type = 'rotate';
++    parsed.angle = parsed.angle ?? ((name.includes('180') || name.includes('１８０')) ? 180 : 90);
++  } else if (kind === '対称移動') {
++    parsed.type = 'reflect';
++    if (!parsed.axisType) {
++      if (/[―ー－-]/.test(name)) parsed.axisType = '-';
++      else if (/[｜|]/.test(name)) parsed.axisType = '|';
++      else if (/[／/]/.test(name)) parsed.axisType = '/';
++      else if (/[＼\\]/.test(name)) parsed.axisType = '\\';
++      else parsed.axisType = '|';
++    }
++  } else if (kind === '状態異常') {
++    parsed.type = 'status';
++  } else {
++    parsed.type = 'special';
++    parsed.specialType = parsed.id === 60 ? 'teleport' : 'other';
++  }
++  return parsed;
++}
++
++export const getCardMasterById = id => CARD_MASTER.find(c => c.id === id) || (console.warn('Unknown cardId:', id), CARD_MASTER[0]);
++
++export function createCardInstance(cardId, uidSuffix = '', entry = null) {
++  const resolvedId = entry?.cardId ?? cardId;
++  const base = getCardMasterById(resolvedId);
++  const parsed = parseCardAttributes(base);
++  parsed.cardId = resolvedId;
++  parsed.uid = entry?.uid || `card_${resolvedId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
++  parsed.temporary = Boolean(entry?.temporary);
++  parsed.tempKeywords = Array.isArray(entry?.tempKeywords) ? [...entry.tempKeywords] : [];
++  if (parsed.tempKeywords.includes('破壊') || parsed.tempKeywords.includes('【破壊】')) parsed.hasDestroy = true;
++  if (parsed.tempKeywords.includes('暴走') || parsed.tempKeywords.includes('【暴走】')) parsed.hasRampage = true;
++  parsed.costDiscount = 0;
++  return parsed;
++}
++
++export function getInefficiencyCount() {
++  return gameState.handCards.filter(c => c.userData.id === 102).length;
++}
++
++export function isZeroCostSkillActiveFor(cardData) {
++  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー' || cardData.isUnplayable || cardData['コスト'] === '-') return false;
++  if (hasSkill(34) && gameState.cardsPlayedThisTurn === 3) return true;
++  const turnNum = gameState.currentTurn;
++  const kind = cardData['種類'];
++  if (turnNum === 1) {
++    if (hasSkill(42) && kind === '平行移動' && !gameState.usedTranslateTurn1) return true;
++    if (hasSkill(43) && kind === '回転移動' && !gameState.usedRotateTurn1) return true;
++    if (hasSkill(44) && kind === '対称移動' && !gameState.usedReflectTurn1) return true;
++  }
++  return false;
++}
++
++export function getPreZeroCost(cardData) {
++  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
++  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
++  const turnNum = gameState.currentTurn;
++  const kind = cardData['種類'];
++  const base = cardData.baseCost !== undefined && cardData.baseCost !== null ? cardData.baseCost : (parseInt(cardData['コスト'], 10) || 0);
++  let discount = cardData.costDiscount || 0;
++  if (turnNum === 1 && kind === '特殊' && !gameState.usedSpecialTurn1) {
++    discount += hasSkill(33);
++  }
++  if (gameState.swingByCharges > 0 && (kind === '平行移動' || kind === '対称移動')) {
++    discount += gameState.swingByCharges;
++  }
++  const penalty = cardData.id !== 102 ? getInefficiencyCount() : 0;
++  return max(0, base - discount + penalty);
++}
++
++export function getEffectiveCost(cardData) {
++  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
++  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
++  const afterAddSub = getPreZeroCost(cardData);
++  if (isZeroCostSkillActiveFor(cardData)) return 0;
++  return afterAddSub;
++}
++
+ export function bindBattleRuleHooks(hooks) {
+   Object.assign(ruleHooks, hooks);
+ }
+@@ -241,7 +378,29 @@ export function initDeck() {
+ }
+ 
+ /**
+- * ハード・ボス戦に適用されている特殊条件ID（rule_01〜rule_32）の有無を共通判定する
++ * ステージ開始時の特殊条件を一元的に割り当てる（ラストノード＝ボス／ハード／ノーマル共通）。
++ * - ボス（ラストノード）: 難易度の bossRuleCount 個を抽選（難易度0は0個）
++ * - ハード: 1個を抽選
++ * - その他: 特殊条件なし
++ * リトライ時は既存の抽選結果を維持する（ボスのみ、未抽選の場合は抽選する）。
++ * @param {{ isBoss: boolean, nodeType?: string, isRetry?: boolean }} opts
++ * @returns {Array} 適用された特殊条件
++ */
++export function assignStageSpecialRules({ isBoss, nodeType, isRetry = false }) {
++  const current = Array.isArray(gameState.bossActiveRules) ? gameState.bossActiveRules : [];
++  if (isBoss) {
++    if (isRetry && current.length > 0) return current;
++    gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
++  } else if (nodeType === 'hard') {
++    if (!isRetry) gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
++  } else if (!isRetry) {
++    gameState.bossActiveRules = [];
++  }
++  return gameState.bossActiveRules;
++}
++
++/**
++ * ハード・ボス戦に適用されている特殊条件IDの有無を共通判定する
+  */
+ export function hasActiveStageRule(id) {
+   const rules = gameState.bossActiveRules;
+@@ -389,31 +548,31 @@ export function getTurnStartDrawCount(turnNum, logs = []) {
+   let count = turnNum === 1 ? 5 : 1;
+   const effectiveMaxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
+   if (turnNum === 1 && hasSkill(1)) {
+-    count += 2 * countSkill(1);
++    count += 2 * hasSkill(1);
+     ruleHooks.flashSkillHUD(1);
+   }
+   if (turnNum >= 1 && turnNum <= 5 && hasSkill(2)) {
+-    count += 1 * countSkill(2);
++    count += 1 * hasSkill(2);
+     ruleHooks.flashSkillHUD(2);
+   }
+   if (turnNum > effectiveMaxTurns && hasSkill(3)) {
+-    count += 2 * countSkill(3);
++    count += 2 * hasSkill(3);
+     ruleHooks.flashSkillHUD(3);
+   }
+   if (hasSkill(50) && gameState.handCards.some((c) => c.userData['種類'] === '状態異常')) {
+-    count += 1 * countSkill(50);
++    count += 1 * hasSkill(50);
+     ruleHooks.flashSkillHUD(50);
+     logs.push('【アンチウイルス】ドロー+1');
+   }
+   if (hasSkill(54)) {
+     const emptySlots = max(0, MAX_SKILLS - gameState.ownedSkills.length);
+     if (emptySlots > 0) {
+-      count += emptySlots * countSkill(54);
++      count += emptySlots * hasSkill(54);
+       ruleHooks.flashSkillHUD(54);
+     }
+   }
+   if (hasSkill(60) && gameState.currentHP === 1) {
+-    count += 2 * countSkill(60);
++    count += 2 * hasSkill(60);
+     ruleHooks.flashSkillHUD(60);
+   }
+   return count;
+@@ -422,7 +581,7 @@ export function getTurnStartDrawCount(turnNum, logs = []) {
+ export function applyTurn1StockSkills(logs = []) {
+   if (gameState.isTutorialMode) return;
+   const spawnTempCard = (skillId, label, makeCardFn) => {
+-    const n = countSkill(skillId);
++    const n = hasSkill(skillId);
+     if (!n) return;
+     for (let i = 0; i < n; i++) {
+       const inst = makeCardFn(i);
+@@ -462,7 +621,7 @@ export function onCardDestroyed(cardData) {
+   gameState.destroyCounter++;
+   ruleHooks.updateSkillHUD();
+   if (hasSkill(4) && gameState.destroyCounter % 3 === 0) {
+-    const drawCount = countSkill(4);
++    const drawCount = hasSkill(4);
+     let drawn = 0;
+     for (let i = 0; i < drawCount; i++) {
+       if (ruleHooks.drawCard()) drawn++;
+@@ -474,7 +633,7 @@ export function onCardDestroyed(cardData) {
+     }
+   }
+   if (hasSkill(51) && cardData && cardData['種類'] === '状態異常') {
+-    const gain = countSkill(51);
++    const gain = hasSkill(51);
+     if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+       gameState.currentEnergy += gain;
+       ruleHooks.updateEnergyUI();
+@@ -527,7 +686,7 @@ export function triggerLinkEffect(logs = []) {
+   ruleHooks.spawnLinkParticles(chosen);
+   ruleHooks.playLinkSound();
+   if (hasSkill(47)) {
+-    const cCount = countSkill(47);
++    const cCount = hasSkill(47);
+     let drawn = 0;
+     for (let i = 0; i < cCount; i++) {
+       if (ruleHooks.drawCard(logs)) drawn++;
+@@ -594,7 +753,7 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
+   if (kind === '回転移動') {
+     gameState.usedRotateThisTurn = true;
+     if (hasSkill(36)) {
+-      gameState.swingByCharges += countSkill(36);
++      gameState.swingByCharges += hasSkill(36);
+       ruleHooks.flashSkillHUD(36);
+       extraLogs.push(`【スイングバイ】次の平行/対称コスト-${gameState.swingByCharges}`);
+     }
+@@ -609,7 +768,7 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
+       if (drawn) extraLogs.push('【ミラードロー】1枚ドロー');
+     }
+     if (hasSkill(39) && sRnd() < 0.5) {
+-      const gain = countSkill(39);
++      const gain = hasSkill(39);
+       if (!gameState.isTutorialMode && !debugState.infiniteEnergy) {
+         gameState.currentEnergy += gain;
+         ruleHooks.updateEnergyUI();
+@@ -626,7 +785,7 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
+     gameState.usedReflectThisTurn
+   ) {
+     gameState.usedTrinityThisTurn = true;
+-    const healed = ruleHooks.healHP(3 * countSkill(38));
++    const healed = ruleHooks.healHP(3 * hasSkill(38));
+     ruleHooks.flashSkillHUD(38);
+     extraLogs.push(`【トリニティー】HP+${healed}`);
+   }
+@@ -701,7 +860,7 @@ export function applyStageStartRuleAndSkillInjections(logs = []) {
+   if (gameState.isTutorialMode) return logs;
+   const injectIds = [];
+ 
+-  const overloadStacks = countSkill(22);
++  const overloadStacks = hasSkill(22);
+   if (overloadStacks > 0) {
+     for (let i = 0; i < overloadStacks; i++) {
+       injectIds.push(106, 106);
+@@ -861,7 +1020,7 @@ export function evaluateTurnEndRules() {
+     }
+   }
+   if (!gameState.isTutorialMode && hasSkill(18) && !gameState.energyUsedThisTurn) {
+-    const dmg = 2 * countSkill(18);
++    const dmg = 2 * hasSkill(18);
+     ruleHooks.damageHP(dmg);
+     ruleHooks.flashSkillHUD(18);
+     turnEndLogs.push(`【クロックアップ】エナジー未使用で${dmg}ダメージ`);
+@@ -872,7 +1031,7 @@ export function evaluateTurnEndRules() {
+   if (!gameState.isTutorialMode && currentTurn >= maxTurns) {
+     let overtimeDmg = 1;
+     if (hasSkill(19)) {
+-      const stacks = countSkill(19);
++      const stacks = hasSkill(19);
+       let extra = 0;
+       for (let i = 0; i < stacks; i++) {
+         if (sRnd() < 0.5) extra++;
+@@ -925,13 +1084,13 @@ export function calculateStageClearRewards() {
+       const remTurns = effectiveMaxTurns - clearedTurn;
+       let baseHeal = max(1, M.floor(remTurns * 0.3));
+       if (hasSkill(53)) {
+-        baseHeal += countSkill(53);
++        baseHeal += hasSkill(53);
+         ruleHooks.flashSkillHUD(53);
+       }
+       clearHealData = { remTurns, baseHeal };
+     }
+     if (hasSkill(26)) {
+-      const reloadAdd = countSkill(26);
++      const reloadAdd = hasSkill(26);
+       gameState.totalMulliganCount += reloadAdd;
+       ruleHooks.updateMulliganUI();
+       ruleHooks.flashSkillHUD(26);
+diff --git a/src/battle-view.js b/src/battle-view.js
+index 870ac58..00ea53e 100644
+--- a/src/battle-view.js
++++ b/src/battle-view.js
+@@ -18,7 +18,6 @@ import {
+   stopMoveBassSound,
+ } from './audio.js';
+ import {
+-  getEffectiveCost,
+   getRarityLabel,
+   hideKwTooltip,
+   show3dKwTooltip,
+@@ -43,6 +42,7 @@ import {
+   isValidTranslateVector,
+   canPlayCardNow,
+   getCardCostDisplayState,
++  getEffectiveCost,
+ } from './battle-rules.js';
+ import {
+   PHASE,
+diff --git a/src/main.js b/src/main.js
+index 0413a52..22cb978 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -33,20 +33,10 @@ import {
+ } from './audio.js';
+ import {
+   bindUiOverlayHooks,
+-  hasSkill,
+-  countSkill,
+-  getEffectiveMaxEnergy,
+-  getEffectiveMaxTurns,
+   updateTurnUI,
+-  getEndTurnHandLimit,
+   updateCreditsUI,
+   flashSkillHUD,
+   updateSkillHUD,
+-  parseCardAttributes,
+-  createCardInstance,
+-  getInefficiencyCount,
+-  isZeroCostSkillActiveFor,
+-  getEffectiveCost,
+   updateDeckUI,
+   updateHPUI,
+   healHP,
+@@ -132,6 +122,7 @@ import {
+   hasActiveStageRule,
+   hasBossRule,
+   pickBossSpecialRules,
++  assignStageSpecialRules,
+   getTurnStartDrawCount,
+   applyTurn1StockSkills,
+   applyStageStartRuleAndSkillInjections,
+@@ -145,6 +136,15 @@ import {
+   processTurnStartStatusCards,
+   evaluateTurnEndRules,
+   calculateStageClearRewards,
++  hasSkill,
++  getEffectiveMaxEnergy,
++  getEffectiveMaxTurns,
++  getEndTurnHandLimit,
++  parseCardAttributes,
++  createCardInstance,
++  getInefficiencyCount,
++  isZeroCostSkillActiveFor,
++  getEffectiveCost,
+ } from './battle-rules.js';
+ import {
+   MAX_HAND_IN_TURN,
+@@ -632,7 +632,7 @@ function showStageClear() {
+         const rewards = [];
+         if (clearHealData) {
+           const { remTurns, baseHeal } = clearHealData;
+-          const getCurrentPlannedHeal = () => baseHeal + countSkill(12);
++          const getCurrentPlannedHeal = () => baseHeal + hasSkill(12);
+           rewards.push({
+             icon: '❤️',
+             getLabel: () => `HP回復 +${getCurrentPlannedHeal()}`,
+@@ -645,7 +645,7 @@ function showStageClear() {
+               const overflowHeal = max(0, currentTotalHeal - missingHP);
+               healHP(baseHeal, false);
+               if (hasSkill(58) && overflowHeal > 0) {
+-                const bonusCredit = overflowHeal * 10 * countSkill(58);
++                const bonusCredit = overflowHeal * 10 * hasSkill(58);
+                 gameState.playerCredits += bonusCredit;
+                 updateCreditsUI();
+                 flashSkillHUD(58);
+@@ -1283,19 +1283,13 @@ function loadStage(stageIdx, isRetry = false) {
+   gameState.isBossStage = !!stage.isBoss;
+   if (gameState.isBossStage) {
+     finalizeRunAndRecordResult(true);
+-    if (!isRetry && (!Array.isArray(gameState.bossActiveRules) || gameState.bossActiveRules.length === 0)) {
+-      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
+-    }
++    assignStageSpecialRules({ isBoss: true, isRetry });
+     stage = getCurrentStageData();
+     gameState.bossMaxHP = stage.bossMaxHP || 10;
+     gameState.bossCurrentHP = gameState.bossMaxHP;
+     gameState.bossSpawnCountdown = stage.spawnIntervalTurns || 3;
+-  } else if (gameState.currentMapNodeType === 'hard') {
+-    if (!isRetry) {
+-      gameState.bossActiveRules = pickBossSpecialRules(undefined, 'hard');
+-    }
+-  } else if (!isRetry) {
+-    gameState.bossActiveRules = [];
++  } else {
++    assignStageSpecialRules({ isBoss: false, nodeType: gameState.currentMapNodeType, isRetry });
+   }
+   $('stage-display').innerText = formatStageHeaderLabel(stage);
+   updateTurnUI();
+@@ -1344,7 +1338,7 @@ function loadStage(stageIdx, isRetry = false) {
+   resetStageSkillFlags();
+   const startLogs = [];
+   if (hasSkill(11)) {
+-    const healed = healHP(countSkill(11), true);
++    const healed = healHP(hasSkill(11), true);
+     flashSkillHUD(11);
+     if (healed > 0) startLogs.push(`【クイックリペア】HP+${healed}`);
+   }
+@@ -1354,7 +1348,7 @@ function loadStage(stageIdx, isRetry = false) {
+   updateSkillHUD();
+   gameState.currentEnergy = getEffectiveMaxEnergy();
+   if (hasSkill(60) && gameState.currentHP === 1) {
+-    gameState.currentEnergy += countSkill(60);
++    gameState.currentEnergy += hasSkill(60);
+     flashSkillHUD(60);
+     startLogs.push('【デッドライン】エナジー+1');
+   }
+@@ -1405,7 +1399,7 @@ function loadStage(stageIdx, isRetry = false) {
+   const initialDrawCount = getTurnStartDrawCount(1, startLogs);
+   for (let i = 0; i < initialDrawCount; i++) drawCard(startLogs);
+   applyTurn1StockSkills(startLogs);
+-  if (!gameState.isBossStage && gameState.currentMapNodeType === 'hard' && gameState.bossActiveRules.length > 0) {
++  if ((gameState.isBossStage || gameState.currentMapNodeType === 'hard') && gameState.bossActiveRules.length > 0) {
+     const names = gameState.bossActiveRules.map(r => r['ルール名'] || r.name).join('・');
+     startLogs.unshift(`⚠️ 特殊条件【${names}】発動`);
+   }
+@@ -2099,10 +2093,9 @@ function handleCardClick(clicked) {
+   const u = clicked.userData;
+   if (u.type === 'status' || u['種類'] === '状態異常') {
+     gameState.selectedPanel = null;
+-    gameState.pendingSpecialExec = { card: clicked, isStatusPlay: true };
+-    gameState.currentPhase = PHASE.CONFIRM_CARD;
+-    showConfirmCardActionUI('状態異常を使用する（確定）');
+-    showMessage(`状態異常「${u['カード名']}」を使用しますか？確定ボタンを押してください`);
++    // 1ステップ確定：クリックで即時に解除（使用）処理を実行する
++    gameState.pendingSpecialExec = null;
++    executeSpecialOrStatusCard(clicked, null, { isStatusPlay: true });
+     return;
+   }
+   if (u['種類'] === '特殊') {
+@@ -2441,13 +2434,13 @@ function executeNextTurn() {
+   gameState.currentEnergy = getEffectiveMaxEnergy() + carry;
+   if (carry > 0) turnEndLogs.push(`【バッテリーブースト】エナジー+${carry}持ち越し`);
+   if (!gameState.isTutorialMode && hasSkill(23) && newTurn % 3 === 0) {
+-    const gain = countSkill(23);
++    const gain = hasSkill(23);
+     gameState.currentEnergy += gain;
+     flashSkillHUD(23);
+     turnEndLogs.push(`【リアクターブースト】エナジー+${gain}`);
+   }
+   if (!gameState.isTutorialMode && hasSkill(60) && gameState.currentHP === 1) {
+-    const gain = countSkill(60);
++    const gain = hasSkill(60);
+     gameState.currentEnergy += gain;
+     flashSkillHUD(60);
+     turnEndLogs.push(`【デッドライン】エナジー+${gain}`);
+@@ -2619,7 +2612,8 @@ function startLastNodeBattle() {
+   if (!curStage || curStage.nodeType !== 'boss') {
+     selectStageIdForNode({ type: 'boss', floor: gameState.currentMapFloor || 18 }, mapCore.totalFloors || 18);
+   }
+-  gameState.bossActiveRules = pickBossSpecialRules(undefined, 'boss');
++  // 特殊条件の抽選は loadStage 内の assignStageSpecialRules に一本化（二重抽選で乱数列がずれるのを防ぐ）
++  gameState.bossActiveRules = [];
+   loadStage(gameState.currentStageIdx, false);
+   showMessage('👹 ラストノード（ボス戦）開始！ゴール達成でボスにダメージを与えよう！');
+ }
+diff --git a/src/map-screens.js b/src/map-screens.js
+index 4d6345c..0b9b29c 100644
+--- a/src/map-screens.js
++++ b/src/map-screens.js
+@@ -24,10 +24,10 @@ import {
+ } from './masters.js';
+ import {
+   selectStageIdForNode,
++  hasSkill,
++  createCardInstance,
+ } from './battle-rules.js';
+ import {
+-  hasSkill,
+-  countSkill,
+   updateCreditsUI,
+   flashSkillHUD,
+   updateSkillHUD,
+@@ -48,7 +48,6 @@ import {
+   openCardRewardSequence,
+   openCardSelectModal,
+   drawRandomCardChoices,
+-  createCardInstance,
+ } from './ui-overlays.js';
+ 
+ const $ = id => document.getElementById(id), M = Math, max = M.max;
+@@ -1032,7 +1031,7 @@ export function renderRestScreen() {
+   const hasMastery = hasSkill(59);
+   const ratio = hasMastery ? 0.5 : 0.3;
+   const baseHeal = max(1, M.floor(gameState.maxHP * ratio));
+-  const totalHeal = baseHeal + (hasSkill(12) ? countSkill(12) : 0);
++  const totalHeal = baseHeal + (hasSkill(12) ? hasSkill(12) : 0);
+   const options = [
+     {
+       id: 'restore',
+diff --git a/src/ui-overlays.js b/src/ui-overlays.js
+index e5eb5d3..2659342 100644
+--- a/src/ui-overlays.js
++++ b/src/ui-overlays.js
+@@ -14,6 +14,16 @@ import {
+   playHealSound,
+   playDamageSound,
+ } from './audio.js';
++import {
++  hasSkill,
++  getEffectiveMaxEnergy,
++  getEffectiveMaxTurns,
++  getEndTurnHandLimit,
++  parseCardAttributes,
++  createCardInstance,
++  getEffectiveCost,
++  getCurrentStageData,
++} from './battle-rules.js';
+ import {
+   MAX_HAND_IN_TURN,
+   MAX_SKILLS,
+@@ -58,26 +68,6 @@ export function getRarityLabel(rar) {
+   return r.toUpperCase();
+ }
+ 
+-export const hasSkill = id => gameState.ownedSkills.some(s => s.id === id);
+-export const countSkill = id => gameState.ownedSkills.filter(s => s.id === id).length;
+-
+-export function getEffectiveMaxEnergy() {
+-  const bonus = countSkill(17) + countSkill(18) + countSkill(19) + countSkill(20) + countSkill(21) + countSkill(22);
+-  return 3 + bonus;
+-}
+-
+-export function getEffectiveMaxTurns(baseMaxTurns) {
+-  const stageData = overlayHooks.getCurrentStageData?.();
+-  const resolvedBase = Number.isFinite(Number(baseMaxTurns))
+-    ? Number(baseMaxTurns)
+-    : Number(stageData?.maxTurns ?? STAGE_DATA[0]?.maxTurns ?? 5);
+-  const diffMod = Number(getDifficultyConfig(gameState.runDifficulty ?? 1)?.turnLimitMod || 0);
+-  const supMod = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_09') ? 1 : 0;
+-  const ruleMod = Array.isArray(gameState.bossActiveRules) && gameState.bossActiveRules.some(r => r.id === 'rule_16') ? -1 : 0;
+-  const skillDelta = countSkill(30) * 1 + countSkill(31) * 2 - countSkill(17) * 2;
+-  return max(1, resolvedBase + diffMod + supMod + ruleMod + skillDelta);
+-}
+-
+ export function updateTurnUI() {
+   const turnEl = $('turn-count');
+   if (turnEl) turnEl.innerText = gameState.currentTurn;
+@@ -93,11 +83,6 @@ export function updateTurnUI() {
+   if (turnDispEl) turnDispEl.classList.toggle('turn-overtime', gameState.currentTurn > effectiveMax);
+ }
+ 
+-export function getEndTurnHandLimit() {
+-  const supBonus = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_25') ? 1 : 0;
+-  return min(MAX_HAND_IN_TURN, max(1, 5 - countSkill(21) + countSkill(52) + supBonus));
+-}
+-
+ export function updateCreditsUI() {
+   const disp = debugState.infiniteCredits ? '∞' : gameState.playerCredits;
+   const el = $('credit-count');
+@@ -185,129 +170,6 @@ $('toast-close-btn').onclick = () => {
+   }
+ };
+ 
+-export function parseJpNumber(str, fallback = 3) {
+-  const match = (str || '').match(/[０-９0-9]+/);
+-  if (!match) return fallback;
+-  return parseInt(match[0].replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)), 10);
+-}
+-
+-export function parseCardAttributes(base) {
+-  const parsed = { ...base };
+-  if (base?.discardGuard) {
+-    parsed.discardGuard = { ...base.discardGuard };
+-  }
+-  const kind = parsed['種類'],
+-  name = parsed['カード名'] || '',
+-  eff = parsed['効果'] || '',
+-  costStr = parsed['コスト'] || '0';
+-  parsed.hasPierce = eff.includes('【貫通】');
+-  parsed.hasHeal = eff.includes('【回復】');
+-  parsed.hasDraw = eff.includes('【補充】');
+-  parsed.hasLink = eff.includes('【連携】');
+-  parsed.hasDestroy = /(?:【破壊】)+$/.test(eff.trim()) || Boolean(parsed.hasDestroy);
+-  parsed.hasRampage = eff.includes('【暴走】');
+-  parsed.isAllEnergy = costStr === '全エナジー';
+-  parsed.isUnplayable = Boolean(parsed.unplayable) || costStr === '-';
+-  parsed.baseCost = (parsed.isAllEnergy || parsed.isUnplayable) ? null : (parseInt(costStr, 10) || 0);
+-  parsed.costDiscount = parsed.costDiscount || 0;
+-  if (kind === '平行移動') {
+-    parsed.type = 'translate';
+-    if (!parsed.dirMode) {
+-      if (name.includes('←→')) parsed.dirMode = 'horizontal';
+-      else if (name.includes('↑↓') || name.includes('↓↑')) parsed.dirMode = 'vertical';
+-      else parsed.dirMode = 'any';
+-    }
+-    if (parsed.id === 23 || name.includes('≦X') || name.includes('<=X')) {
+-      parsed.distMode = 'x_max';
+-      parsed.limit = null;
+-    } else if (name.includes('≦') || name.includes('<=')) {
+-      parsed.distMode = parsed.distMode || 'lte';
+-      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
+-    } else {
+-      parsed.distMode = parsed.distMode || 'exact';
+-      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
+-    }
+-  } else if (kind === '回転移動') {
+-    parsed.type = 'rotate';
+-    parsed.angle = parsed.angle ?? ((name.includes('180') || name.includes('１８０')) ? 180 : 90);
+-  } else if (kind === '対称移動') {
+-    parsed.type = 'reflect';
+-    if (!parsed.axisType) {
+-      if (/[―ー－-]/.test(name)) parsed.axisType = '-';
+-      else if (/[｜|]/.test(name)) parsed.axisType = '|';
+-      else if (/[／/]/.test(name)) parsed.axisType = '/';
+-      else if (/[＼\\]/.test(name)) parsed.axisType = '\\';
+-      else parsed.axisType = '|';
+-    }
+-  } else if (kind === '状態異常') {
+-    parsed.type = 'status';
+-  } else {
+-    parsed.type = 'special';
+-    parsed.specialType = parsed.id === 60 ? 'teleport' : 'other';
+-  }
+-  return parsed;
+-}
+-
+-export const getCardMasterById = id => CARD_MASTER.find(c => c.id === id) || (console.warn('Unknown cardId:', id), CARD_MASTER[0]);
+-
+-export { createDeckEntry };
+-
+-export function createCardInstance(cardId, uidSuffix = '', entry = null) {
+-  const resolvedId = entry?.cardId ?? cardId;
+-  const base = getCardMasterById(resolvedId);
+-  const parsed = parseCardAttributes(base);
+-  parsed.cardId = resolvedId;
+-  parsed.uid = entry?.uid || `card_${resolvedId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
+-  parsed.temporary = Boolean(entry?.temporary);
+-  parsed.tempKeywords = Array.isArray(entry?.tempKeywords) ? [...entry.tempKeywords] : [];
+-  if (parsed.tempKeywords.includes('破壊') || parsed.tempKeywords.includes('【破壊】')) parsed.hasDestroy = true;
+-  if (parsed.tempKeywords.includes('暴走') || parsed.tempKeywords.includes('【暴走】')) parsed.hasRampage = true;
+-  parsed.costDiscount = 0;
+-  return parsed;
+-}
+-
+-export function getInefficiencyCount() {
+-  return gameState.handCards.filter(c => c.userData.id === 102).length;
+-}
+-
+-export function isZeroCostSkillActiveFor(cardData) {
+-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー' || cardData.isUnplayable || cardData['コスト'] === '-') return false;
+-  if (hasSkill(34) && gameState.cardsPlayedThisTurn === 3) return true;
+-  const turnNum = gameState.currentTurn;
+-  const kind = cardData['種類'];
+-  if (turnNum === 1) {
+-    if (hasSkill(42) && kind === '平行移動' && !gameState.usedTranslateTurn1) return true;
+-    if (hasSkill(43) && kind === '回転移動' && !gameState.usedRotateTurn1) return true;
+-    if (hasSkill(44) && kind === '対称移動' && !gameState.usedReflectTurn1) return true;
+-  }
+-  return false;
+-}
+-
+-export function getPreZeroCost(cardData) {
+-  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
+-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
+-  const turnNum = gameState.currentTurn;
+-  const kind = cardData['種類'];
+-  const base = cardData.baseCost !== undefined && cardData.baseCost !== null ? cardData.baseCost : (parseInt(cardData['コスト'], 10) || 0);
+-  let discount = cardData.costDiscount || 0;
+-  if (turnNum === 1 && kind === '特殊' && !gameState.usedSpecialTurn1) {
+-    discount += countSkill(33);
+-  }
+-  if (gameState.swingByCharges > 0 && (kind === '平行移動' || kind === '対称移動')) {
+-    discount += gameState.swingByCharges;
+-  }
+-  const penalty = cardData.id !== 102 ? getInefficiencyCount() : 0;
+-  return max(0, base - discount + penalty);
+-}
+-
+-export function getEffectiveCost(cardData) {
+-  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
+-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
+-  const afterAddSub = getPreZeroCost(cardData);
+-  if (isZeroCostSkillActiveFor(cardData)) return 0;
+-  return afterAddSub;
+-}
+-
+ export function updateDeckUI() {
+   if (gameState.isMapMode) {
+     $('deck-count').innerText = gameState.persistentDeck.length;
+@@ -350,7 +212,7 @@ export function healHP(amount, silent = false) {
+     updateHPUI();
+     return 0;
+   }
+-  const boost = countSkill(12);
++  const boost = hasSkill(12);
+   if (boost > 0) flashSkillHUD(12);
+   const totalHeal = amount + boost;
+   const prev = gameState.currentHP;

@@ -4,21 +4,43 @@ import {
   SKILL_MASTER,
   KEYWORD_MASTER,
   STAGE_DATA,
+  EUCLID_DIALOGUE_MASTER,
   getDifficultyConfig,
 } from './masters.js';
+import {
+  loadProfileFromStorage,
+  getProfileRankInfo,
+} from './save-profile.js';
+import {
+  EuclidMeridianAvatar,
+  EXPRESSIONS,
+} from './euclid-avatar.js';
 import {
   sRnd,
 } from './prng.js';
 import {
+  playSE,
+  playSound,
   playSelectSound,
   playHealSound,
   playDamageSound,
+  playDestroySound,
+  playRewardModalOpenSound,
 } from './audio.js';
+import {
+  getSkillCount,
+  getEffectiveMaxEnergy,
+  getEffectiveMaxTurns,
+  getEndTurnHandLimit,
+  parseCardAttributes,
+  createCardInstance,
+  getEffectiveCost,
+  getCurrentStageData,
+} from './battle-rules.js';
 import {
   MAX_HAND_IN_TURN,
   MAX_SKILLS,
   PHASE,
-  debugState,
   gameState,
   createDeckEntry,
   normalizeDeckEntries,
@@ -37,7 +59,8 @@ const overlayHooks = {
   acquireSkill: () => {},
   revertSkillOnLoss: () => {},
   applySkillImmediateOnGain: () => {},
-  updateDebugDropRateUI: () => {},
+  onHudSync: () => {},
+  canOverrideMulliganRule: null,
   getCardPool: () => CARD_MASTER.filter(c => c['種類'] !== '状態異常'),
   getSkillPool: () => SKILL_MASTER,
   createCyberCardTexture: null,
@@ -45,7 +68,20 @@ const overlayHooks = {
   getUiCamera: () => null,
   spawnHpHealParticles: null,
   spawnEnergyGainParticles: null,
+  spawnRewardCardToDeckOrb: null,
+  onEncounter: () => {},
 };
+
+let hudSyncDepth = 0;
+function notifyHudSync(channel) {
+  if (hudSyncDepth > 0) return;
+  hudSyncDepth++;
+  try {
+    overlayHooks.onHudSync?.(channel);
+  } finally {
+    hudSyncDepth--;
+  }
+}
 
 export function bindUiOverlayHooks(hooks) {
   Object.assign(overlayHooks, hooks);
@@ -58,24 +94,12 @@ export function getRarityLabel(rar) {
   return r.toUpperCase();
 }
 
-export const hasSkill = id => gameState.ownedSkills.some(s => s.id === id);
-export const countSkill = id => gameState.ownedSkills.filter(s => s.id === id).length;
-
-export function getEffectiveMaxEnergy() {
-  const bonus = countSkill(17) + countSkill(18) + countSkill(19) + countSkill(20) + countSkill(21) + countSkill(22);
-  return 3 + bonus;
-}
-
-export function getEffectiveMaxTurns(baseMaxTurns) {
+export function isBattleTurnOvertime() {
+  if (gameState.isTutorialMode || gameState.isMapMode || gameState.currentPhase === PHASE.CLEARED) return false;
   const stageData = overlayHooks.getCurrentStageData?.();
-  const resolvedBase = Number.isFinite(Number(baseMaxTurns))
-    ? Number(baseMaxTurns)
-    : Number(stageData?.maxTurns ?? STAGE_DATA[0]?.maxTurns ?? 5);
-  const diffMod = Number(getDifficultyConfig(gameState.runDifficulty ?? 1)?.turnLimitMod || 0);
-  const supMod = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_09') ? 1 : 0;
-  const ruleMod = Array.isArray(gameState.bossActiveRules) && gameState.bossActiveRules.some(r => r.id === 'rule_16') ? -1 : 0;
-  const skillDelta = countSkill(30) * 1 + countSkill(31) * 2 - countSkill(17) * 2;
-  return max(1, resolvedBase + diffMod + supMod + ruleMod + skillDelta);
+  if (!stageData || stageData.maxTurns === undefined || stageData.maxTurns === null) return false;
+  const effectiveMax = getEffectiveMaxTurns(stageData.maxTurns);
+  return Number.isFinite(effectiveMax) && gameState.currentTurn > effectiveMax;
 }
 
 export function updateTurnUI() {
@@ -90,20 +114,63 @@ export function updateTurnUI() {
   }
   const effectiveMax = getEffectiveMaxTurns(overlayHooks.getCurrentStageData().maxTurns);
   if (maxTurnEl) maxTurnEl.innerText = effectiveMax;
-  if (turnDispEl) turnDispEl.classList.toggle('turn-overtime', gameState.currentTurn > effectiveMax);
+  const isOvertime = gameState.currentTurn > effectiveMax;
+  if (turnDispEl) turnDispEl.classList.toggle('turn-overtime', isOvertime);
+  const commBox = $('euclid-comm-box');
+  if (isOvertime && commBox && commBox.classList.contains('layout-battle') && commBox.style.display !== 'none') {
+    applyEuclidBoxExpression('FEAR');
+  }
 }
 
-export function getEndTurnHandLimit() {
-  const supBonus = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_25') ? 1 : 0;
-  return min(MAX_HAND_IN_TURN, max(1, 5 - countSkill(21) + countSkill(52) + supBonus));
+let creditCountAnimId = null;
+
+function stopCreditCountAnim() {
+  if (creditCountAnimId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(creditCountAnimId);
+  }
+  creditCountAnimId = null;
 }
 
 export function updateCreditsUI() {
-  const disp = debugState.infiniteCredits ? '∞' : gameState.playerCredits;
+  stopCreditCountAnim();
+  notifyHudSync('credits');
+  const disp = gameState.playerCredits;
   const el = $('credit-count');
   if (el) el.innerText = disp;
   const walletEl = $('shop-wallet-credits');
   if (walletEl) walletEl.innerText = disp;
+}
+
+/**
+ * クレジット数値をカウントアップアニメーションで表示更新する
+ * @param {number} fromVal
+ * @param {number} toVal
+ * @param {number} [durationMs=1000]
+ */
+export function animateCreditsCountUp(fromVal, toVal, durationMs = 1000) {
+  stopCreditCountAnim();
+  notifyHudSync('credits');
+  const walletEl = $('shop-wallet-credits');
+  if (walletEl) walletEl.innerText = toVal;
+  const el = $('credit-count');
+  if (!el || typeof requestAnimationFrame !== 'function' || durationMs <= 0 || fromVal === toVal) {
+    if (el) el.innerText = toVal;
+    return;
+  }
+  const startTime = performance.now();
+  const tick = (now) => {
+    const p = min(1, (now - startTime) / durationMs);
+    const eased = 1 - M.pow(1 - p, 2.2);
+    el.innerText = round(fromVal + (toVal - fromVal) * eased);
+    if (p < 1) {
+      creditCountAnimId = requestAnimationFrame(tick);
+    } else {
+      el.innerText = toVal;
+      creditCountAnimId = null;
+    }
+  };
+  el.innerText = fromVal;
+  creditCountAnimId = requestAnimationFrame(tick);
 }
 
 export function flashSkillHUD(skillId) {
@@ -126,6 +193,7 @@ export function updateSkillHUD() {
       const rar = sk['レアリティ'] || 'common';
       let dispName = sk['スキル名'];
       if (sk.id === 4) dispName += ` (${gameState.destroyCounter % 3}/3)`;
+      else if (sk.id === 5) dispName += (gameState.usedTranslateThisTurn || gameState.usedRotateThisTurn || gameState.usedReflectThisTurn) ? ' (済)' : ' (1/1)';
       else if (sk.id === 34) dispName += gameState.cardsPlayedThisTurn === 3 ? ' (0コスト!)' : gameState.cardsPlayedThisTurn >= 4 ? ' (済)' : ` (${gameState.cardsPlayedThisTurn}/3)`;
       else if (sk.id === 36 && gameState.swingByCharges > 0) dispName += ` (-${gameState.swingByCharges})`;
       else if (sk.id === 37) dispName += gameState.usedMirrorDrawThisTurn ? ' (済)' : ' (0/1)';
@@ -148,7 +216,7 @@ export function updateSkillHUD() {
       pill.addEventListener('pointerdown', e => {
         if (e.pointerType === 'touch') {
           e.stopPropagation();
-          playSelectSound();
+          playSE('normal_10');
           const r = pill.getBoundingClientRect();
           showSkillTooltip(sk, r.left + r.width / 2, r.bottom + 8, true);
           gameState.htmlKwPinned = true;
@@ -176,7 +244,7 @@ export function showToast(text, onClose = null) {
 }
 
 $('toast-close-btn').onclick = () => {
-  playSelectSound();
+  playSE('normal_10');
   setDisp('toast-notice', 'none');
   if (gameState.toastCallback) {
     const cb = gameState.toastCallback;
@@ -184,129 +252,6 @@ $('toast-close-btn').onclick = () => {
     cb();
   }
 };
-
-export function parseJpNumber(str, fallback = 3) {
-  const match = (str || '').match(/[０-９0-9]+/);
-  if (!match) return fallback;
-  return parseInt(match[0].replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)), 10);
-}
-
-export function parseCardAttributes(base) {
-  const parsed = { ...base };
-  if (base?.discardGuard) {
-    parsed.discardGuard = { ...base.discardGuard };
-  }
-  const kind = parsed['種類'],
-  name = parsed['カード名'] || '',
-  eff = parsed['効果'] || '',
-  costStr = parsed['コスト'] || '0';
-  parsed.hasPierce = eff.includes('【貫通】');
-  parsed.hasHeal = eff.includes('【回復】');
-  parsed.hasDraw = eff.includes('【補充】');
-  parsed.hasLink = eff.includes('【連携】');
-  parsed.hasDestroy = /(?:【破壊】)+$/.test(eff.trim()) || Boolean(parsed.hasDestroy);
-  parsed.hasRampage = eff.includes('【暴走】');
-  parsed.isAllEnergy = costStr === '全エナジー';
-  parsed.isUnplayable = Boolean(parsed.unplayable) || costStr === '-';
-  parsed.baseCost = (parsed.isAllEnergy || parsed.isUnplayable) ? null : (parseInt(costStr, 10) || 0);
-  parsed.costDiscount = parsed.costDiscount || 0;
-  if (kind === '平行移動') {
-    parsed.type = 'translate';
-    if (!parsed.dirMode) {
-      if (name.includes('←→')) parsed.dirMode = 'horizontal';
-      else if (name.includes('↑↓') || name.includes('↓↑')) parsed.dirMode = 'vertical';
-      else parsed.dirMode = 'any';
-    }
-    if (parsed.id === 23 || name.includes('≦X') || name.includes('<=X')) {
-      parsed.distMode = 'x_max';
-      parsed.limit = null;
-    } else if (name.includes('≦') || name.includes('<=')) {
-      parsed.distMode = parsed.distMode || 'lte';
-      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
-    } else {
-      parsed.distMode = parsed.distMode || 'exact';
-      parsed.limit = parsed.limit ?? parseJpNumber(name, 3);
-    }
-  } else if (kind === '回転移動') {
-    parsed.type = 'rotate';
-    parsed.angle = parsed.angle ?? ((name.includes('180') || name.includes('１８０')) ? 180 : 90);
-  } else if (kind === '対称移動') {
-    parsed.type = 'reflect';
-    if (!parsed.axisType) {
-      if (/[―ー－-]/.test(name)) parsed.axisType = '-';
-      else if (/[｜|]/.test(name)) parsed.axisType = '|';
-      else if (/[／/]/.test(name)) parsed.axisType = '/';
-      else if (/[＼\\]/.test(name)) parsed.axisType = '\\';
-      else parsed.axisType = '|';
-    }
-  } else if (kind === '状態異常') {
-    parsed.type = 'status';
-  } else {
-    parsed.type = 'special';
-    parsed.specialType = parsed.id === 60 ? 'teleport' : 'other';
-  }
-  return parsed;
-}
-
-export const getCardMasterById = id => CARD_MASTER.find(c => c.id === id) || (console.warn('Unknown cardId:', id), CARD_MASTER[0]);
-
-export { createDeckEntry };
-
-export function createCardInstance(cardId, uidSuffix = '', entry = null) {
-  const resolvedId = entry?.cardId ?? cardId;
-  const base = getCardMasterById(resolvedId);
-  const parsed = parseCardAttributes(base);
-  parsed.cardId = resolvedId;
-  parsed.uid = entry?.uid || `card_${resolvedId}_${uidSuffix}_${M.floor(sRnd() * 1e6)}`;
-  parsed.temporary = Boolean(entry?.temporary);
-  parsed.tempKeywords = Array.isArray(entry?.tempKeywords) ? [...entry.tempKeywords] : [];
-  if (parsed.tempKeywords.includes('破壊') || parsed.tempKeywords.includes('【破壊】')) parsed.hasDestroy = true;
-  if (parsed.tempKeywords.includes('暴走') || parsed.tempKeywords.includes('【暴走】')) parsed.hasRampage = true;
-  parsed.costDiscount = 0;
-  return parsed;
-}
-
-export function getInefficiencyCount() {
-  return gameState.handCards.filter(c => c.userData.id === 102).length;
-}
-
-export function isZeroCostSkillActiveFor(cardData) {
-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー' || cardData.isUnplayable || cardData['コスト'] === '-') return false;
-  if (hasSkill(34) && gameState.cardsPlayedThisTurn === 3) return true;
-  const turnNum = gameState.currentTurn;
-  const kind = cardData['種類'];
-  if (turnNum === 1) {
-    if (hasSkill(42) && kind === '平行移動' && !gameState.usedTranslateTurn1) return true;
-    if (hasSkill(43) && kind === '回転移動' && !gameState.usedRotateTurn1) return true;
-    if (hasSkill(44) && kind === '対称移動' && !gameState.usedReflectTurn1) return true;
-  }
-  return false;
-}
-
-export function getPreZeroCost(cardData) {
-  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
-  const turnNum = gameState.currentTurn;
-  const kind = cardData['種類'];
-  const base = cardData.baseCost !== undefined && cardData.baseCost !== null ? cardData.baseCost : (parseInt(cardData['コスト'], 10) || 0);
-  let discount = cardData.costDiscount || 0;
-  if (turnNum === 1 && kind === '特殊' && !gameState.usedSpecialTurn1) {
-    discount += countSkill(33);
-  }
-  if (gameState.swingByCharges > 0 && (kind === '平行移動' || kind === '対称移動')) {
-    discount += gameState.swingByCharges;
-  }
-  const penalty = cardData.id !== 102 ? getInefficiencyCount() : 0;
-  return max(0, base - discount + penalty);
-}
-
-export function getEffectiveCost(cardData) {
-  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
-  const afterAddSub = getPreZeroCost(cardData);
-  if (isZeroCostSkillActiveFor(cardData)) return 0;
-  return afterAddSub;
-}
 
 export function updateDeckUI() {
   if (gameState.isMapMode) {
@@ -350,7 +295,7 @@ export function healHP(amount, silent = false) {
     updateHPUI();
     return 0;
   }
-  const boost = countSkill(12);
+  const boost = getSkillCount(12);
   if (boost > 0) flashSkillHUD(12);
   const totalHeal = amount + boost;
   const prev = gameState.currentHP;
@@ -374,39 +319,31 @@ export function damageHP(amount) {
   return gameState.currentHP;
 }
 
-export const canUndoNow = () => (debugState.infiniteUndo || gameState.totalUndoCount > 0) && gameState.undoStack.length > 0;
+export const canUndoNow = () => gameState.totalUndoCount > 0 && gameState.undoStack.length > 0;
 export const updateUndoUI = () => {
+  notifyHudSync('undo');
   const btn = $('undo-btn'),
   badge = $('undo-badge');
   if (!btn || !badge) return;
-  if (debugState.infiniteUndo) {
-    badge.innerText = '∞';
-    btn.disabled = gameState.undoStack.length === 0;
-  } else {
-    badge.innerText = `${gameState.totalUndoCount}回`;
-    btn.disabled = !canUndoNow();
-  }
+  badge.innerText = `${gameState.totalUndoCount}回`;
+  btn.disabled = !canUndoNow();
 };
 
 export function canExecuteMulligan() {
   if (gameState.isTutorialMode) return false;
   if ([PHASE.DISCARD, PHASE.ANIMATING, PHASE.CLEARED, PHASE.TITLE].includes(gameState.currentPhase)) return false;
-  if (debugState.infiniteMulligan) return true;
+  if (overlayHooks.canOverrideMulliganRule?.()) return gameState.totalMulliganCount > 0;
   const turnNum = gameState.currentTurn;
   return gameState.totalMulliganCount > 0 && turnNum === 1 && !gameState.hasUsedUndoInStage && !gameState.hasUsedCardInStage;
 }
 
 export const updateMulliganUI = () => {
+  notifyHudSync('mulligan');
   const btn = $('mulligan-btn'),
   badge = $('mulligan-badge');
   if (!btn || !badge) return;
-  if (debugState.infiniteMulligan) {
-    badge.innerText = '∞';
-    btn.disabled = [PHASE.DISCARD, PHASE.ANIMATING, PHASE.CLEARED, PHASE.TITLE].includes(gameState.currentPhase);
-  } else {
-    badge.innerText = `${gameState.totalMulliganCount}回`;
-    btn.disabled = !canExecuteMulligan();
-  }
+  badge.innerText = `${gameState.totalMulliganCount}回`;
+  btn.disabled = !canExecuteMulligan();
 };
 
 const triggerEnergyGainNeon = () => {
@@ -423,7 +360,8 @@ const triggerEnergyGainNeon = () => {
 };
 
 export const updateEnergyUI = (forceNeon = false) => {
-  const isInf = debugState.infiniteEnergy || gameState.isTutorialMode;
+  notifyHudSync('energy');
+  const isInf = gameState.isTutorialMode;
   const curEl = $('current-energy');
   curEl.innerText = isInf ? '∞' : gameState.currentEnergy;
   $('max-energy').innerText = getEffectiveMaxEnergy();
@@ -478,19 +416,19 @@ export function advanceRarityRate(type, choices, rarKey = 'レアリティ') {
   if (!Array.isArray(choices) || choices.length === 0) return null;
   if (type === 'skill') {
     gameState.skillRareDropRate = getNextRareDropRate(gameState.skillRareDropRate || 0, choices, rarKey);
-    overlayHooks.updateDebugDropRateUI();
+    notifyHudSync('dropRate');
     return gameState.skillRareDropRate;
   }
   if (type === 'card') {
     gameState.cardRareDropRate = getNextRareDropRate(gameState.cardRareDropRate || 0, choices, rarKey);
-    overlayHooks.updateDebugDropRateUI();
+    notifyHudSync('dropRate');
     return gameState.cardRareDropRate;
   }
   return null;
 }
 
 export function drawRandomSkillChoices(count = 3, maxRare = 1, options = {}) {
-  const sourcePool = overlayHooks.getSkillPool().filter(s => !hasSkill(s.id));
+  const sourcePool = overlayHooks.getSkillPool().filter(s => !getSkillCount(s.id));
   const upgrades = Array.isArray(gameState.activeUpgradeIds) ? gameState.activeUpgradeIds : [];
   const resolvedCount = (count === 3 && upgrades.includes('sup_13')) ? 4 : count;
   const tempRareBonus = options.tempRareBonus !== undefined ? Number(options.tempRareBonus) : getActiveTempRareBonus();
@@ -588,7 +526,7 @@ export function drawShopLineup() {
     return picked;
   };
   const cardPool = overlayHooks.getCardPool();
-  const skillPool = overlayHooks.getSkillPool().filter(s => !hasSkill(s.id));
+  const skillPool = overlayHooks.getSkillPool().filter(s => !getSkillCount(s.id));
   return {
     cards: pickWithMaxRare(cardPool, 8, 1).map(c => parseCardAttributes(c)),
     skills: pickWithMaxRare(skillPool, 8, 1)
@@ -597,12 +535,13 @@ export function drawShopLineup() {
 
 const menuToggleBtn = $('menu-toggle-btn'), systemMenuDropdown = $('system-menu-dropdown');
 export function closeSystemMenu() {
-  systemMenuDropdown.classList.remove('open');
-  menuToggleBtn.classList.remove('open');
-  menuToggleBtn.setAttribute('aria-expanded', 'false');
+  systemMenuDropdown?.classList.remove('open');
+  menuToggleBtn?.classList.remove('open');
+  menuToggleBtn?.setAttribute('aria-expanded', 'false');
 }
 
 export function closeAllOverlays() {
+  dismissCenterAcquireOverlays();
   hideKwTooltip();
   closeSystemMenu();
   closeClearRewardModal();
@@ -610,20 +549,51 @@ export function closeAllOverlays() {
   closeSkillSelectModal();
   setDisp('pile-modal', 'none');
   setDisp('confirm-quit-modal', 'none');
+  setDisp('confirm-retire-modal', 'none');
+  setDisp('confirm-retry-modal', 'none');
+  setDisp('title-single-modal', 'none');
+  setDisp('system-screen', 'none');
+  setDisp('confirm-reset-modal', 'none');
+  setDisp('confirm-home-title-modal', 'none');
+  setDisp('result-analytics-modal', 'none');
 }
 
-menuToggleBtn.onclick = e => {
-  e.stopPropagation();
-  playSelectSound();
-  const willOpen = !systemMenuDropdown.classList.contains('open');
-  if (willOpen) {
-    systemMenuDropdown.classList.add('open');
-    menuToggleBtn.classList.add('open');
-    menuToggleBtn.setAttribute('aria-expanded', 'true');
-  } else {
-    closeSystemMenu();
-  }
-};
+if (menuToggleBtn && systemMenuDropdown) {
+  menuToggleBtn.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+  });
+  menuToggleBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    playSE('normal_10');
+    const willOpen = !systemMenuDropdown.classList.contains('open');
+    if (willOpen) {
+      const suspendBtn = $('btn-sys-suspend');
+      if (suspendBtn) {
+        suspendBtn.style.display = gameState.isTutorialMode ? 'none' : 'flex';
+      }
+      const retireBtn = $('btn-sys-retire');
+      if (retireBtn) {
+        retireBtn.textContent = gameState.isTutorialMode ? 'タイトルに戻る' : '🏳️ リタイアしてホームに戻る';
+      }
+      const retryBtn = $('btn-sys-retry');
+      if (retryBtn) {
+        const canShowRetry = !gameState.isMapMode;
+        retryBtn.style.display = canShowRetry ? 'flex' : 'none';
+        if (gameState.isTutorialMode) {
+          retryBtn.textContent = '🔄 リトライ';
+        } else {
+          const rc = Number(gameState.retryCount) || 0;
+          retryBtn.textContent = rc >= 4 ? '🔄 リトライ（XP報酬 0）' : '🔄 リトライ（XP -30%）';
+        }
+      }
+      systemMenuDropdown.classList.add('open');
+      menuToggleBtn.classList.add('open');
+      menuToggleBtn.setAttribute('aria-expanded', 'true');
+    } else {
+      closeSystemMenu();
+    }
+  });
+}
 document.addEventListener('pointerdown', e => {
   if (!e.target.closest('#system-menu-wrapper')) closeSystemMenu();
 });
@@ -702,38 +672,94 @@ export function show3dKwTooltip(mesh, rect, isTouchPinned = false) {
   update3dKwTooltipPosition();
 }
 
+let activePinnedTipEl = null;
+
+function showGenericDataTip(el, preferBelow = false) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  kwTitleEl.innerText = el.dataset.tipTitle || '';
+  kwDescEl.innerText = el.dataset.tipDesc || '';
+  positionKwTooltip(
+    r.left + r.width / 2,
+    preferBelow ? r.bottom : r.top,
+    preferBelow ? { offsetY: 10, preferBelow: true } : { offsetY: 10, preferBelow: false }
+  );
+}
+
 document.addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return;
   const badge = e.target.closest('.kw-badge[data-kw]');
-  if (!badge) return;
-  const r = badge.getBoundingClientRect();
-  showKwTooltipAt(badge.dataset.kw, r.left + r.width / 2, r.top, 10);
+  if (badge) {
+    const r = badge.getBoundingClientRect();
+    showKwTooltipAt(badge.dataset.kw, r.left + r.width / 2, r.top, 10);
+    return;
+  }
+  const tipEl = e.target.closest('[data-tip-title]');
+  if (tipEl && tipEl.dataset.tipDesc) {
+    const preferBelow = Boolean(tipEl.closest('#header') || tipEl.closest('#hard-rules-hud') || tipEl.closest('#boss-hud') || tipEl.closest('#map-boss-rule-badges'));
+    showGenericDataTip(tipEl, preferBelow);
+  }
 });
 document.addEventListener('pointerout', e => {
   if (e.pointerType !== 'mouse') return;
   const badge = e.target.closest('.kw-badge[data-kw]');
-  if (badge && !badge.contains(e.relatedTarget)) hideKwTooltip();
+  if (badge && !badge.contains(e.relatedTarget)) {
+    hideKwTooltip();
+    return;
+  }
+  const tipEl = e.target.closest('[data-tip-title]');
+  if (tipEl && !tipEl.contains(e.relatedTarget) && !gameState.active3dKw && !gameState.htmlKwPinned) {
+    hideKwTooltip();
+  }
 });
-document.querySelectorAll('#header [data-tip-title]').forEach(el => {
-  el.addEventListener('pointerenter', e => {
-    if (e.pointerType !== 'mouse') return;
-    const r = el.getBoundingClientRect();
-    kwTitleEl.innerText = el.dataset.tipTitle;
-    kwDescEl.innerText = el.dataset.tipDesc;
-    positionKwTooltip(r.left + r.width / 2, r.bottom, { offsetY: 10, preferBelow: true });
-  });
-  el.addEventListener('pointerleave', e => {
-    if (e.pointerType === 'mouse' && !gameState.active3dKw && !gameState.htmlKwPinned) hideKwTooltip();
-  });
+document.addEventListener('focusin', e => {
+  const tipEl = e.target.closest('.boss-rule-chip[data-tip-title], [data-tip-title][tabindex]');
+  if (tipEl && tipEl.dataset.tipDesc) {
+    const preferBelow = Boolean(tipEl.closest('#header') || tipEl.closest('#hard-rules-hud') || tipEl.closest('#boss-hud') || tipEl.closest('#map-boss-rule-badges'));
+    showGenericDataTip(tipEl, preferBelow);
+  }
+});
+document.addEventListener('focusout', e => {
+  const tipEl = e.target.closest('.boss-rule-chip[data-tip-title], [data-tip-title][tabindex]');
+  if (tipEl && !tipEl.contains(e.relatedTarget) && !gameState.active3dKw && !gameState.htmlKwPinned) {
+    hideKwTooltip();
+  }
+});
+document.addEventListener('click', e => {
+  const chip = e.target.closest('.boss-rule-chip[data-tip-title]');
+  if (chip && chip.dataset.tipDesc) {
+    e.stopPropagation();
+    if (activePinnedTipEl === chip && kwTooltipEl.style.display === 'block') {
+      activePinnedTipEl = null;
+      hideKwTooltip();
+      return;
+    }
+    playSE('normal_10');
+    activePinnedTipEl = chip;
+    const preferBelow = Boolean(chip.closest('#header') || chip.closest('#hard-rules-hud') || chip.closest('#boss-hud') || chip.closest('#map-boss-rule-badges'));
+    showGenericDataTip(chip, preferBelow);
+    gameState.htmlKwPinned = true;
+    return;
+  }
+  if (!e.target.closest('[data-tip-title], .kw-badge[data-kw], #kw-tooltip')) {
+    activePinnedTipEl = null;
+    if (gameState.htmlKwPinned) hideKwTooltip();
+  }
 });
 document.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch') return;
   const badge = e.target.closest('.kw-badge[data-kw]');
-  if (!badge) return;
+  if (!badge) {
+    if (!e.target.closest('.boss-rule-chip[data-tip-title], #kw-tooltip') && gameState.htmlKwPinned) {
+      activePinnedTipEl = null;
+      hideKwTooltip();
+    }
+    return;
+  }
   clearTimeout(gameState.kwLongPressTimer);
   gameState.htmlPressStart = { x: e.clientX, y: e.clientY };
   gameState.kwLongPressTimer = setTimeout(() => {
-    playSelectSound();
+    playSE('normal_10');
     const r = badge.getBoundingClientRect();
     showKwTooltipAt(badge.dataset.kw, r.left + r.width / 2, r.top, 12);
     gameState.htmlKwPinned = true;
@@ -916,11 +942,15 @@ export function createChoiceCardElement({
   title = '',
   descHtml = '',
   onClick,
-  playAcquireAnim = false
+  playAcquireAnim = false,
+  orbFlyTargetEl = null,
+  orbFlySkillId = null,
 }) {
   const rarColor = rarity === 'rare' ? '#f1c40f' : rarity === 'strange' ? '#c084fc' : '#74b9ff';
   const el = document.createElement('div');
   el.className = `skill-card grid-card-bg rar-${rarity}`;
+  el.style.setProperty('--card-glow', `${rarColor}aa`);
+  el.style.setProperty('--burst-color', rarColor);
   el.innerHTML = `
                 ${buildCardDecoSvg(rarity, rarColor, true)}
                 <div class="skill-card-content">
@@ -943,11 +973,23 @@ export function createChoiceCardElement({
             `;
   let locked = false;
   el.onclick = () => {
-    if (locked) return;
-    playSelectSound();
+    if (locked || (playAcquireAnim && isSkillOrbFlying)) return;
+    playSE('normal_10');
     if (playAcquireAnim) {
       locked = true;
-      playAcquireNeonEffect(el, rarity, rarColor, () => onClick?.());
+      isSkillOrbFlying = true;
+      skillSelectGrid.classList?.add('is-orb-locked');
+      if (skillSelectSkip) skillSelectSkip.disabled = true;
+      el.classList?.add('reward-card-to-orb');
+      triggerSkillAcquireOrb(
+        el,
+        { id: orbFlySkillId, 'レアリティ': rarity },
+        () => {
+          isSkillOrbFlying = false;
+          onClick?.();
+        },
+        { targetEl: orbFlyTargetEl }
+      );
     } else {
       onClick?.();
     }
@@ -955,7 +997,7 @@ export function createChoiceCardElement({
   return el;
 }
 
-export function createSkillCardElement(skill, badgeText, onClick, playAcquireAnim = false) {
+export function createSkillCardElement(skill, badgeText, onClick, playAcquireAnim = false, options = {}) {
   return createChoiceCardElement({
     rarity: skill['レアリティ'] || 'common',
     badgeText,
@@ -963,14 +1005,67 @@ export function createSkillCardElement(skill, badgeText, onClick, playAcquireAni
     title: skill['スキル名'],
     descHtml: formatEffectHtml(skill['スキル効果']),
     onClick: () => onClick(skill),
-    playAcquireAnim
+    playAcquireAnim,
+    orbFlyTargetEl: options.targetEl || null,
+    orbFlySkillId: skill?.id ?? null,
   });
 }
 
 const skillSelectModal = $('skill-select-modal'), skillSelectTitle = $('skill-select-title'), skillSelectSub = $('skill-select-sub'), skillSelectGrid = $('skill-select-grid'), skillSelectSkip = $('skill-select-skip');
+let isSkillOrbFlying = false;
+
+export function getSkillTargetBadgeEl(skillId = null) {
+  const hud = $('skill-hud');
+  if (!hud || typeof hud.querySelector !== 'function') return hud || null;
+  if (skillId !== null && skillId !== undefined) {
+    const existing = hud.querySelector(`.skill-slot-pill[data-skill-id="${skillId}"]`);
+    if (existing) return existing;
+  }
+  const emptyPill = hud.querySelector('.skill-slot-pill.empty');
+  if (emptyPill) return emptyPill;
+  return hud;
+}
+
+export function triggerSkillAcquireOrb(sourceEl, skill, onArrive = null, options = {}) {
+  const rar = skill?.['レアリティ'] || 'common';
+  const rarColor = rar === 'rare' ? '#f1c40f' : rar === 'strange' ? '#c084fc' : '#74b9ff';
+  const targetEl = options.targetEl || getSkillTargetBadgeEl(skill?.id ?? null);
+  if (overlayHooks.spawnRewardCardToDeckOrb) {
+    overlayHooks.spawnRewardCardToDeckOrb({
+      sourceEl,
+      targetEl,
+      themeColor: rarColor,
+      playSfx: false,
+      flashClass: 'skill-trigger-flash',
+      onArrive,
+    });
+  } else {
+    onArrive?.();
+  }
+}
+
+export function triggerCardAcquireOrb(sourceEl, card, onArrive = null, options = {}) {
+  const { themeColor } = getCardThemeStyle(card || {});
+  const targetEl = options.targetEl || $('deck-view-btn');
+  if (overlayHooks.spawnRewardCardToDeckOrb) {
+    overlayHooks.spawnRewardCardToDeckOrb({
+      sourceEl,
+      targetEl,
+      themeColor: themeColor || '#38bdf8',
+      playSfx: Boolean(options.playSfx),
+      flashClass: 'deck-draw-flash',
+      onArrive,
+    });
+  } else {
+    onArrive?.();
+  }
+}
 
 export function closeSkillSelectModal() {
   hideKwTooltip();
+  isSkillOrbFlying = false;
+  skillSelectGrid?.classList?.remove('is-orb-locked');
+  if (skillSelectSkip) skillSelectSkip.disabled = false;
   skillSelectModal.style.display = 'none';
   skillSelectGrid.innerHTML = '';
   gameState.skillSelectSkipHandler = null;
@@ -988,6 +1083,9 @@ export function openSkillDraftModal({
   hideKwTooltip();
   closeSystemMenu();
   const choices = presetChoices || drawRandomSkillChoices(3, 1, { tempRareBonus, advanceRate: false });
+  if (choices.length > 0) {
+    overlayHooks.onEncounter?.({ skillIds: choices.map(s => s.id) });
+  }
   if (!choices.length && !isSkippable) {
     onComplete?.(null);
     return;
@@ -1037,10 +1135,23 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
       overlayHooks.revertSkillOnLoss(oldSk);
       gameState.ownedSkills.push({ ...newSkill });
       overlayHooks.applySkillImmediateOnGain(newSkill);
-      flashSkillHUD(newSkill.id);
       overlayHooks.showMessage(`スキル『${oldSk['スキル名']}』を『${newSkill['スキル名']}』に入れ替えました`);
-      onDone?.(true, newSkill);
-    }));
+      playCenterDestroySkillEffect(oldSk, {
+        title: '🗑️ スキル破棄',
+        holdMs: 280,
+        durationMs: 650,
+        onDone: () => {
+          void playCenterAcquireSkillEffect(newSkill, {
+            title: '✨ スキル獲得',
+            holdMs: 620,
+            onDone: () => {
+              flashSkillHUD(newSkill.id);
+              onDone?.(true, newSkill);
+            },
+          });
+        },
+      });
+    }, false));
   });
   skillSelectModal.style.display = 'flex';
 }
@@ -1068,14 +1179,17 @@ export function openSkillRemoveModal(onDone = null, isCancellable = true) {
       gameState.ownedSkills.splice(idx, 1);
       overlayHooks.revertSkillOnLoss(sk);
       overlayHooks.showMessage(`スキル『${sk['スキル名']}』を削除しました`);
-      onDone?.(sk);
+      playCenterDestroySkillEffect(sk, {
+        onDone: () => onDone?.(sk),
+      });
     }));
   });
   skillSelectModal.style.display = 'flex';
 }
 
 skillSelectSkip.onclick = () => {
-  playSelectSound();
+  if (isSkillOrbFlying) return;
+  playSE('normal_10');
   const fn = gameState.skillSelectSkipHandler;
   closeSkillSelectModal();
   fn?.();
@@ -1113,7 +1227,7 @@ export function createModalCardElement(card, selectable = false, onSelect = null
             `;
   if (selectable && onSelect) {
     el.onclick = () => {
-      playSelectSound();
+      playSE('normal_10');
       onSelect();
     };
   }
@@ -1123,7 +1237,7 @@ export function createModalCardElement(card, selectable = false, onSelect = null
 const pileModal = $('pile-modal'), pileModalTitle = $('pile-modal-title'), pileModalSub = $('pile-modal-sub'), pileModalGrid = $('pile-modal-grid');
 
 export function openPileModal(type) {
-  playSelectSound();
+  playSE('normal_10');
   hideKwTooltip();
   closeSystemMenu();
   pileModalGrid.innerHTML = '';
@@ -1145,23 +1259,30 @@ export function openPileModal(type) {
 $('deck-view-btn').onclick = () => openPileModal('draw');
 $('discard-view-btn').onclick = () => openPileModal('discard');
 $('pile-modal-close').onclick = () => {
-  playSelectSound();
+  playSE('normal_10');
   hideKwTooltip();
   pileModal.style.display = 'none';
 };
 pileModal.onclick = e => {
   if (e.target === pileModal) {
-    playSelectSound();
+    playSE('normal_10');
     hideKwTooltip();
     pileModal.style.display = 'none';
   }
 };
 
 const cardSelectModal = $('card-select-modal'), cardSelectTitle = $('card-select-title'), cardSelectSub = $('card-select-sub'), cardSelectGrid = $('card-select-grid');
+let isRewardCardOrbFlying = false;
 
 export function closeCardSelectModal() {
   hideKwTooltip();
-  $('card-select-cancel').style.display = '';
+  isRewardCardOrbFlying = false;
+  cardSelectGrid.classList?.remove('is-orb-locked');
+  const cancelBtn = $('card-select-cancel');
+  if (cancelBtn) {
+    cancelBtn.style.display = '';
+    cancelBtn.disabled = false;
+  }
   cardSelectModal.style.display = 'none';
   cardSelectGrid.innerHTML = '';
   gameState.cardSelectCancelHandler = null;
@@ -1233,7 +1354,7 @@ export function createRewardCanvasCardElement(card, onSelect) {
     pressStart = { x: e.clientX, y: e.clientY };
     pressTimer = setTimeout(() => {
       triggeredLongPress = true;
-      playSelectSound();
+      playSE('normal_10');
       const pos = getKwAnchorScreenPos(kw);
       showKwTooltipAt(kw.kw, pos.x, pos.y, 14);
       gameState.htmlKwPinned = true;
@@ -1254,14 +1375,25 @@ export function createRewardCanvasCardElement(card, onSelect) {
     pressStart = null;
     triggeredLongPress = false;
   });
-  let rewardLocked = false;
   wrapper.onclick = () => {
-    if (triggeredLongPress || rewardLocked) return;
-    rewardLocked = true;
-    playSelectSound();
-    playAcquireNeonEffect(wrapper, card['レアリティ'] || 'common', themeColor, () => {
+    if (triggeredLongPress || isRewardCardOrbFlying) return;
+    isRewardCardOrbFlying = true;
+    cardSelectGrid.classList?.add('is-orb-locked');
+    const cancelBtn = $('card-select-cancel');
+    if (cancelBtn) cancelBtn.disabled = true;
+    wrapper.classList?.add('reward-card-to-orb');
+    if (overlayHooks.spawnRewardCardToDeckOrb) {
+      overlayHooks.spawnRewardCardToDeckOrb({
+        sourceEl: wrapper,
+        themeColor,
+        onArrive: () => {
+          onSelect?.();
+        },
+      });
+    } else {
+      playSound();
       onSelect?.();
-    });
+    }
   };
   return wrapper;
 }
@@ -1293,12 +1425,16 @@ export function openCardSelectModal({
     };
     cardSelectGrid.appendChild(isRewardMode ? createRewardCanvasCardElement(cardData, handleChoose) : createModalCardElement(cardData, selectable, handleChoose));
   });
+  if (isRewardMode && Array.isArray(items) && items.length > 0) {
+    overlayHooks.onEncounter?.({ cardIds: items.map(it => it.cardData?.id).filter(id => id !== undefined && id !== null) });
+  }
   cardSelectModal.style.display = 'flex';
   cardSelectModal.scrollTop = 0;
 }
 
 $('card-select-cancel').onclick = () => {
-  playSelectSound();
+  if (isRewardCardOrbFlying) return;
+  playSE('normal_10');
   const cancelCb = gameState.cardSelectCancelHandler;
   closeCardSelectModal();
   cancelCb?.();
@@ -1317,7 +1453,7 @@ export function openCardRewardSequence(remainingRewards, onAllDone, options = {}
     rateCommitted = true;
     advanceRarityRate('card', choices, 'レアリティ');
   };
-  const isDouble = hasSkill(57);
+  const isDouble = getSkillCount(57);
   openCardSelectModal({
     title: isDouble ? `🃏 カード報酬（残り${remainingRewards}回）` : '🃏 カード報酬 - デッキに1枚追加',
     sub: 'デッキに加えるカードを1枚選んでください（スキップ可）',
@@ -1329,6 +1465,7 @@ export function openCardRewardSequence(remainingRewards, onAllDone, options = {}
     },
     onSelect: (_, chosenCard) => {
       gameState.persistentDeck.push(createDeckEntry(chosenCard.id, false));
+      updateDeckUI();
       commitRateOnce();
       openCardRewardSequence(remainingRewards - 1, onAllDone, options);
     }
@@ -1378,7 +1515,9 @@ export function openDeckCardRemoveModal({
       const resolvedIdx = gameState.persistentDeck.findIndex(e => e.uid === targetUid);
       if (resolvedIdx !== -1) {
         gameState.persistentDeck.splice(resolvedIdx, 1);
-        finishOnce(cardData);
+        playCenterDestroyCardEffect(cardData, {
+          onDone: () => finishOnce(cardData),
+        });
       } else {
         finishOnce(null);
       }
@@ -1387,8 +1526,8 @@ export function openDeckCardRemoveModal({
 }
 
 export function executeRestRestore(onDone = null) {
-  playSelectSound();
-  const hasMastery = hasSkill(59);
+  playSE('normal_10');
+  const hasMastery = getSkillCount(59);
   const ratio = hasMastery ? 0.5 : 0.3;
   const baseHeal = max(1, M.floor(gameState.maxHP * ratio));
   const actual = healHP(baseHeal, false);
@@ -1410,6 +1549,76 @@ const clearRewardBonusBox = $('clear-reward-bonus-box');
 const clearRewardProceedBtn = $('clear-reward-proceed-btn');
 let activeClearRewardItems = [];
 
+const REWARD_VECTOR_SVGS = {
+  heal: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 21s-6.8-4.35-9.2-8.4C.9 9.4 2.2 5.2 5.9 4.3A5.2 5.2 0 0 1 12 6.7a5.2 5.2 0 0 1 6.1-2.4c3.7.9 5 5.1 3.1 8.3C18.8 16.65 12 21 12 21Z"/>
+      <path d="M12 9.5v5M9.5 12h5"/>
+    </svg>
+  `,
+  credit: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M14.5 9a3.5 3.5 0 0 0-5 0c-1 1-.5 2.5 1.5 3s2.5 2 1.5 3a3.5 3.5 0 0 1-5 0"/>
+      <line x1="12" y1="6" x2="12" y2="18"/>
+    </svg>
+  `,
+  skill: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.5l2.35 6.15L20.5 11l-6.15 2.35L12 19.5l-2.35-6.15L3.5 11l6.15-2.35L12 2.5Z"/>
+      <path d="M19 3v3M17.5 4.5h3"/>
+      <path d="M5 17.5v2.5M3.75 18.75h2.5"/>
+    </svg>
+  `,
+  card: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="7" y="4" width="12" height="16" rx="2"/>
+      <path d="M7 7H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1"/>
+      <path d="M13 9.5l1.5 2.5-1.5 2.5-1.5-2.5 1.5-2.5Z"/>
+    </svg>
+  `,
+  remove: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6h18"/>
+      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+      <path d="M10 11v6M14 11v6"/>
+    </svg>
+  `,
+  reload: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+      <polyline points="21 3 21 9 15 9"/>
+    </svg>
+  `,
+};
+
+const REWARD_EMOJI_TO_KEY = {
+  '❤️': 'heal',
+  '🪙': 'credit',
+  '✨': 'skill',
+  '🃏': 'card',
+  '🧹': 'remove',
+  '🔀': 'reload',
+};
+
+function renderRewardVectorIcon(iconOrType) {
+  const key = REWARD_VECTOR_SVGS[iconOrType] ? iconOrType : REWARD_EMOJI_TO_KEY[iconOrType];
+  if (key && REWARD_VECTOR_SVGS[key]) {
+    return REWARD_VECTOR_SVGS[key];
+  }
+  return `<span>${iconOrType || ''}</span>`;
+}
+
+function formatRewardBonusLogHtml(text) {
+  const raw = String(text ?? '');
+  if (raw.startsWith('🔀')) {
+    const rest = raw.replace(/^🔀\s*/, '');
+    return `<div class="reward-bonus-line"><span class="reward-bonus-icon" aria-hidden="true">${REWARD_VECTOR_SVGS.reload}</span><span>${rest}</span></div>`;
+  }
+  return `<div>${raw}</div>`;
+}
+
 export function closeClearRewardModal() {
   const pendingItems = activeClearRewardItems;
   activeClearRewardItems = [];
@@ -1417,7 +1626,10 @@ export function closeClearRewardModal() {
     item?.commitRarityRate?.();
   });
   hideKwTooltip();
-  if (clearRewardModal) clearRewardModal.style.display = 'none';
+  if (clearRewardModal) {
+    clearRewardModal.classList?.remove('is-open');
+    clearRewardModal.style.display = 'none';
+  }
   if (clearRewardList) clearRewardList.innerHTML = '';
   gameState.clearRewardOnProceed = null;
 }
@@ -1429,7 +1641,7 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
   gameState.clearRewardOnProceed = onProceed;
   if (bonusLogs.length > 0) {
     clearRewardBonusBox.style.display = 'block';
-    clearRewardBonusBox.innerHTML = bonusLogs.map(t => `<div>${t}</div>`).join('');
+    clearRewardBonusBox.innerHTML = bonusLogs.map(formatRewardBonusLogHtml).join('');
   } else {
     clearRewardBonusBox.style.display = 'none';
     clearRewardBonusBox.innerHTML = '';
@@ -1444,7 +1656,7 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
       row.style.setProperty('--rw-color', item.color || '#00d2d3');
       row.innerHTML = `
                         <div style="display:flex;align-items:center;gap:12px">
-                            <span style="font-size:1.55rem;line-height:1">${item.icon}</span>
+                            <span class="reward-vector-icon" aria-hidden="true">${renderRewardVectorIcon(item.iconType || item.icon)}</span>
                             <div style="text-align:left">
                                 <div style="font-weight:900;font-size:.96rem;color:${item.claimed ? '#94a3b8' : '#ffffff'}">${labelText}</div>
                                 <div style="font-size:.8rem;color:#cbd5e1;margin-top:2px;line-height:1.38">${descText}</div>
@@ -1457,7 +1669,7 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
       if (!item.claimed) {
         row.onclick = () => {
           if (item.claimed) return;
-          playSelectSound();
+          playSE('normal_10');
           item.action(() => {
             item.claimed = true;
             renderList();
@@ -1471,11 +1683,17 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
   };
   renderList();
   clearRewardModal.style.display = 'flex';
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => clearRewardModal.classList?.add('is-open'));
+  } else {
+    clearRewardModal.classList?.add('is-open');
+  }
+  playRewardModalOpenSound();
   return { refresh: renderList };
 }
 
 clearRewardProceedBtn.onclick = () => {
-  playSelectSound();
+  playSE('normal_10');
   const fn = gameState.clearRewardOnProceed;
   closeClearRewardModal();
   fn?.();
@@ -1492,6 +1710,9 @@ export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
   gameState.skillSelectSkipHandler = () => {
     closeSkillSelectModal();
   };
+  if (preRolledSkills.length > 0) {
+    overlayHooks.onEncounter?.({ skillIds: preRolledSkills.map(s => s.id) });
+  }
   preRolledSkills.forEach(sk => {
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
       closeSkillSelectModal();
@@ -1504,23 +1725,66 @@ export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
 }
 
 export function handleEscapeOverlayClose() {
+  if (systemMenuDropdown?.classList.contains('open')) {
+    playSE('normal_10');
+    closeSystemMenu();
+    return true;
+  }
   closeSystemMenu();
+  const confirmRetryEl = $('confirm-retry-modal');
+  if (confirmRetryEl && confirmRetryEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmRetryEl.style.display = 'none';
+    return true;
+  }
+  const confirmRetireEl = $('confirm-retire-modal');
+  if (confirmRetireEl && confirmRetireEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmRetireEl.style.display = 'none';
+    return true;
+  }
+  const confirmHomeTitleEl = $('confirm-home-title-modal');
+  if (confirmHomeTitleEl && confirmHomeTitleEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmHomeTitleEl.style.display = 'none';
+    return true;
+  }
+  const confirmResetEl = $('confirm-reset-modal');
+  if (confirmResetEl && confirmResetEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmResetEl.style.display = 'none';
+    return true;
+  }
+  const sysScreenEl = $('system-screen');
+  if (sysScreenEl && sysScreenEl.style.display === 'flex') {
+    playSE('normal_10');
+    sysScreenEl.style.display = 'none';
+    return true;
+  }
+  const singleModalEl = $('title-single-modal');
+  if (singleModalEl && singleModalEl.style.display === 'flex') {
+    playSE('normal_10');
+    singleModalEl.style.display = 'none';
+    return true;
+  }
   if (skillSelectModal.style.display === 'flex') {
-    playSelectSound();
+    if (isSkillOrbFlying) return true;
+    playSE('normal_10');
     const fn = gameState.skillSelectSkipHandler;
     closeSkillSelectModal();
     fn?.();
     return true;
   }
   if (cardSelectModal.style.display === 'flex') {
-    playSelectSound();
+    if (isRewardCardOrbFlying) return true;
+    playSE('normal_10');
     const cancelCb = gameState.cardSelectCancelHandler;
     closeCardSelectModal();
     cancelCb?.();
     return true;
   }
   if (pileModal.style.display === 'flex') {
-    playSelectSound();
+    playSE('normal_10');
     hideKwTooltip();
     pileModal.style.display = 'none';
     return true;
@@ -1528,13 +1792,956 @@ export function handleEscapeOverlayClose() {
   return false;
 }
 
-export function updateEuclidCommState(isError = false, isGood = false) {
+let euclidAvatarInstance = null;
+let euclidAvatarLiteMode = false;
+let euclidAnimRafId = null;
+let euclidLastFrameTime = 0;
+let euclidResizeBound = false;
+let euclidTypewriterTimer = null;
+let euclidHideTimer = null;
+let euclidFadeTimer = null;
+let euclidMetaGhostBound = false;
+
+function ensureEuclidMetaGhostBehavior() {
+  if (euclidMetaGhostBound || typeof document === 'undefined') return;
+  const box = $('euclid-comm-box');
+  if (!box) return;
+  euclidMetaGhostBound = true;
+
+  box.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return;
+    if (box.classList.contains('layout-meta') && box.classList.contains('is-visible')) {
+      box.classList.add('is-meta-ghost');
+    }
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!box.classList.contains('is-meta-ghost')) return;
+    if (!box.classList.contains('layout-meta') || !box.classList.contains('is-visible') || box.style.display === 'none') {
+      box.classList.remove('is-meta-ghost');
+      return;
+    }
+    const r = box.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) {
+      box.classList.remove('is-meta-ghost');
+    }
+  }, { passive: true });
+}
+
+function clearEuclidTimers() {
+  if (euclidTypewriterTimer !== null) {
+    clearInterval(euclidTypewriterTimer);
+    euclidTypewriterTimer = null;
+  }
+  if (euclidHideTimer !== null) {
+    clearTimeout(euclidHideTimer);
+    euclidHideTimer = null;
+  }
+  if (euclidFadeTimer !== null) {
+    clearTimeout(euclidFadeTimer);
+    euclidFadeTimer = null;
+  }
+}
+
+function stopEuclidAvatarLoop() {
+  if (euclidAnimRafId !== null) {
+    cancelAnimationFrame(euclidAnimRafId);
+    euclidAnimRafId = null;
+  }
+}
+
+function ensureEuclidAvatarInstance() {
+  const canvas = $('euclid-avatar-canvas');
+  if (!canvas) return null;
+  if (!euclidAvatarInstance) {
+    euclidAvatarInstance = new EuclidMeridianAvatar(canvas, 84, 'NORMAL');
+  }
+  if (!euclidResizeBound) {
+    euclidResizeBound = true;
+    window.addEventListener('resize', () => {
+      euclidAvatarInstance?.resize();
+    });
+  }
+  return euclidAvatarInstance;
+}
+
+function startEuclidAvatarLoop() {
+  const avatar = ensureEuclidAvatarInstance();
+  if (!avatar || euclidAnimRafId !== null) return;
+  euclidLastFrameTime = performance.now();
+  const tick = (now) => {
+    const box = $('euclid-comm-box');
+    if (!box || box.style.display === 'none' || !box.style.display) {
+      euclidAnimRafId = null;
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0.001, (now - euclidLastFrameTime) / 1000));
+    euclidLastFrameTime = now;
+    avatar.update(dt, now / 1000);
+    avatar.render(now / 1000, euclidAvatarLiteMode);
+    euclidAnimRafId = requestAnimationFrame(tick);
+  };
+  euclidAnimRafId = requestAnimationFrame(tick);
+}
+
+function applyEuclidBoxExpression(exprKey = 'NORMAL', { isError = false, isGood = false, statusTag = '' } = {}) {
   const box = $('euclid-comm-box');
   const tag = $('euclid-status-tag');
-  if (!box) return;
-  box.classList.toggle('state-warn', Boolean(isError));
-  box.classList.toggle('state-good', !isError && Boolean(isGood));
-  if (tag) {
-    tag.innerText = isError ? 'ALERT' : (isGood ? 'OPTIMAL' : 'ONLINE');
+  const avatar = ensureEuclidAvatarInstance();
+
+  let resolvedExpr = EXPRESSIONS[exprKey] ? exprKey : 'NORMAL';
+  if (resolvedExpr === 'NORMAL') {
+    if (isError) resolvedExpr = 'ALERT';
+    else if (isGood) resolvedExpr = 'JOY';
   }
+
+  const stateClassMap = {
+    NORMAL: 'state-normal',
+    JOY: 'state-good',
+    SADNESS: 'state-sad',
+    ALERT: 'state-warn',
+    FEAR: 'state-fear',
+  };
+  const defaultTagMap = {
+    NORMAL: 'ONLINE',
+    JOY: 'OPTIMAL',
+    SADNESS: 'STANDBY',
+    ALERT: 'ALERT',
+    FEAR: 'CRITICAL',
+  };
+
+  if (box) {
+    box.classList.remove('state-normal', 'state-good', 'state-sad', 'state-warn', 'state-fear');
+    box.classList.add(stateClassMap[resolvedExpr] || 'state-normal');
+  }
+  if (tag) {
+    tag.textContent = statusTag || defaultTagMap[resolvedExpr] || 'ONLINE';
+  }
+  if (avatar) {
+    avatar.setExpression(resolvedExpr);
+    avatar.triggerFlash();
+  }
+}
+
+function scheduleEuclidAutoHide(durationMs) {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return;
+  euclidHideTimer = setTimeout(() => {
+    const box = $('euclid-comm-box');
+    if (!box) return;
+    box.classList.remove('is-visible', 'is-meta-ghost');
+    box.classList.add('is-fading-out');
+    euclidFadeTimer = setTimeout(() => {
+      box.style.display = 'none';
+      box.classList.remove('is-fading-out', 'is-meta-ghost');
+      stopEuclidAvatarLoop();
+    }, 280);
+  }, durationMs);
+}
+
+function renderEuclidMessageInternal(text, options = {}) {
+  const box = $('euclid-comm-box');
+  if (!box) return;
+  const textTarget = $('message') || $('euclid-comm-text');
+  if (!textTarget) return;
+  ensureEuclidMetaGhostBehavior();
+
+  const {
+    expression = 'NORMAL',
+    isError = false,
+    isGood = false,
+    statusTag = '',
+    typewriter = true,
+    charIntervalMs = 22,
+    duration = 0,
+    layout = 'meta',
+  } = options;
+
+  clearEuclidTimers();
+
+  box.classList.remove('layout-battle', 'layout-meta', 'is-fading-out', 'is-meta-ghost');
+  box.classList.add(layout === 'battle' ? 'layout-battle' : 'layout-meta');
+  box.style.display = 'flex';
+  void box.offsetWidth;
+  box.classList.add('is-visible');
+
+  const forceFear = layout === 'battle' && gameState.currentPhase !== PHASE.CLEARED && isBattleTurnOvertime();
+  startEuclidAvatarLoop();
+  applyEuclidBoxExpression(forceFear ? 'FEAR' : expression, {
+    isError: forceFear ? false : isError,
+    isGood: forceFear ? false : isGood,
+    statusTag,
+  });
+
+  textTarget.classList.toggle('error-msg', Boolean(isError) && !forceFear);
+  textTarget.style.display = '';
+
+  const str = String(text ?? '');
+  const durationMs = Number(duration) || 0;
+
+  if (!typewriter || str.length === 0) {
+    textTarget.textContent = str;
+    if (durationMs > 0) scheduleEuclidAutoHide(durationMs);
+    return;
+  }
+
+  const chars = Array.from(str);
+  let idx = 0;
+  textTarget.textContent = '';
+  euclidTypewriterTimer = setInterval(() => {
+    idx += 1;
+    textTarget.textContent = chars.slice(0, idx).join('');
+    if (idx >= chars.length) {
+      clearInterval(euclidTypewriterTimer);
+      euclidTypewriterTimer = null;
+      if (durationMs > 0) scheduleEuclidAutoHide(durationMs);
+    }
+  }, max(10, Number(charIntervalMs) || 22));
+}
+
+/**
+ * マスターデータ連動のユークリッド通信ウィンドウ表示関数
+ * 既存呼び出し `(sceneKey, templateData, options)` と
+ * 仕様シグネチャ `(sceneKey, emotionKey, templateData, options)` の両方に対応。
+ * @param {string} sceneKey EUCLID_DIALOGUE_MASTER のシーンキー
+ * @param {string|Record<string, unknown>} [emotionOrData] 感情キー（'NORMAL'|'JOY'|'SADNESS'|'ALERT'|'FEAR'）またはプレースホルダ置換用の値
+ * @param {Record<string, unknown>} [dataOrOptions] プレースホルダ置換用の値、またはオプション
+ * @param {{ duration?: number, typewriter?: boolean, layout?: 'meta'|'battle', expression?: string, statusTag?: string, isError?: boolean, isGood?: boolean }} [maybeOptions]
+ */
+export function showEuclidMessage(sceneKey, emotionOrData = {}, dataOrOptions = {}, maybeOptions = {}) {
+  let explicitEmotion = '';
+  let templateData = {};
+  let options = {};
+  if (typeof emotionOrData === 'string') {
+    explicitEmotion = emotionOrData;
+    templateData = dataOrOptions && typeof dataOrOptions === 'object' ? dataOrOptions : {};
+    options = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+  } else {
+    templateData = emotionOrData && typeof emotionOrData === 'object' ? emotionOrData : {};
+    options = dataOrOptions && typeof dataOrOptions === 'object' ? dataOrOptions : {};
+  }
+
+  const pool = EUCLID_DIALOGUE_MASTER?.[sceneKey];
+  if (!Array.isArray(pool) || pool.length === 0) {
+    console.warn(`[EuclidComm] 未定義のシーンキーです: ${sceneKey}`);
+    return;
+  }
+
+  const picked = pool[M.floor(M.random() * pool.length)];
+  const rawText = typeof picked === 'string' ? picked : String(picked?.text ?? '');
+  const pickedExpr = typeof picked === 'object' && picked !== null ? picked.expression : 'NORMAL';
+
+  const profile = loadProfileFromStorage();
+  const rankInfo = getProfileRankInfo(profile);
+  const mergedData = {
+    playerName: profile?.playerName || 'エージェント',
+    rank: rankInfo.rank,
+    rankTitle: rankInfo.title,
+    clearCount: profile?.clearCount || 0,
+    bestFloor: profile?.bestFloor || 1,
+    ...templateData,
+  };
+
+  const resolvedText = rawText.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) => {
+    const val = mergedData[key];
+    return val !== undefined && val !== null ? String(val) : match;
+  });
+
+  const resolvedEmotion =
+    options.expression
+    || (explicitEmotion && EXPRESSIONS[explicitEmotion] ? explicitEmotion : '')
+    || pickedExpr
+    || 'NORMAL';
+
+  renderEuclidMessageInternal(resolvedText, {
+    expression: resolvedEmotion,
+    typewriter: options.typewriter !== false,
+    duration: options.duration ?? 0,
+    layout: options.layout || 'meta',
+    statusTag: options.statusTag || '',
+    isError: Boolean(options.isError),
+    isGood: Boolean(options.isGood),
+  });
+}
+
+/**
+ * バトル中の直接テキストメッセージ向け表示ヘルパー
+ * @param {string} text
+ * @param {{ isError?: boolean, isGood?: boolean, expression?: string, duration?: number, typewriter?: boolean, layout?: 'battle'|'meta' }} [options]
+ */
+export function showEuclidDirectMessage(text, options = {}) {
+  renderEuclidMessageInternal(text, {
+    typewriter: false,
+    layout: 'battle',
+    ...options,
+  });
+}
+
+/**
+ * ユークリッド通信ウィンドウを非表示にし、アニメーションを停止する
+ */
+export function hideEuclidCommBox() {
+  clearEuclidTimers();
+  stopEuclidAvatarLoop();
+  const box = $('euclid-comm-box');
+  if (!box) return;
+  box.classList.remove('is-visible', 'is-fading-out', 'is-meta-ghost');
+  box.style.display = 'none';
+}
+
+/**
+ * ユークリッドアバターの Lite 描画モードを切り替える
+ * @param {boolean} isLite
+ */
+export function setEuclidAvatarLiteMode(isLite) {
+  euclidAvatarLiteMode = Boolean(isLite);
+}
+
+export function updateEuclidCommState(isError = false, isGood = false) {
+  if (isBattleTurnOvertime()) {
+    applyEuclidBoxExpression('FEAR');
+    return;
+  }
+  applyEuclidBoxExpression(isError ? 'ALERT' : (isGood ? 'JOY' : 'NORMAL'), { isError, isGood });
+}
+
+// ============================================================================
+// 中央獲得演出（カード群・スキル獲得 -> オーブ飛行）
+// ============================================================================
+
+const activeCenterAcquireCleanups = new Set();
+
+export function dismissCenterAcquireOverlays() {
+  for (const cleanup of Array.from(activeCenterAcquireCleanups)) {
+    try {
+      cleanup();
+    } catch {
+      // ignore cleanup errors
+    }
+  }
+  activeCenterAcquireCleanups.clear();
+}
+
+function normalizeDisplayCard(cardOrId) {
+  if (cardOrId && typeof cardOrId === 'object') {
+    if (cardOrId['カード名']) return parseCardAttributes(cardOrId);
+    const id = cardOrId.cardId ?? cardOrId.id;
+    const base = CARD_MASTER.find(c => c.id === Number(id));
+    return base ? parseCardAttributes({ ...base, ...cardOrId }) : null;
+  }
+  const base = CARD_MASTER.find(c => c.id === Number(cardOrId));
+  return base ? parseCardAttributes(base) : null;
+}
+
+function buildDisplayAcquireCardElement(card) {
+  if (typeof overlayHooks.createCyberCardTexture === 'function') {
+    const { tex, themeColor } = overlayHooks.createCyberCardTexture(card, { useEffectiveCost: false });
+    const wrapper = document.createElement('div');
+    wrapper.className = 'reward-canvas-card';
+    wrapper.style.setProperty('--card-glow', `${themeColor}aa`);
+    if (tex?.image) wrapper.appendChild(tex.image);
+    return { el: wrapper, themeColor };
+  }
+  const fallback = createModalCardElement(card, false);
+  const { themeColor } = getCardThemeStyle(card);
+  return { el: fallback, themeColor };
+}
+
+/**
+ * 入手したカードを枚数分画面中央に表示し、カード報酬時と同様に山札（#deck-view-btn）へ光を飛ばす
+ * @param {Array<object|number>} cards
+ * @param {{ title?: string, holdMs?: number, staggerMs?: number, onDone?: () => void }} [options]
+ * @returns {Promise<void>}
+ */
+export function playCenterAcquireCardsEffect(cards, {
+  title = '🃏 カード獲得',
+  holdMs = 520,
+  staggerMs = 110,
+  onDone = null,
+} = {}) {
+  const normalized = (Array.isArray(cards) ? cards : []).map(normalizeDisplayCard).filter(Boolean);
+  if (normalized.length === 0 || typeof document === 'undefined' || !document.body) {
+    onDone?.();
+    return Promise.resolve();
+  }
+
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'center-acquire-overlay';
+    const panel = document.createElement('div');
+    panel.className = 'center-acquire-panel';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'center-acquire-title';
+    titleEl.textContent = title;
+    const grid = document.createElement('div');
+    grid.className = 'center-acquire-grid';
+
+    const cardItems = normalized.map(card => {
+      const built = buildDisplayAcquireCardElement(card);
+      grid.appendChild(built.el);
+      return built;
+    });
+
+    panel.appendChild(titleEl);
+    panel.appendChild(grid);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    const timers = [];
+    let finished = false;
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach(t => clearTimeout(t));
+      activeCenterAcquireCleanups.delete(cleanup);
+      overlay.classList.remove('is-visible');
+      setTimeout(() => {
+        overlay.remove();
+      }, 200);
+      onDone?.();
+      resolve();
+    };
+    activeCenterAcquireCleanups.add(cleanup);
+
+    void overlay.offsetWidth;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => overlay.classList.add('is-visible'));
+    } else {
+      overlay.classList.add('is-visible');
+    }
+
+    let remaining = cardItems.length;
+    const handleOneArrive = () => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        cleanup();
+      }
+    };
+
+    cardItems.forEach((item, idx) => {
+      const t = setTimeout(() => {
+        if (finished) return;
+        item.el.classList.add('reward-card-to-orb');
+        if (overlayHooks.spawnRewardCardToDeckOrb) {
+          overlayHooks.spawnRewardCardToDeckOrb({
+            sourceEl: item.el,
+            targetEl: $('deck-view-btn'),
+            themeColor: item.themeColor,
+            playSfx: true,
+            onArrive: handleOneArrive,
+          });
+        } else {
+          playSound();
+          handleOneArrive();
+        }
+      }, holdMs + idx * staggerMs);
+      timers.push(t);
+    });
+
+    const safetyTimeout = setTimeout(cleanup, holdMs + cardItems.length * staggerMs + 1600);
+    timers.push(safetyTimeout);
+  });
+}
+
+/**
+ * 入手したスキルを画面中央に表示し、報酬時と同様の演出でスキルスロットへ光を飛ばす（SEは変更しない）
+ * @param {object} skill
+ * @param {{ title?: string, holdMs?: number, onDone?: () => void }} [options]
+ * @returns {Promise<void>}
+ */
+export function playCenterAcquireSkillEffect(skill, {
+  title = '✨ スキル獲得',
+  holdMs = 550,
+  onDone = null,
+} = {}) {
+  if (!skill || typeof document === 'undefined' || !document.body) {
+    onDone?.();
+    return Promise.resolve();
+  }
+
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'center-acquire-overlay';
+    const panel = document.createElement('div');
+    panel.className = 'center-acquire-panel';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'center-acquire-title';
+    titleEl.textContent = title;
+    const grid = document.createElement('div');
+    grid.className = 'center-acquire-grid';
+
+    const cardEl = createSkillCardElement(skill, 'ACQUIRED', () => {}, false);
+    const rar = skill?.['レアリティ'] || 'common';
+    const rarColor = rar === 'rare' ? '#f1c40f' : rar === 'strange' ? '#c084fc' : '#74b9ff';
+    grid.appendChild(cardEl);
+    panel.appendChild(titleEl);
+    panel.appendChild(grid);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    const timers = [];
+    let finished = false;
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach(t => clearTimeout(t));
+      activeCenterAcquireCleanups.delete(cleanup);
+      overlay.classList.remove('is-visible');
+      setTimeout(() => {
+        overlay.remove();
+      }, 200);
+      onDone?.();
+      resolve();
+    };
+    activeCenterAcquireCleanups.add(cleanup);
+
+    void overlay.offsetWidth;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        overlay.classList.add('is-visible');
+        playAcquireNeonEffect(cardEl, rar, rarColor);
+      });
+    } else {
+      overlay.classList.add('is-visible');
+      playAcquireNeonEffect(cardEl, rar, rarColor);
+    }
+
+    const launchTimer = setTimeout(() => {
+      if (finished) return;
+      cardEl.classList.add('reward-card-to-orb');
+      triggerSkillAcquireOrb(cardEl, skill, () => {
+        flashSkillHUD(skill.id);
+        cleanup();
+      });
+    }, holdMs);
+    timers.push(launchTimer);
+
+    const safetyTimeout = setTimeout(cleanup, holdMs + 1600);
+    timers.push(safetyTimeout);
+  });
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function wrapCanvasTextLines(ctx, text, maxWidth, maxLines = 6) {
+  const lines = [];
+  const paragraphs = String(text || '').split('\n');
+  for (const para of paragraphs) {
+    let cur = '';
+    for (const ch of para) {
+      const test = cur + ch;
+      if (ctx.measureText(test).width > maxWidth && cur.length > 0) {
+        lines.push(cur);
+        cur = ch;
+        if (lines.length >= maxLines) break;
+      } else {
+        cur = test;
+      }
+    }
+    if (lines.length >= maxLines) break;
+    if (cur) lines.push(cur);
+    if (lines.length >= maxLines) break;
+  }
+  return lines.slice(0, maxLines);
+}
+
+function renderSkillCardToCanvas(skill, w = 240, h = 300) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const rarity = skill?.['レアリティ'] || 'common';
+  const rarColor = rarity === 'rare' ? '#f1c40f' : rarity === 'strange' ? '#c084fc' : '#74b9ff';
+  const bgTop = rarity === 'rare' ? '#2c2310' : rarity === 'strange' ? '#231336' : '#0f1f38';
+  const bgBottom = '#070d19';
+
+  ctx.save();
+  drawRoundedRectPath(ctx, 2, 2, w - 4, h - 4, 18);
+  ctx.clip();
+
+  // 背景グラデーション
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+  bgGrad.addColorStop(0, bgTop);
+  bgGrad.addColorStop(1, bgBottom);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // サイバーグリッド
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+  ctx.lineWidth = 1;
+  for (let gx = 20; gx < w; gx += 20) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, h);
+    ctx.stroke();
+  }
+  for (let gy = 20; gy < h; gy += 20) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(w, gy);
+    ctx.stroke();
+  }
+
+  // 上部ヘッダー
+  ctx.font = '900 12px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.textAlign = 'left';
+  ctx.fillText('SKILL', 16, 26);
+  ctx.fillStyle = rarColor;
+  ctx.textAlign = 'right';
+  ctx.fillText(getRarityLabel(rarity), w - 16, 26);
+
+  // 中央エンブレムリング + アイコン
+  const cx = w / 2;
+  const cy = 92;
+  ctx.save();
+  ctx.strokeStyle = rarColor;
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = '900 36px "Segoe UI", sans-serif';
+  ctx.fillStyle = rarColor;
+  ctx.shadowColor = rarColor;
+  ctx.shadowBlur = 16;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('✦', cx, cy + 1);
+  ctx.restore();
+
+  // スキル名
+  ctx.font = '900 16px "Meiryo", "Yu Gothic", sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const titleLines = wrapCanvasTextLines(ctx, skill?.['スキル名'] || '', w - 28, 2);
+  titleLines.forEach((line, i) => {
+    ctx.fillText(line, cx, 144 + i * 21);
+  });
+
+  // 効果テキストボックス
+  const descTop = 192;
+  const descH = h - descTop - 14;
+  drawRoundedRectPath(ctx, 12, descTop, w - 24, descH, 10);
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = `${rarColor}55`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.font = '600 11.5px "Meiryo", "Yu Gothic", sans-serif';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const descLines = wrapCanvasTextLines(ctx, skill?.['スキル効果'] || '', w - 40, 5);
+  descLines.forEach((line, i) => {
+    ctx.fillText(line, 20, descTop + 10 + i * 16);
+  });
+  ctx.restore();
+
+  // ネオン外枠
+  ctx.save();
+  drawRoundedRectPath(ctx, 2, 2, w - 4, h - 4, 18);
+  ctx.strokeStyle = rarColor;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+
+  return canvas;
+}
+
+function playCenterDestroyCanvasEffect({
+  srcCanvas,
+  erodeW = 180,
+  erodeH = 270,
+  displayCssWidth = 'clamp(200px, 24vw, 270px)',
+  aspectRatio = '2 / 3',
+  title = '🗑️ カード削除',
+  glowColor = 'rgba(248, 113, 113, 0.7)',
+  holdMs = 320,
+  durationMs = 700,
+  onDone = null,
+}) {
+  if (typeof document === 'undefined' || !document.body) {
+    onDone?.();
+    return Promise.resolve();
+  }
+
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'center-destroy-overlay';
+    const panel = document.createElement('div');
+    panel.className = 'center-destroy-panel';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'center-destroy-title';
+    titleEl.textContent = title;
+    const stage = document.createElement('div');
+    stage.className = 'center-destroy-stage';
+
+    const erodeCanvas = document.createElement('canvas');
+    erodeCanvas.className = 'center-destroy-canvas';
+    erodeCanvas.width = erodeW;
+    erodeCanvas.height = erodeH;
+    erodeCanvas.style.width = displayCssWidth;
+    erodeCanvas.style.aspectRatio = aspectRatio;
+    erodeCanvas.style.setProperty('--destroy-glow', glowColor);
+
+    const eCtx = erodeCanvas.getContext('2d', { willReadFrequently: true });
+    if (eCtx) {
+      if (srcCanvas) {
+        eCtx.drawImage(srcCanvas, 0, 0, erodeW, erodeH);
+      } else {
+        eCtx.fillStyle = '#38bdf8';
+        eCtx.fillRect(0, 0, erodeW, erodeH);
+      }
+    }
+
+    const particleCanvas = document.createElement('canvas');
+    particleCanvas.className = 'center-destroy-particles';
+
+    stage.appendChild(erodeCanvas);
+    panel.appendChild(titleEl);
+    panel.appendChild(stage);
+    overlay.appendChild(panel);
+    overlay.appendChild(particleCanvas);
+    document.body.appendChild(overlay);
+
+    let rafId = null;
+    const timers = [];
+    let finished = false;
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      if (rafId != null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      timers.forEach(t => clearTimeout(t));
+      activeCenterAcquireCleanups.delete(cleanup);
+      overlay.classList.remove('is-visible');
+      setTimeout(() => {
+        overlay.remove();
+      }, 180);
+      onDone?.();
+      resolve();
+    };
+    activeCenterAcquireCleanups.add(cleanup);
+
+    void overlay.offsetWidth;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => overlay.classList.add('is-visible'));
+    } else {
+      overlay.classList.add('is-visible');
+    }
+
+    const startDisintegrate = () => {
+      if (finished) return;
+      playDestroySound();
+
+      if (!eCtx || typeof requestAnimationFrame !== 'function') {
+        const t = setTimeout(cleanup, durationMs);
+        timers.push(t);
+        return;
+      }
+
+      const imgData = eCtx.getImageData(0, 0, erodeW, erodeH);
+      const pixels = imgData.data;
+      const origAlpha = new Uint8ClampedArray(erodeW * erodeH);
+      const thresholds = new Float32Array(erodeW * erodeH);
+      for (let y = 0; y < erodeH; y++) {
+        const ny = y / erodeH;
+        for (let x = 0; x < erodeW; x++) {
+          const i = y * erodeW + x;
+          const nx = Math.abs(x / erodeW - 0.5) * 2;
+          thresholds[i] = ny * 0.65 + (1 - nx) * 0.1 + Math.random() * 0.25;
+          origAlpha[i] = pixels[i * 4 + 3];
+        }
+      }
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      particleCanvas.width = Math.floor(vw * dpr);
+      particleCanvas.height = Math.floor(vh * dpr);
+      const pCtx = particleCanvas.getContext('2d');
+      if (pCtx) pCtx.scale(dpr, dpr);
+
+      const rect = erodeCanvas.getBoundingClientRect();
+      const cols = 20;
+      const rows = 28;
+      const particles = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const u = (c + 0.5) / cols;
+          const v = (r + 0.5) / rows;
+          const px = Math.floor(u * (erodeW - 1));
+          const py = Math.floor(v * (erodeH - 1));
+          const pIdx = (py * erodeW + px) * 4;
+          const cr = Math.min(255, Math.round(pixels[pIdx] * 0.75 + 64));
+          const cg = Math.min(255, Math.round(pixels[pIdx + 1] * 0.75 + 56));
+          const cb = Math.min(255, Math.round(pixels[pIdx + 2] * 0.75 + 64));
+          particles.push({
+            x: rect.left + u * rect.width,
+            y: rect.top + v * rect.height,
+            vx: 1.5 + Math.random() * 3.4,
+            vy: -(0.9 + Math.random() * 2.7),
+            delay: thresholds[py * erodeW + px] * 0.65,
+            size: 3 + Math.random() * 3.2,
+            color: `rgb(${cr},${cg},${cb})`,
+            phase: (r * cols + c) * 0.7,
+          });
+        }
+      }
+
+      const startTime = performance.now();
+      let lastTime = startTime;
+
+      const step = (now) => {
+        if (finished) return;
+        const elapsed = now - startTime;
+        const dtScale = Math.min(2.2, Math.max(0.4, (now - lastTime) / 16.67));
+        lastTime = now;
+        const p = Math.min(1, elapsed / durationMs);
+
+        // ピクセル侵食（バトル時の【破壊】と同じ分布・アルゴリズム）
+        const erodeProgress = p * 1.35;
+        for (let i = 0; i < erodeW * erodeH; i++) {
+          const delta = erodeProgress - thresholds[i];
+          if (delta > 0) {
+            const fade = Math.max(0, 1 - delta * 5.2);
+            pixels[i * 4 + 3] = Math.round(origAlpha[i] * fade);
+          }
+        }
+        eCtx.putImageData(imgData, 0, 0);
+
+        const jitterX = (Math.random() - 0.5) * 7 * (1 - p);
+        const driftY = -p * 28;
+        erodeCanvas.style.transform = `translate(${jitterX.toFixed(1)}px, ${driftY.toFixed(1)}px)`;
+        erodeCanvas.style.boxShadow = p < 0.75
+          ? `0 16px 46px rgba(0,0,0,${(0.8 * (1 - p)).toFixed(2)}), 0 0 ${(34 * (1 - p)).toFixed(1)}px ${glowColor}`
+          : 'none';
+
+        if (pCtx) {
+          pCtx.clearRect(0, 0, vw, vh);
+          pCtx.save();
+          pCtx.globalCompositeOperation = 'lighter';
+          const baseAlpha = p < 0.55 ? 0.95 : Math.max(0, 1 - (p - 0.55) / 0.45);
+          for (let i = 0; i < particles.length; i++) {
+            const pt = particles[i];
+            if (p >= pt.delay) {
+              const swirl = Math.sin(p * 14 + pt.phase) * 0.9;
+              pt.x += pt.vx * dtScale;
+              pt.y += (pt.vy + swirl) * dtScale;
+              pt.vx *= Math.pow(1.015, dtScale);
+              pCtx.globalAlpha = baseAlpha;
+              pCtx.fillStyle = pt.color;
+              pCtx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
+            }
+          }
+          pCtx.restore();
+        }
+
+        if (p < 1) {
+          rafId = requestAnimationFrame(step);
+        } else {
+          cleanup();
+        }
+      };
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    const startTimer = setTimeout(startDisintegrate, holdMs);
+    const safetyTimer = setTimeout(cleanup, holdMs + durationMs + 500);
+    timers.push(startTimer, safetyTimer);
+  });
+}
+
+/**
+ * 削除したカードを画面中央に大きく表示し、【破壊】と同様の侵食＆粒子消滅演出を再生する
+ * @param {object|number} cardOrId
+ * @param {{ title?: string, holdMs?: number, durationMs?: number, onDone?: () => void }} [options]
+ * @returns {Promise<void>}
+ */
+export function playCenterDestroyCardEffect(cardOrId, {
+  title = '🗑️ カード削除',
+  holdMs = 320,
+  durationMs = 700,
+  onDone = null,
+} = {}) {
+  const card = normalizeDisplayCard(cardOrId);
+  if (!card) {
+    onDone?.();
+    return Promise.resolve();
+  }
+  let srcCanvas = null;
+  let glowColor = 'rgba(248, 113, 113, 0.72)';
+  if (typeof overlayHooks.createCyberCardTexture === 'function') {
+    const { tex, themeColor } = overlayHooks.createCyberCardTexture(card, { useEffectiveCost: false });
+    srcCanvas = tex?.image || null;
+    if (themeColor) glowColor = `${themeColor}aa`;
+  }
+  return playCenterDestroyCanvasEffect({
+    srcCanvas,
+    erodeW: 180,
+    erodeH: 270,
+    displayCssWidth: 'clamp(205px, 24vw, 275px)',
+    aspectRatio: '2 / 3',
+    title,
+    glowColor,
+    holdMs,
+    durationMs,
+    onDone,
+  });
+}
+
+/**
+ * 削除したスキルを画面中央に大きく表示し、【破壊】と同様の侵食＆粒子消滅演出を再生する
+ * @param {object} skill
+ * @param {{ title?: string, holdMs?: number, durationMs?: number, onDone?: () => void }} [options]
+ * @returns {Promise<void>}
+ */
+export function playCenterDestroySkillEffect(skill, {
+  title = '🗑️ スキル削除',
+  holdMs = 320,
+  durationMs = 700,
+  onDone = null,
+} = {}) {
+  if (!skill) {
+    onDone?.();
+    return Promise.resolve();
+  }
+  const rar = skill['レアリティ'] || 'common';
+  const rarColor = rar === 'rare' ? '#f1c40f' : rar === 'strange' ? '#c084fc' : '#74b9ff';
+  const srcCanvas = renderSkillCardToCanvas(skill, 240, 300);
+  return playCenterDestroyCanvasEffect({
+    srcCanvas,
+    erodeW: 216,
+    erodeH: 270,
+    displayCssWidth: 'clamp(250px, 28vw, 325px)',
+    aspectRatio: '4 / 5',
+    title,
+    glowColor: `${rarColor}aa`,
+    holdMs,
+    durationMs,
+    onDone,
+  });
 }

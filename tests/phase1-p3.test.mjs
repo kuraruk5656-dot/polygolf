@@ -145,7 +145,7 @@ const startRuleExpectations = [
   ['rule_03', 3, 108],
   ['rule_04', 1, 108],
   ['rule_05', 5, 107],
-  ['rule_06', 3, 107],
+  ['rule_06', 2, 107],
   ['rule_07', 2, 104],
   ['rule_09', 1, 103],
   ['rule_10', 3, 102],
@@ -183,7 +183,7 @@ resetTestGameState();
 gameState.bossActiveRules = [{ id: 'rule_06' }, { id: 'rule_09' }, { id: 'rule_30' }];
 applyTurnStartStageRules(3, []);
 const turn3Ids = gameState.drawPile.map((c) => c.cardId);
-assert(turn3Ids.filter((id) => id === 107).length === 3, 'rule_06 3T開始時にジャンク(107)が3枚混入');
+assert(turn3Ids.filter((id) => id === 107).length === 2, 'rule_06 3T開始時にジャンク(107)が2枚混入');
 assert(turn3Ids.filter((id) => id === 103).length === 1, 'rule_09 3T開始時に凍結(103)が1枚混入');
 assert(turn3Ids.filter((id) => id === 105).length === 2, 'rule_30 3T開始時にデータ侵食(105)が2枚混入');
 

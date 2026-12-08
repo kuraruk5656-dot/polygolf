@@ -11,6 +11,12 @@ export class MapCore {
     this.maxHardPerRoute = options.maxHardPerRoute ?? 4;
     this.maxFreeShopPerRoute = options.maxFreeShopPerRoute ?? 2;
     this.maxFreeRestPerRoute = options.maxFreeRestPerRoute ?? 3;
+    this.hardRateBonus = options.hardRateBonus ?? 0;
+    this.diffHardCapBonus = options.diffHardCapBonus ?? 0;
+    this.extraShopNodes = options.extraShopNodes ?? 0;
+    this.extraRestNodes = options.extraRestNodes ?? 0;
+    this.extraHardNodes = options.extraHardNodes ?? 0;
+    this.seed = null;
     this.floors = [];
     this.nodeMap = new Map();
     this.currentNodeId = null;
@@ -19,7 +25,20 @@ export class MapCore {
     this.validationReport = null;
   }
 
+  /**
+   * 難易度・支援アップグレードに応じたマップ生成パラメータを更新する
+   */
+  setGenerationOptions(options = {}) {
+    if (options.totalFloors !== undefined) this.totalFloors = Math.max(6, Math.floor(Number(options.totalFloors) || 18));
+    if (options.hardRateBonus !== undefined) this.hardRateBonus = Number(options.hardRateBonus) || 0;
+    if (options.diffHardCapBonus !== undefined) this.diffHardCapBonus = Math.max(0, Math.floor(Number(options.diffHardCapBonus) || 0));
+    if (options.extraShopNodes !== undefined) this.extraShopNodes = Math.max(0, Math.floor(Number(options.extraShopNodes) || 0));
+    if (options.extraRestNodes !== undefined) this.extraRestNodes = Math.max(0, Math.floor(Number(options.extraRestNodes) || 0));
+    if (options.extraHardNodes !== undefined) this.extraHardNodes = Math.max(0, Math.floor(Number(options.extraHardNodes) || 0));
+  }
+
   generate(seed = Date.now()) {
+    this.seed = seed;
     let rngState = (seed % 2147483647) || 123456789;
     const rand = () => {
       rngState = (rngState * 48271) % 2147483647;
@@ -29,6 +48,7 @@ export class MapCore {
 
     for (let attempt = 0; attempt < 60; attempt++) {
       if (this._tryBuildGraph(rand, randInt)) {
+        this._applyExtraSupportNodes(seed);
         this.currentNodeId = null;
         this.visitedNodeIds.clear();
         this.completedNodeIds.clear();
@@ -44,12 +64,16 @@ export class MapCore {
     this.floors = [];
     this.nodeMap.clear();
     const LANE_COUNT = 6;
+    const lastFloor = Math.max(6, this.totalFloors);
+    const freeMaxFloor = lastFloor - 3;
+    const hardCap = this.maxHardPerRoute + (this.diffHardCapBonus || 0);
+    const hardWeight = Math.max(0, 20 + Math.round((this.hardRateBonus || 0) * 100));
 
-    for (let f = 1; f <= this.totalFloors; f++) {
+    for (let f = 1; f <= lastFloor; f++) {
       let count;
-      if (f === 1 || f === this.totalFloors) {
+      if (f === 1 || f === lastFloor) {
         count = 1;
-      } else if (f === 16 || f === 17) {
+      } else if (f === lastFloor - 2 || f === lastFloor - 1) {
         count = randInt(2, 3);
       } else if (f === 2) {
         count = randInt(3, 4);
@@ -140,11 +164,11 @@ export class MapCore {
     }
 
     this.floors[0].forEach(n => { n.type = 'normal'; });
-    this.floors[15].forEach(n => { n.type = 'shop'; });
-    this.floors[16].forEach(n => { n.type = 'rest'; });
-    this.floors[17].forEach(n => { n.type = 'boss'; });
+    this.floors[lastFloor - 3].forEach(n => { n.type = 'shop'; });
+    this.floors[lastFloor - 2].forEach(n => { n.type = 'rest'; });
+    this.floors[lastFloor - 1].forEach(n => { n.type = 'boss'; });
 
-    for (let f = 2; f <= 15; f++) {
+    for (let f = 2; f <= freeMaxFloor; f++) {
       const floorNodes = this.floors[f - 1];
       for (const node of floorNodes) {
         const incomingStats = this._getIncomingMaxStats(node);
@@ -157,15 +181,15 @@ export class MapCore {
           { type: 'event', w: 26 },
           {
             type: 'hard',
-            w: (f >= this.minHardFloor && !hasPrevHard && incomingStats.maxHard < this.maxHardPerRoute) ? 20 : 0,
+            w: (f >= this.minHardFloor && !hasPrevHard && incomingStats.maxHard < hardCap) ? hardWeight : 0,
           },
           {
             type: 'rest',
-            w: (f >= 4 && f <= 14 && !hasPrevRest && incomingStats.maxRest < this.maxFreeRestPerRoute) ? 11 : 0,
+            w: (f >= 4 && f <= freeMaxFloor - 1 && !hasPrevRest && incomingStats.maxRest < this.maxFreeRestPerRoute) ? 11 : 0,
           },
           {
             type: 'shop',
-            w: (f >= 4 && f <= 14 && !hasPrevShop && incomingStats.maxShop < this.maxFreeShopPerRoute) ? 8 : 0,
+            w: (f >= 4 && f <= freeMaxFloor - 1 && !hasPrevShop && incomingStats.maxShop < this.maxFreeShopPerRoute) ? 8 : 0,
           },
         ];
 
@@ -234,13 +258,74 @@ export class MapCore {
     });
   }
 
+  _applyExtraSupportNodes(seed) {
+    const specs = [
+      { type: 'shop', count: this.extraShopNodes || 0, minF: 4, allowConsecutive: false },
+      { type: 'rest', count: this.extraRestNodes || 0, minF: 4, allowConsecutive: false },
+      { type: 'hard', count: this.extraHardNodes || 0, minF: this.minHardFloor, allowConsecutive: false },
+    ];
+    if (specs.every(s => s.count <= 0)) return;
+    const lastFloor = Math.max(6, this.totalFloors);
+    const freeMaxFloor = lastFloor - 3;
+    // ノードごとの通過ルート数（順方向×逆方向）を算出し、最大通過数ノードを優先置換する
+    const fwd = new Map();
+    const bwd = new Map();
+    this.floors[0].forEach(n => fwd.set(n.id, 1));
+    for (let f = 2; f <= lastFloor; f++) {
+      for (const n of this.floors[f - 1]) {
+        fwd.set(n.id, n.prevIds.reduce((s, pid) => s + (fwd.get(pid) || 0), 0));
+      }
+    }
+    this.floors[lastFloor - 1].forEach(n => bwd.set(n.id, 1));
+    for (let f = lastFloor - 1; f >= 1; f--) {
+      for (const n of this.floors[f - 1]) {
+        bwd.set(n.id, n.nextIds.reduce((s, nid) => s + (bwd.get(nid) || 0), 0));
+      }
+    }
+    let rng = ((seed ^ 0x5bd1e995) % 2147483647) || 987654321;
+    const nextRand = () => {
+      rng = (rng * 48271) % 2147483647;
+      return (rng - 1) / 2147483646;
+    };
+
+    for (const spec of specs) {
+      for (let i = 0; i < spec.count; i++) {
+        const candidates = [];
+        for (let f = spec.minF; f <= freeMaxFloor; f++) {
+          if ((spec.type === 'shop' || spec.type === 'rest') && f > freeMaxFloor - 1) continue;
+          for (const node of this.floors[f - 1]) {
+            if (node.type !== 'normal' && node.type !== 'event') continue;
+            if (!spec.allowConsecutive) {
+              const adjSame = [...node.prevIds, ...node.nextIds].some(aid => {
+                const adj = this.nodeMap.get(aid);
+                return adj && adj.floor <= freeMaxFloor && adj.type === spec.type;
+              });
+              if (adjSame) continue;
+            }
+            const traffic = (fwd.get(node.id) || 1) * (bwd.get(node.id) || 1);
+            candidates.push({ node, traffic, tie: nextRand() });
+          }
+        }
+        if (candidates.length === 0) continue;
+        candidates.sort((a, b) => (b.traffic - a.traffic) || (b.tie - a.tie));
+        for (const cand of candidates) {
+          const prevType = cand.node.type;
+          cand.node.type = spec.type;
+          if (this.validateAllRoutes().allValid) break;
+          cand.node.type = prevType;
+        }
+      }
+    }
+  }
+
   _getIncomingMaxStats(targetNode) {
     const dp = new Map();
+    const freeMaxFloor = Math.max(6, this.totalFloors) - 3;
     this.floors[0].forEach(n => {
       dp.set(n.id, {
         maxHard: n.type === 'hard' ? 1 : 0,
-        maxShop: (n.type === 'shop' && n.floor <= 15) ? 1 : 0,
-        maxRest: (n.type === 'rest' && n.floor <= 15) ? 1 : 0,
+        maxShop: (n.type === 'shop' && n.floor <= freeMaxFloor) ? 1 : 0,
+        maxRest: (n.type === 'rest' && n.floor <= freeMaxFloor) ? 1 : 0,
       });
     });
 
@@ -263,8 +348,8 @@ export class MapCore {
 
         dp.set(n.id, {
           maxHard: maxHard + (n.type === 'hard' ? 1 : 0),
-          maxShop: maxShop + (n.type === 'shop' && n.floor <= 15 ? 1 : 0),
-          maxRest: maxRest + (n.type === 'rest' && n.floor <= 15 ? 1 : 0),
+          maxShop: maxShop + (n.type === 'shop' && n.floor <= freeMaxFloor ? 1 : 0),
+          maxRest: maxRest + (n.type === 'rest' && n.floor <= freeMaxFloor ? 1 : 0),
         });
       }
     }
@@ -276,13 +361,18 @@ export class MapCore {
     let consecutiveHardViolation = false;
     let earlyHardViolation = false;
     const dp = new Map();
+    const lastFloor = Math.max(6, this.totalFloors);
+    const freeMaxFloor = lastFloor - 3;
+    const hardCap = this.maxHardPerRoute + (this.diffHardCapBonus || 0) + (this.extraHardNodes || 0);
+    const shopCap = this.maxFreeShopPerRoute + (this.extraShopNodes || 0);
+    const restCap = this.maxFreeRestPerRoute + (this.extraRestNodes || 0);
 
     this.floors[0].forEach(n => {
       if (n.type === 'hard' && n.floor < this.minHardFloor) earlyHardViolation = true;
       dp.set(n.id, { paths: 1, maxHard: n.type === 'hard' ? 1 : 0, maxShop: 0, maxRest: 0 });
     });
 
-    for (let f = 2; f <= this.totalFloors; f++) {
+    for (let f = 2; f <= lastFloor; f++) {
       for (const n of this.floors[f - 1]) {
         if (n.type === 'hard' && f < this.minHardFloor) earlyHardViolation = true;
         let paths = 0;
@@ -305,19 +395,19 @@ export class MapCore {
         dp.set(n.id, {
           paths,
           maxHard: maxHard + (n.type === 'hard' ? 1 : 0),
-          maxShop: maxShop + (n.type === 'shop' && f <= 15 ? 1 : 0),
-          maxRest: maxRest + (n.type === 'rest' && f <= 15 ? 1 : 0),
+          maxShop: maxShop + (n.type === 'shop' && f <= freeMaxFloor ? 1 : 0),
+          maxRest: maxRest + (n.type === 'rest' && f <= freeMaxFloor ? 1 : 0),
         });
       }
     }
 
-    const bossStat = dp.get(this.floors[this.totalFloors - 1][0].id);
+    const bossStat = dp.get(this.floors[lastFloor - 1][0].id);
     const allValid =
       !earlyHardViolation &&
       !consecutiveHardViolation &&
-      bossStat.maxHard <= this.maxHardPerRoute &&
-      bossStat.maxShop <= this.maxFreeShopPerRoute &&
-      bossStat.maxRest <= this.maxFreeRestPerRoute;
+      bossStat.maxHard <= hardCap &&
+      bossStat.maxShop <= shopCap &&
+      bossStat.maxRest <= restCap;
 
     return {
       allValid,

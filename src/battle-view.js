@@ -16,9 +16,10 @@ import {
   playComboHoleInSound,
   playBossSpawnSound,
   stopMoveBassSound,
+  bgmManager,
+  playBgm,
 } from './audio.js';
 import {
-  getEffectiveCost,
   getRarityLabel,
   hideKwTooltip,
   show3dKwTooltip,
@@ -37,12 +38,15 @@ import {
   distToSegment2D,
   isNearPanel,
   checkRotateDirectionValid,
+  computeCardMoveTransform,
 } from './geometry.js';
 import {
   getEffectiveTranslateLimit,
   isValidTranslateVector,
   canPlayCardNow,
   getCardCostDisplayState,
+  getEffectiveCost,
+  isPredictionActiveForMoveCard,
 } from './battle-rules.js';
 import {
   PHASE,
@@ -86,6 +90,9 @@ export function bindBattleViewHooks(hooks = {}) {
     playBoardShatterEffect,
     spawnBossComboEffect,
     playBossSpawnEffect,
+    prepareReward3dStage,
+    leaveReward3dStage,
+    playRewardBoxUnlockEffect,
   };
 }
 
@@ -121,6 +128,32 @@ composer.addPass(new RenderPass(scene, camera));
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
+/**
+ * 現在軽量描画モード（Liteモード）が有効か判定する
+ */
+export function isLiteRenderActive() {
+  return gameState.renderQuality === 'lite' || Boolean(document.body?.classList?.contains('lite-render-mode'));
+}
+
+/**
+ * 描画品質モード（'high' | 'lite'）を切り替える正規API
+ */
+export function setRenderQuality(mode = 'high') {
+  const isLite = mode === 'lite';
+  gameState.renderQuality = isLite ? 'lite' : 'high';
+  bloomPass.enabled = !isLite;
+  renderer.shadowMap.enabled = !isLite;
+  const pr = isLite ? 1 : Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  if (isLite) {
+    pointLight1.position.set(-10, 5, -10);
+    pointLight2.position.set(10, 5, 10);
+  }
+  document.body?.classList?.toggle('lite-render-mode', isLite);
+  return gameState.renderQuality;
+}
+
 export const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, {
   enableRotate: false,
@@ -139,8 +172,10 @@ controls.target.set(0, 0, 3.6);
 export const boardGroup = new THREE.Group();
 scene.add(boardGroup);
 
+let isRewardStageActive = false;
+
 export function enforceTopDownHorizontalBoard() {
-  if (gameState.isLockingCamera || gameState.currentPhase === PHASE.TITLE) return;
+  if (gameState.isLockingCamera || gameState.currentPhase === PHASE.TITLE || isRewardStageActive) return;
   gameState.isLockingCamera = true;
   try {
     boardGroup.rotation.set(0, 0, 0);
@@ -181,6 +216,244 @@ export const bgStars = new THREE.Points(bgStarsGeo, new THREE.PointsMaterial({
 }));
 scene.add(bgStars);
 
+// --- ボス戦専用背景：真横（エッジオン）視点のブラックホール＆高速な光の奔流 ---
+const bossBlackHoleGroup = new THREE.Group();
+bossBlackHoleGroup.visible = false;
+scene.add(bossBlackHoleGroup);
+
+const bossBhShaderMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  fog: false,
+  uniforms: {
+    uTime: { value: 0 },
+    uIntensity: { value: 0.85 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    varying vec2 vUv;
+    uniform float uTime;
+    uniform float uIntensity;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    float fbmStream(vec2 p) {
+      float v = 0.0;
+      float a = 0.55;
+      for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = vec2(p.x * 2.15 + 1.7, p.y * 1.9 - 0.8);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    void main() {
+      // アスペクト補正済み中心座標（横長ワイド）
+      vec2 p = (vUv - 0.5) * vec2(2.6, 1.6);
+      float r = length(p);
+      float coreR = 0.34;
+
+      // 事象の地平面（中央の深い漆黒シルエット）
+      float horizonMask = smoothstep(coreR - 0.014, coreR + 0.018, r);
+
+      // 極細フォトンリング（暗闇との対比が際立つ鋭い光輪）
+      float photonRing = exp(-abs(r - (coreR + 0.01)) * 64.0) * 0.62;
+
+      // 真横（エッジオン）から見た水平降着円盤：細く鋭い高速の光の奔流
+      float diskThickness = mix(0.036, 0.095, smoothstep(0.0, 1.15, abs(p.x)));
+      float diskProfile = exp(-pow(abs(p.y) / diskThickness, 1.85));
+      float outerFade = smoothstep(1.34, 0.28, abs(p.x));
+
+      // 高コントラストな2層ストリーミングノイズ（暗い筋と鋭い光の奔流の対比を強調）
+      float flow1 = fbmStream(vec2(p.x * 4.2 - uTime * 4.1, p.y * 34.0));
+      float flow2 = fbmStream(vec2(p.x * 8.4 - uTime * 6.8, p.y * 62.0 + 3.1));
+      float streak = smoothstep(0.46, 0.92, flow1 * 0.58 + flow2 * 0.56);
+      streak = pow(streak, 1.45);
+
+      // 相対論的ドップラービーミング（左右の明暗差をはっきり付ける）
+      float doppler = mix(1.22, 0.55, smoothstep(-0.9, 0.9, p.x));
+      float diskBand = diskProfile * outerFade * (0.14 + 1.15 * streak) * doppler;
+
+      // 上下に湾曲する重力レンズ弧（細く引き締めて暗部を広く残す）
+      float lensRadius = coreR + 0.068 + 0.036 * sin(p.x * 2.4);
+      float lensArcDist = abs(r - lensRadius);
+      float lensArcEnv = exp(-lensArcDist * 30.0) * smoothstep(0.06, 0.25, abs(p.y)) * smoothstep(0.78, 0.16, abs(p.x));
+      float ang = atan(p.y, p.x);
+      float lensFlow = fbmStream(vec2(ang * 4.8 - uTime * 3.4 * sign(p.y + 0.0001), r * 20.0));
+      float lensStreak = pow(smoothstep(0.38, 0.9, lensFlow), 1.35);
+      float lensArc = lensArcEnv * (0.16 + 0.95 * lensStreak) * mix(1.15, 0.62, smoothstep(-0.6, 0.6, p.x));
+
+      // 水平の淡い残光（最小限に抑えて暗部を確保）
+      float haloStream = exp(-abs(p.y) * 7.2) * smoothstep(1.32, 0.22, abs(p.x)) * (0.18 + 0.82 * streak) * 0.14;
+
+      // 漆黒ベース＋高コントラスト配色（深紅〜アンバーゴールド）
+      vec3 colDeep = vec3(0.004, 0.004, 0.012);
+      vec3 colCrimson = vec3(0.52, 0.07, 0.12);
+      vec3 colAmber = vec3(0.86, 0.39, 0.09);
+      vec3 colGold = vec3(1.0, 0.78, 0.38);
+      vec3 colViolet = vec3(0.16, 0.05, 0.26);
+
+      float coreHot = exp(-abs(p.y) * 52.0) * outerFade * (0.28 + 0.85 * pow(flow2, 1.5));
+      vec3 diskCol = mix(colCrimson, colAmber, smoothstep(0.18, 0.82, streak));
+      diskCol = mix(diskCol, colGold, clamp(coreHot * 0.72, 0.0, 0.78));
+
+      vec3 lensCol = mix(colViolet, colAmber, smoothstep(0.22, 0.82, lensStreak));
+      vec3 ringCol = mix(colAmber, colGold, 0.65);
+
+      // 手前を通過する細い降着円盤ライン
+      float frontDisk = exp(-pow(abs(p.y) / 0.026, 2.0)) * smoothstep(coreR + 0.32, 0.0, abs(p.x)) * (0.25 + 0.95 * streak) * doppler;
+
+      vec3 finalCol = colDeep;
+      finalCol += lensCol * lensArc * 0.68 * horizonMask;
+      finalCol += ringCol * photonRing;
+      finalCol += mix(colViolet, colCrimson, 0.65) * haloStream * horizonMask;
+      finalCol += diskCol * diskBand * 0.82 * mix(0.12, 1.0, horizonMask);
+      finalCol += mix(colAmber, colGold, 0.55) * frontDisk * 0.52;
+
+      // S字トーンカーブで暗部をより深く沈め、明部のみシャープに残す
+      finalCol = pow(max(finalCol, vec3(0.0)), vec3(1.18)) * 1.08;
+
+      // 盤面直下（中央エリア）をしっかり暗く落として図形・グリッドの視認性を最優先に確保
+      float boardSafeDim = mix(0.32, 0.94, smoothstep(0.24, 0.86, r));
+      finalCol *= boardSafeDim * uIntensity;
+
+      // 外周は漆黒の宇宙空間へ自然に溶け込ませる
+      float edgeAlpha = smoothstep(1.36, 0.58, length(p * vec2(0.76, 1.05)));
+      gl_FragColor = vec4(finalCol, clamp(edgeAlpha * 0.96, 0.0, 0.96));
+    }
+  `,
+});
+
+const bossBhPlaneGeo = new THREE.PlaneGeometry(132, 82);
+bossBhPlaneGeo.rotateX(-PI / 2);
+const bossBhPlaneMesh = new THREE.Mesh(bossBhPlaneGeo, bossBhShaderMat);
+bossBhPlaneMesh.renderOrder = -20;
+bossBlackHoleGroup.add(bossBhPlaneMesh);
+
+// 高速で水平に駆け抜ける光の奔流ストリーク（LineSegments）
+const BH_STREAK_COUNT = 150;
+const bhStreakData = [];
+const bhStreakPositions = new Float32Array(BH_STREAK_COUNT * 6);
+const bhStreakColors = new Float32Array(BH_STREAK_COUNT * 6);
+const _bhColHead = new THREE.Color();
+const _bhColTail = new THREE.Color();
+
+function resetBhStreak(idx, randomX = false) {
+  const band = rnd();
+  // 大半を赤道面（真横の降着円盤帯）に集中させ、一部を上下の重力レンズ帯へ配置
+  const zOffset = band < 0.78
+    ? (rnd() - 0.5) * 14.0 * M.pow(rnd(), 1.3)
+    : (rnd() < 0.5 ? 1 : -1) * (6.5 + rnd() * 14.0);
+  const xStart = randomX ? (rnd() - 0.5) * 116 : -58 - rnd() * 22;
+  const speed = 0.75 + rnd() * 1.45 + (abs(zOffset) < 4.5 ? 0.55 : 0);
+  const len = 3.2 + speed * 3.8;
+  const isWarm = abs(zOffset) < 5.5 && rnd() < 0.75;
+  bhStreakData[idx] = { x: xStart, z: zOffset, speed, len, isWarm };
+}
+
+for (let i = 0; i < BH_STREAK_COUNT; i++) {
+  resetBhStreak(i, true);
+}
+
+const bhStreakGeo = new THREE.BufferGeometry();
+bhStreakGeo.setAttribute('position', new THREE.BufferAttribute(bhStreakPositions, 3));
+bhStreakGeo.setAttribute('color', new THREE.BufferAttribute(bhStreakColors, 3));
+const bhStreakMat = new THREE.LineBasicMaterial({
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.28,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  fog: false,
+});
+const bossBhStreaks = new THREE.LineSegments(bhStreakGeo, bhStreakMat);
+bossBhStreaks.position.y = 0.6;
+bossBhStreaks.renderOrder = -19;
+bossBlackHoleGroup.add(bossBhStreaks);
+
+function updateBossBlackHoleBackdrop(liteActive) {
+  const shouldShow = Boolean(gameState.isBossStage && gameState.currentPhase !== PHASE.TITLE && !isRewardStageActive);
+  bossBlackHoleGroup.visible = shouldShow;
+  if (!shouldShow) return;
+
+  bossBlackHoleGroup.position.set(controls.target.x, -22, controls.target.z - 1.2);
+  bossBhShaderMat.uniforms.uTime.value = gameState.clock * 1.25;
+  bossBhShaderMat.uniforms.uIntensity.value = liteActive ? 0.72 : 0.84;
+
+  bossBhStreaks.visible = !liteActive;
+  if (liteActive) return;
+
+  const posArr = bhStreakGeo.attributes.position.array;
+  const colArr = bhStreakGeo.attributes.color.array;
+  for (let i = 0; i < BH_STREAK_COUNT; i++) {
+    const s = bhStreakData[i];
+    s.x += s.speed;
+    if (s.x - s.len > 62) {
+      resetBhStreak(i, false);
+    }
+    const xHead = s.x;
+    const xTail = s.x - s.len;
+    // ブラックホール中央付近を通過する際に重力レンズ風にわずかに上下へ湾曲させる
+    const warp = (xVal, zBase) => {
+      const distX = abs(xVal);
+      if (distX > 18 || abs(zBase) > 16) return zBase;
+      const pull = M.exp(-(distX * distX) / 95) * (zBase >= 0 ? 1 : -1) * 2.1 * M.exp(-abs(zBase) / 10);
+      return zBase + pull;
+    };
+    const zHead = warp(xHead, s.z);
+    const zTail = warp(xTail, s.z);
+
+    const pIdx = i * 6;
+    posArr[pIdx] = xTail;
+    posArr[pIdx + 1] = 0;
+    posArr[pIdx + 2] = zTail;
+    posArr[pIdx + 3] = xHead;
+    posArr[pIdx + 4] = 0;
+    posArr[pIdx + 5] = zHead;
+
+    const fadeEdge = max(0, min(1, 1 - abs(xHead) / 60));
+    // 盤面直下（中央付近）は暗く抑えて視認性を確保
+    const distFromCenter = hypot2D(xHead, zHead);
+    const centerDim = distFromCenter < 20 ? 0.28 + 0.72 * (distFromCenter / 20) : 1.0;
+    const vis = fadeEdge * centerDim;
+    if (s.isWarm) {
+      _bhColHead.setHex(0xf6ad55).multiplyScalar(0.76 * vis);
+      _bhColTail.setHex(0x63171b).multiplyScalar(0.08 * vis);
+    } else {
+      _bhColHead.setHex(0x9f7aea).multiplyScalar(0.46 * vis);
+      _bhColTail.setHex(0x1a1033).multiplyScalar(0.06 * vis);
+    }
+    colArr[pIdx] = _bhColTail.r;
+    colArr[pIdx + 1] = _bhColTail.g;
+    colArr[pIdx + 2] = _bhColTail.b;
+    colArr[pIdx + 3] = _bhColHead.r;
+    colArr[pIdx + 4] = _bhColHead.g;
+    colArr[pIdx + 5] = _bhColHead.b;
+  }
+  bhStreakGeo.attributes.position.needsUpdate = true;
+  bhStreakGeo.attributes.color.needsUpdate = true;
+}
+
 export const uiScene = new THREE.Scene();
 export const frustumSize = 20;
 const aspect = window.innerWidth / window.innerHeight;
@@ -200,12 +473,13 @@ export const cardHighlightGeo = new THREE.PlaneGeometry(3.9 * CARD_SCALE_BASE, 5
 export const cardInnerGlowGeo = new THREE.PlaneGeometry(3.7 * CARD_SCALE_BASE, 5.5 * CARD_SCALE_BASE);
 
 export function spawnParticles(pos, colorHex, count, size, speed, targetScene = scene, maxOpacity = 1.0, maxAgeBase = 80) {
+  const actualCount = gameState.renderQuality === 'lite' ? Math.max(4, Math.ceil(count * 0.35)) : count;
   const geo = new THREE.BufferGeometry();
-  const positions = new Float32Array(count * 3);
+  const positions = new Float32Array(actualCount * 3);
   const velocities = [];
-  const lifetimes = new Float32Array(count);
+  const lifetimes = new Float32Array(actualCount);
   const spread = targetScene === scene ? 1.5 : 1.8;
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < actualCount; i++) {
     positions[i * 3] = pos.x + (rnd() - 0.5) * spread;
     positions[i * 3 + 1] = pos.y + (rnd() - 0.5) * spread;
     positions[i * 3 + 2] = pos.z + (rnd() - 0.5) * 0.5;
@@ -288,6 +562,8 @@ export function cleanupTempEffect(obj) {
 }
 
 export function clearAllTempEffects() {
+  clearPredictionGhost();
+  clearGeometricMoveHighlight();
   while (gameState.tempEffectObjects.length > 0) {
     const entry = gameState.tempEffectObjects.pop();
     entry.parentScene?.remove(entry.obj);
@@ -301,6 +577,20 @@ export function clearAllTempEffects() {
       p.mesh?.material?.dispose();
     }
   }
+  activeRewardOrbs.length = 0;
+  activeRewardOrbParticles.length = 0;
+  activeRewardOrbRings.length = 0;
+  if (rewardOrbCanvas) {
+    const ctx = rewardOrbCanvas.getContext('2d');
+    ctx?.setTransform(1, 0, 0, 1, 0, 0);
+    ctx?.clearRect(0, 0, rewardOrbCanvas.width, rewardOrbCanvas.height);
+    rewardOrbCanvas.style.display = 'none';
+  }
+  if (rewardOrbRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(rewardOrbRafId);
+  }
+  rewardOrbRafId = null;
+  rewardOrbLastTime = 0;
 }
 
 export function animateShake(mesh, onComplete) {
@@ -669,6 +959,245 @@ export function spawnDrawFromDeckEffect(cardMesh, delayFrames = 0) {
   });
 }
 
+let rewardOrbCanvas = null;
+let rewardOrbRafId = null;
+let rewardOrbLastTime = 0;
+const activeRewardOrbs = [];
+const activeRewardOrbParticles = [];
+const activeRewardOrbRings = [];
+
+function ensureRewardOrbOverlayCanvas() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return null;
+  if (!rewardOrbCanvas || !rewardOrbCanvas.isConnected) {
+    rewardOrbCanvas = document.getElementById('reward-orb-overlay-canvas');
+    if (!rewardOrbCanvas) {
+      rewardOrbCanvas = document.createElement('canvas');
+      rewardOrbCanvas.id = 'reward-orb-overlay-canvas';
+      Object.assign(rewardOrbCanvas.style, {
+        position: 'fixed',
+        inset: '0',
+        width: '100vw',
+        height: '100vh',
+        pointerEvents: 'none',
+        zIndex: '495',
+        display: 'none',
+      });
+      document.body?.appendChild(rewardOrbCanvas);
+    }
+  }
+  const dpr = isLiteRenderActive() ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+  const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+  if (rewardOrbCanvas.width !== w || rewardOrbCanvas.height !== h) {
+    rewardOrbCanvas.width = w;
+    rewardOrbCanvas.height = h;
+  }
+  rewardOrbCanvas.style.display = 'block';
+  return { canvas: rewardOrbCanvas, dpr };
+}
+
+function pushRewardOrbParticles(x, y, rgbStr, count, speedPx, sizePx, maxAgeMs = 360) {
+  for (let i = 0; i < count; i++) {
+    const angle = rnd() * PI * 2;
+    const spd = (0.35 + rnd() * 0.85) * speedPx;
+    activeRewardOrbParticles.push({
+      x: x + (rnd() - 0.5) * 10,
+      y: y + (rnd() - 0.5) * 10,
+      vx: M.cos(angle) * spd,
+      vy: M.sin(angle) * spd - 0.15,
+      size: sizePx * (0.7 + rnd() * 0.65),
+      rgb: rgbStr,
+      ageMs: 0,
+      maxAgeMs: maxAgeMs * (0.8 + rnd() * 0.45),
+    });
+  }
+}
+
+function tickRewardOrbOverlay(now) {
+  const overlay = ensureRewardOrbOverlayCanvas();
+  if (!overlay) {
+    rewardOrbRafId = null;
+    return;
+  }
+  const { canvas, dpr } = overlay;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    rewardOrbRafId = null;
+    return;
+  }
+  const dtMs = rewardOrbLastTime ? min(48, max(1, now - rewardOrbLastTime)) : 16.67;
+  rewardOrbLastTime = now;
+  const dtFrames = dtMs / 16.67;
+  const damp = M.pow(0.96, dtFrames);
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(dpr, dpr);
+  ctx.globalCompositeOperation = 'lighter';
+
+  for (let i = activeRewardOrbs.length - 1; i >= 0; i--) {
+    const orb = activeRewardOrbs[i];
+    const p = min(1, (now - orb.startTime) / orb.durationMs);
+    const t = p * p * (3 - 2 * p);
+    const inv = 1 - t;
+    const rect = orb.targetBtn?.getBoundingClientRect?.();
+    const endX = (rect && rect.width > 0) ? (rect.left + rect.width * 0.5) : orb.fallbackEndX;
+    const endY = (rect && rect.height > 0) ? (rect.top + rect.height * 0.5) : orb.fallbackEndY;
+    const ctrlX = (orb.startX + endX) * 0.5 + orb.ctrlOffsetX;
+    const ctrlY = (orb.startY + endY) * 0.5 + orb.ctrlOffsetY;
+    const x = inv * inv * orb.startX + 2 * inv * t * ctrlX + t * t * endX;
+    const y = inv * inv * orb.startY + 2 * inv * t * ctrlY + t * t * endY;
+    const scale = orb.startScale + p * orb.scaleDelta;
+
+    if (now - orb.lastTrailAt >= 32) {
+      orb.lastTrailAt = now;
+      pushRewardOrbParticles(x, y, orb.rgb, orb.trailCount, 1.4, 5.5 * scale, 360);
+    }
+
+    const outerR = 38 * scale;
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, outerR);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    grad.addColorStop(0.24, `rgba(${orb.rgb}, 0.92)`);
+    grad.addColorStop(0.58, `rgba(${orb.rgb}, 0.34)`);
+    grad.addColorStop(1, `rgba(${orb.rgb}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, outerR, 0, PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.beginPath();
+    ctx.arc(x, y, 6.5 * scale, 0, PI * 2);
+    ctx.fill();
+
+    if (p >= 1) {
+      activeRewardOrbs.splice(i, 1);
+      pushRewardOrbParticles(endX, endY, '255, 255, 255', 14, 2.8, 6.2, 420);
+      pushRewardOrbParticles(endX, endY, orb.rgb, 12, 2.4, 6.8, 440);
+      activeRewardOrbRings.push({ x: endX, y: endY, rgb: orb.rgb, ageMs: 0, maxAgeMs: 280 });
+      if (orb.targetBtn) triggerPillFlash(orb.targetBtn, orb.flashClass || 'deck-draw-flash');
+      orb.onArrive?.();
+    }
+  }
+
+  for (let i = activeRewardOrbParticles.length - 1; i >= 0; i--) {
+    const pt = activeRewardOrbParticles[i];
+    pt.ageMs += dtMs;
+    if (pt.ageMs >= pt.maxAgeMs) {
+      activeRewardOrbParticles.splice(i, 1);
+      continue;
+    }
+    pt.x += pt.vx * dtFrames;
+    pt.y += pt.vy * dtFrames;
+    pt.vx *= damp;
+    pt.vy = pt.vy * damp - 0.04 * dtFrames;
+    const alpha = max(0, 1 - pt.ageMs / pt.maxAgeMs) * 0.85;
+    const r = pt.size * (0.55 + 0.45 * (1 - pt.ageMs / pt.maxAgeMs));
+    const pGrad = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r * 2);
+    pGrad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    pGrad.addColorStop(0.45, `rgba(${pt.rgb}, ${alpha * 0.9})`);
+    pGrad.addColorStop(1, `rgba(${pt.rgb}, 0)`);
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, r * 2, 0, PI * 2);
+    ctx.fill();
+  }
+
+  for (let i = activeRewardOrbRings.length - 1; i >= 0; i--) {
+    const ring = activeRewardOrbRings[i];
+    ring.ageMs += dtMs;
+    if (ring.ageMs >= ring.maxAgeMs) {
+      activeRewardOrbRings.splice(i, 1);
+      continue;
+    }
+    const rp = ring.ageMs / ring.maxAgeMs;
+    const radius = 10 + rp * 36;
+    const alpha = (1 - rp) * 0.9;
+    ctx.strokeStyle = `rgba(${ring.rgb}, ${alpha})`;
+    ctx.lineWidth = 3 * (1 - rp * 0.6);
+    ctx.beginPath();
+    ctx.arc(ring.x, ring.y, radius, 0, PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  if (activeRewardOrbs.length > 0 || activeRewardOrbParticles.length > 0 || activeRewardOrbRings.length > 0) {
+    rewardOrbRafId = requestAnimationFrame(tickRewardOrbOverlay);
+  } else {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.style.display = 'none';
+    rewardOrbRafId = null;
+    rewardOrbLastTime = 0;
+  }
+}
+
+/**
+ * カード報酬選択時にカード使用SE（card_whoosh）とともに光の玉となって山札（#deck-view-btn）へ飛び込む演出を再生する
+ */
+export function spawnRewardCardToDeckOrbEffect({
+  sourceEl,
+  targetEl = null,
+  themeColor = '#00ffff',
+  playSfx = true,
+  flashClass = 'deck-draw-flash',
+  onArrive = null,
+} = {}) {
+  if (playSfx) playSound();
+  const targetBtn = targetEl || $('deck-view-btn');
+  const startRect = sourceEl?.getBoundingClientRect?.();
+  const endRect = targetBtn?.getBoundingClientRect?.();
+  if (
+    !startRect || !endRect ||
+    startRect.width <= 0 || endRect.width <= 0 ||
+    typeof requestAnimationFrame !== 'function' ||
+    !ensureRewardOrbOverlayCanvas()
+  ) {
+    if (targetBtn) triggerPillFlash(targetBtn, flashClass || 'deck-draw-flash');
+    onArrive?.();
+    return;
+  }
+
+  const c = new THREE.Color(themeColor || '#00ffff');
+  const rgb = `${round(c.r * 255)}, ${round(c.g * 255)}, ${round(c.b * 255)}`;
+  const startX = startRect.left + startRect.width * 0.5;
+  const startY = startRect.top + startRect.height * 0.5;
+  const endX = endRect.left + endRect.width * 0.5;
+  const endY = endRect.top + endRect.height * 0.5;
+  const dx = endX - startX;
+  const ctrlOffsetX = (dx >= 0 ? 1 : -1) * min(160, max(64, abs(dx) * 0.25));
+  const ctrlOffsetY = -min(100, max(40, (window.innerHeight || 720) * 0.08));
+
+  pushRewardOrbParticles(startX, startY, '255, 255, 255', 14, 2.5, 5.5, 340);
+  pushRewardOrbParticles(startX, startY, rgb, 16, 2.8, 6.5, 380);
+
+  activeRewardOrbs.push({
+    startX,
+    startY,
+    fallbackEndX: endX,
+    fallbackEndY: endY,
+    ctrlOffsetX,
+    ctrlOffsetY,
+    targetBtn,
+    flashClass,
+    rgb,
+    startTime: performance.now(),
+    lastTrailAt: 0,
+    durationMs: 480,
+    startScale: 1.05,
+    scaleDelta: -0.45,
+    trailCount: isLiteRenderActive() ? 2 : 4,
+    onArrive,
+  });
+
+  if (rewardOrbRafId === null) {
+    rewardOrbLastTime = 0;
+    rewardOrbRafId = requestAnimationFrame(tickRewardOrbOverlay);
+  }
+}
+
 export function spawnLinkParticles(cardMesh) {
   if (!cardMesh) return;
   const pos = V3(cardMesh.position.x, cardMesh.position.y, cardMesh.position.z + 1.0);
@@ -927,6 +1456,7 @@ function disposeBoardObject(obj) {
 }
 
 export function clearBoardMeshes() {
+  clearGeometricMoveHighlight();
   boardGroup.visible = true;
   gameState.panelMeshes.forEach(disposeBoardObject);
   gameState.holeMeshes.forEach(disposeBoardObject);
@@ -1097,6 +1627,7 @@ boardGroup.add(titleDemoGroup);
 });
 
 export function setupTitleBackdrop() {
+  isRewardStageActive = false;
   boardGroup.visible = true;
   boardGroup.rotation.set(0, 0, 0);
   titleDemoGroup.visible = true;
@@ -1108,6 +1639,31 @@ export function setupTitleBackdrop() {
 }
 
 setupTitleBackdrop();
+
+/**
+ * 報酬開封画面（#run-reward-screen）向けに既存 WebGLRenderer / scene のカメラと背景を整える
+ * （WebGLコンテキストの新規生成・多重生成を行わず既存の #canvas-container を再利用する）
+ */
+export function prepareReward3dStage() {
+  isRewardStageActive = true;
+  clearAllTempEffects();
+  boardGroup.visible = false;
+  titleDemoGroup.visible = false;
+  controls.enabled = false;
+  camera.up.set(0, 1, 0);
+  controls.target.set(0, 0.6, 0);
+  camera.position.set(0, 5.2, 14.8);
+  camera.lookAt(0, 0.6, 0);
+}
+
+/**
+ * 報酬開封画面の3Dステージを終了し、盤面表示状態を復帰する
+ */
+export function leaveReward3dStage() {
+  isRewardStageActive = false;
+  clearAllTempEffects();
+  boardGroup.visible = true;
+}
 
 /**
  * ボス戦にて同ターン2枚目以降のゴール発生時に 3D コンボポップアップとリング演出を表示する
@@ -1311,6 +1867,9 @@ export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
     spawnCardEl?.classList.add('boss-spawn-pulse');
 
     playBossSpawnSound();
+    if (gameState.isBossStage && bgmManager.getCurrentTrackKey() !== 'battle_boss') {
+      playBgm('battle_boss');
+    }
 
     const spawnGroup = new THREE.Group();
     scene.add(spawnGroup);
@@ -1541,6 +2100,333 @@ export function playHoleInAnimation(pMesh, hMesh, onComplete = null, options = {
         }
       });
     }
+  });
+}
+
+function createRewardHoloCardTexture({ boxType = 'card', title = '', subLabel = '', itemRar = 'common' }) {
+  const w = 384;
+  const h = 540;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  const accent = itemRar === 'rare' ? '#facc15' : (itemRar === 'strange' ? '#c084fc' : '#38bdf8');
+  const tagMap = {
+    card: 'CARD UNLOCK',
+    skill: 'SKILL UNLOCK',
+    support: 'SUPPORT CONTRACT',
+    system: 'SYSTEM UNLOCK',
+    credit: 'CLEAR REWARD',
+  };
+  const iconMap = {
+    card: '🃏',
+    skill: '✨',
+    support: '🛡️',
+    system: '🔓',
+    credit: '🪙',
+  };
+
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(0.55, '#071329');
+    grad.addColorStop(1, '#020617');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, w - 28, h - 28);
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(28, 28, w - 56, h - 56);
+
+    ctx.fillStyle = accent;
+    ctx.font = '900 24px "Orbitron", "Noto Sans JP", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(tagMap[boxType] || 'REWARD UNLOCK', w / 2, 86);
+
+    ctx.beginPath();
+    ctx.arc(w / 2, 232, 74, 0, PI * 2);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.font = '76px "Noto Sans JP", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(iconMap[boxType] || '🎁', w / 2, 234);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 28px "Noto Sans JP", sans-serif';
+    const rawTitle = String(title || 'UNLOCKED');
+    const line1 = rawTitle.slice(0, 11);
+    const line2 = rawTitle.slice(11, 22);
+    ctx.fillText(line1, w / 2, 368);
+    if (line2) ctx.fillText(line2, w / 2, 404);
+
+    if (subLabel) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 20px "Noto Sans JP", sans-serif';
+      ctx.fillText(String(subLabel).slice(0, 20), w / 2, 464);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * 報酬獲得画面（「個別開封」または「すべて一括開封」）で再生する 3Dサプライボックス破壊＆報酬出現演出。
+ * 既存の WebGLRenderer / scene / camera を再利用し、専用ジオメトリ・マテリアルのみを破棄する。
+ * @param {{ boxType?: string, title?: string, subLabel?: string, itemRar?: string, isBatch?: boolean, batchCount?: number, onBurstPeak?: Function }} [options]
+ * @returns {Promise<void>}
+ */
+export function playRewardBoxUnlockEffect(options = {}) {
+  const liteActive = isLiteRenderActive();
+  const boxType = options?.boxType || 'card';
+  const itemRar = options?.itemRar || 'common';
+  const isBatch = Boolean(options?.isBatch);
+  const batchCount = Math.max(1, Number(options?.batchCount) || 1);
+  const onBurstPeak = typeof options?.onBurstPeak === 'function' ? options.onBurstPeak : null;
+
+  return new Promise((resolve) => {
+    let resolved = false;
+    const finishOnce = () => {
+      if (resolved) return;
+      resolved = true;
+      resolve();
+    };
+
+    const rewardGroup = new THREE.Group();
+    rewardGroup.position.set(0, 0.7, 0);
+    rewardGroup.rotation.order = 'YXZ';
+    scene.add(rewardGroup);
+
+    const disposables = [];
+    const primaryHex = itemRar === 'rare' ? 0xfacc15 : (itemRar === 'strange' ? 0xc084fc : 0x38bdf8);
+    const accentHex = isBatch ? 0xfde047 : 0x00ffff;
+
+    const shardMat = new THREE.MeshPhysicalMaterial({
+      color: 0x050811,
+      emissive: primaryHex,
+      emissiveIntensity: 0.16,
+      metalness: 0.7,
+      roughness: 0.22,
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    disposables.push(shardMat, edgeMat);
+
+    // 厚みのある三角柱シャード24個（6面 × 4分割）で3Dボックスを構成
+    const shards = [];
+    const half = isBatch ? 1.55 : 1.3;
+    const faceConfigs = [
+      { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+      { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+      { n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+      { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+      { n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+      { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+    ];
+    const mkFacePt = (fc, su, sv, depthScale = 1) => V3(
+      fc.n[0] * half * depthScale + fc.u[0] * su * half + fc.v[0] * sv * half,
+      fc.n[1] * half * depthScale + fc.u[1] * su * half + fc.v[1] * sv * half,
+      fc.n[2] * half * depthScale + fc.u[2] * su * half + fc.v[2] * sv * half
+    );
+    const buildPrismShard = (p0, p1, p2, normalVec) => {
+      const innerScale = 0.88;
+      const cx = (p0.x + p1.x + p2.x) / 3;
+      const cy = (p0.y + p1.y + p2.y) / 3;
+      const cz = (p0.z + p1.z + p2.z) / 3;
+      const q0 = p0.clone().multiplyScalar(innerScale);
+      const q1 = p1.clone().multiplyScalar(innerScale);
+      const q2 = p2.clone().multiplyScalar(innerScale);
+      const toLocal = (v) => [v.x - cx, v.y - cy, v.z - cz];
+      const oA = toLocal(p0), oB = toLocal(p1), oC = toLocal(p2);
+      const iA = toLocal(q0), iB = toLocal(q1), iC = toLocal(q2);
+      const posArr = new Float32Array([
+        ...oA, ...oB, ...oC,
+        ...iA, ...iC, ...iB,
+        ...oA, ...iA, ...iB,  ...oA, ...iB, ...oB,
+        ...oB, ...iB, ...iC,  ...oB, ...iC, ...oC,
+        ...oC, ...iC, ...iA,  ...oC, ...iA, ...oA,
+      ]);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      geo.computeVertexNormals();
+      const rimGeo = new THREE.BufferGeometry();
+      rimGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...oA, ...oB, ...oC]), 3));
+
+      const mesh = new THREE.Mesh(geo, shardMat);
+      mesh.position.set(cx, cy, cz);
+      mesh.add(new THREE.LineLoop(rimGeo, edgeMat));
+      rewardGroup.add(mesh);
+      disposables.push(geo, rimGeo);
+
+      shards.push({
+        mesh,
+        base: V3(cx, cy, cz),
+        vel: V3(
+          normalVec[0] * 5.2 + (rnd() - 0.5) * 4.2,
+          normalVec[1] * 4.8 + 1.8 + rnd() * 2.8,
+          normalVec[2] * 5.2 + (rnd() - 0.5) * 4.2
+        ),
+        rotVel: V3((rnd() - 0.5) * 9, (rnd() - 0.5) * 9, (rnd() - 0.5) * 9),
+      });
+    };
+
+    for (const fc of faceConfigs) {
+      const c00 = mkFacePt(fc, -1, -1);
+      const c10 = mkFacePt(fc, 1, -1);
+      const c11 = mkFacePt(fc, 1, 1);
+      const c01 = mkFacePt(fc, -1, 1);
+      const mid = mkFacePt(fc, (rnd() - 0.5) * 0.16, (rnd() - 0.5) * 0.16);
+      buildPrismShard(c00, c10, mid, fc.n);
+      buildPrismShard(c10, c11, mid, fc.n);
+      buildPrismShard(c11, c01, mid, fc.n);
+      buildPrismShard(c01, c00, mid, fc.n);
+    }
+
+    // 内部コア発光結晶
+    const coreGeo = new THREE.OctahedronGeometry(0.62, 0);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    rewardGroup.add(coreMesh);
+    disposables.push(coreGeo, coreMat);
+
+    // 衝撃波リング
+    const waveGeo = new THREE.RingGeometry(0.45, 0.95, liteActive ? 22 : 40);
+    const waveMat = new THREE.MeshBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+    waveMesh.rotation.x = -PI / 2;
+    rewardGroup.add(waveMesh);
+    disposables.push(waveGeo, waveMat);
+
+    // 出現するホログラム報酬カード（一括時は最大3枚ファン展開）
+    const holoCards = [];
+    const plateGeo = new THREE.BoxGeometry(2.55, 3.6, 0.1);
+    const cardTex = createRewardHoloCardTexture({
+      boxType,
+      title: isBatch ? `一括報酬 ${batchCount}件` : (options?.title || 'UNLOCKED'),
+      subLabel: isBatch ? 'ALL UNLOCKED' : (options?.subLabel || ''),
+      itemRar,
+    });
+    const plateMat = new THREE.MeshBasicMaterial({
+      map: cardTex,
+      transparent: true,
+      opacity: 0,
+    });
+    disposables.push(plateGeo, cardTex, plateMat);
+
+    const showHoloCards = options?.showHoloCards !== false;
+    const cardSpreadCount = showHoloCards ? (isBatch ? min(3, batchCount) : 1) : 0;
+    for (let i = 0; i < cardSpreadCount; i++) {
+      const m = new THREE.Mesh(plateGeo, plateMat);
+      m.visible = false;
+      const offsetIdx = i - (cardSpreadCount - 1) / 2;
+      rewardGroup.add(m);
+      holoCards.push({ mesh: m, offsetX: offsetIdx * 2.15, tiltZ: -offsetIdx * 0.14 });
+    }
+
+    registerTempEffect(rewardGroup, scene, () => {
+      while (disposables.length > 0) {
+        disposables.pop().dispose();
+      }
+      finishOnce();
+    });
+
+    const BURST_AT = 0.34;
+    const totalDuration = liteActive ? 58 : 88;
+    let burstTriggered = false;
+
+    playSE('sonar_start');
+
+    gameState.animations.push({
+      age: 0,
+      duration: totalDuration,
+      update: (p) => {
+        if (p < BURST_AT) {
+          const cp = p / BURST_AT;
+          const easeIn = cp * cp;
+          rewardGroup.rotation.set(M.atan(M.SQRT1_2), cp * PI * 2.2, PI / 4);
+          const shake = easeIn * 0.16;
+          rewardGroup.position.set((rnd() - 0.5) * shake, 0.7 + M.sin(cp * PI) * 0.35 + (rnd() - 0.5) * shake, 0);
+          rewardGroup.scale.setScalar(0.55 + easeIn * 0.58);
+          shardMat.emissiveIntensity = 0.16 + easeIn * 2.4;
+          coreMesh.scale.setScalar(0.6 + easeIn * 1.1);
+          coreMesh.rotation.y = -cp * PI * 4;
+          return;
+        }
+
+        if (!burstTriggered) {
+          burstTriggered = true;
+          rewardGroup.position.set(0, 0.7, 0);
+          rewardGroup.rotation.order = 'XYZ';
+          rewardGroup.rotation.set(0, 0, 0);
+          rewardGroup.scale.setScalar(1.0);
+          playDestroySound();
+          spawnParticles(V3(0, 0.8, 0), accentHex, liteActive ? 24 : 70, 0.34, 0.36, scene, 0.95, 48);
+          spawnParticles(V3(0, 0.8, 0), primaryHex, liteActive ? 20 : 55, 0.28, 0.28, scene, 0.9, 44);
+          holoCards.forEach((hc) => { hc.mesh.visible = true; });
+          onBurstPeak?.();
+        }
+
+        const bp = (p - BURST_AT) / (1 - BURST_AT);
+        const shardFade = max(0, 1 - bp / 0.65);
+        shardMat.opacity = 0.96 * shardFade;
+        edgeMat.opacity = 0.95 * shardFade;
+
+        const outEase = 1 - M.pow(1 - min(1, bp * 1.45), 2.2);
+        shards.forEach((s) => {
+          s.mesh.position.set(
+            s.base.x + s.vel.x * outEase,
+            s.base.y + s.vel.y * outEase - bp * bp * 2.2,
+            s.base.z + s.vel.z * outEase
+          );
+          s.mesh.rotation.set(s.rotVel.x * bp, s.rotVel.y * bp, s.rotVel.z * bp);
+        });
+
+        coreMat.opacity = max(0, 0.95 * (1 - bp / 0.35));
+        coreMesh.scale.setScalar(1.7 + bp * 4.5);
+
+        waveMat.opacity = max(0, 0.9 * (1 - bp / 0.48));
+        waveMesh.scale.setScalar(0.5 + bp * 11.5);
+
+        const cardPop = 1 - M.pow(1 - min(1, bp * 2.1), 2.8);
+        const cardFade = bp > 0.78 ? max(0, 1 - (bp - 0.78) / 0.22) : min(1, bp * 5.0);
+        plateMat.opacity = cardFade;
+        holoCards.forEach((hc, idx) => {
+          hc.mesh.position.set(hc.offsetX * cardPop, 0.55 + cardPop * 1.15, idx * 0.08 + cardPop * 1.5);
+          hc.mesh.rotation.set(-0.18, M.sin(bp * PI) * 0.26, hc.tiltZ * cardPop);
+          hc.mesh.scale.setScalar(0.35 + cardPop * 0.75);
+        });
+      },
+      onComplete: () => {
+        cleanupTempEffect(rewardGroup);
+        finishOnce();
+      },
+    });
   });
 }
 
@@ -2091,6 +2977,400 @@ export function triggerRotConcentricCircles(x, z) {
   });
 }
 
+// --- スキル5『プレディクション』移動先ゴースト表示（確定前プレビュー） ---
+export const predictionGhostGroup = new THREE.Group();
+predictionGhostGroup.renderOrder = 22;
+scene.add(predictionGhostGroup);
+let predictionGhostDisposables = [];
+
+export function clearPredictionGhost() {
+  while (predictionGhostGroup.children.length > 0) {
+    predictionGhostGroup.remove(predictionGhostGroup.children[0]);
+  }
+  while (predictionGhostDisposables.length > 0) {
+    predictionGhostDisposables.pop().dispose();
+  }
+}
+
+export function updatePredictionGhost() {
+  clearPredictionGhost();
+  if (gameState.currentPhase !== PHASE.TARGETING || !gameState.selectedCard || !gameState.selectedPanel) {
+    return;
+  }
+  const u = gameState.selectedCard.userData;
+  if (!isPredictionActiveForMoveCard(u)) return;
+
+  if (u.type === 'translate') {
+    if (!gameState.pendingVec || !isValidTranslateVector(u, gameState.pendingVec)) return;
+  } else if (u.type === 'rotate') {
+    if (!gameState.rotCenter || !gameState.selectedRotDir) return;
+  } else if (u.type === 'reflect') {
+    if (!gameState.rotCenter) return;
+  } else {
+    return;
+  }
+
+  const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
+  const moveRes = computeCardMoveTransform(gameState.selectedPanel, u, {
+    pendingVec: gameState.pendingVec,
+    rotCenter: gameState.rotCenter,
+    selectedRotDir: gameState.selectedRotDir,
+    blockers,
+  });
+
+  const localPoints = gameState.selectedPanel.userData?.localPoints;
+  if (!Array.isArray(localPoints) || localPoints.length < 3) return;
+  const endVerts = computeTransformedWorldVerts(
+    localPoints,
+    moveRes.endPos,
+    moveRes.endQuat,
+    moveRes.endScale || gameState.selectedPanel.scale
+  );
+  if (endVerts.length < 3) return;
+
+  const ghostHex = !moveRes.isValid
+    ? 0xff4757
+    : u.type === 'rotate'
+      ? 0xf472b6
+      : u.type === 'reflect'
+        ? 0xffe066
+        : 0x00ffff;
+
+  const shape = new THREE.Shape(endVerts.map((v) => V2(v.x, -v.z)));
+  const fillGeo = new THREE.ShapeGeometry(shape);
+  fillGeo.rotateX(-PI / 2);
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: ghostHex,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+  fillMesh.position.y = 0.08;
+  fillMesh.renderOrder = 22;
+  predictionGhostGroup.add(fillMesh);
+  predictionGhostDisposables.push(fillGeo, fillMat);
+
+  const loopPts = endVerts.map((v) => V3(v.x, 0.095, v.z));
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(loopPts);
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.92,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const loop = new THREE.LineLoop(lineGeo, lineMat);
+  loop.renderOrder = 23;
+  predictionGhostGroup.add(loop);
+  predictionGhostDisposables.push(lineGeo, lineMat);
+
+  // 視認性補助：ゴースト枠の内側にもテーマ色の線を表示
+  const innerLineMat = new THREE.LineBasicMaterial({
+    color: ghostHex,
+    transparent: true,
+    opacity: 0.85,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const innerLoop = new THREE.LineLoop(lineGeo, innerLineMat);
+  innerLoop.position.y = 0.005;
+  innerLoop.renderOrder = 23;
+  predictionGhostGroup.add(innerLoop);
+  predictionGhostDisposables.push(innerLineMat);
+}
+
+// --- 移動確定後の幾何学ハイライト描画（盤面ブロックとは独立管理・共有ジオメトリ非破壊） ---
+export const geoHighlightGroup = new THREE.Group();
+geoHighlightGroup.renderOrder = 18;
+scene.add(geoHighlightGroup);
+let geoHighlightDisposables = [];
+let geoHighlightEntries = [];
+let geoHighlightSeq = 0;
+
+/**
+ * 幾何学ハイライト群の専用リソースを安全に破棄・クリアする（sharedDotGeo 等には一切触れない）
+ */
+export function clearGeometricMoveHighlight() {
+  geoHighlightSeq += 1;
+  while (geoHighlightGroup.children.length > 0) {
+    geoHighlightGroup.remove(geoHighlightGroup.children[0]);
+  }
+  while (geoHighlightDisposables.length > 0) {
+    geoHighlightDisposables.pop().dispose();
+  }
+  geoHighlightEntries = [];
+}
+
+function computeTransformedWorldVerts(localPoints, pos, quat, scale) {
+  const sc = scale || SC_10;
+  return (localPoints || []).map((pt) => {
+    const v = V3(pt.x * sc.x, pt.y * sc.y, 0);
+    v.applyQuaternion(quat);
+    v.add(pos);
+    return { x: v.x, z: v.z };
+  });
+}
+
+function addPolyGhostToHighlight(verts, fillColor, lineColor, fillBaseOpacity, lineBaseOpacity, yPos) {
+  if (!verts || verts.length < 3) return;
+  const shape = new THREE.Shape(verts.map((v) => V2(v.x, -v.z)));
+  const fillGeo = new THREE.ShapeGeometry(shape);
+  fillGeo.rotateX(-PI / 2);
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: fillColor,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+  fillMesh.position.y = yPos;
+  fillMesh.renderOrder = 18;
+  geoHighlightGroup.add(fillMesh);
+  geoHighlightDisposables.push(fillGeo, fillMat);
+  geoHighlightEntries.push({ mat: fillMat, baseOpacity: fillBaseOpacity });
+
+  const loopPts = verts.map((v) => V3(v.x, yPos + 0.01, v.z));
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(loopPts);
+  const lineMat = new THREE.LineBasicMaterial({
+    color: lineColor,
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const loop = new THREE.LineLoop(lineGeo, lineMat);
+  loop.renderOrder = 19;
+  geoHighlightGroup.add(loop);
+  geoHighlightDisposables.push(lineGeo, lineMat);
+  geoHighlightEntries.push({ mat: lineMat, baseOpacity: lineBaseOpacity });
+}
+
+function addLineToHighlight(pts, colorHex, baseOpacity, dashed = false) {
+  if (!pts || pts.length < 2) return;
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const mat = dashed
+    ? new THREE.LineDashedMaterial({
+        color: colorHex,
+        dashSize: 0.28,
+        gapSize: 0.18,
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+      })
+    : new THREE.LineBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+      });
+  const line = new THREE.Line(geo, mat);
+  if (dashed) line.computeLineDistances();
+  line.renderOrder = 20;
+  geoHighlightGroup.add(line);
+  geoHighlightDisposables.push(geo, mat);
+  geoHighlightEntries.push({ mat, baseOpacity });
+}
+
+/**
+ * カードによる図形移動の確定直後に、変換種別に応じた幾何学ハイライト（軌跡・補助線・扇形面・対称軸直交線）を描画する
+ */
+export function spawnGeometricMoveHighlight({
+  moveType,
+  localPoints,
+  startPos,
+  startQuat,
+  startScale,
+  endPos,
+  endQuat,
+  endScale,
+  rotCenter = null,
+  rotAngle = 0,
+  axisType = '|',
+}) {
+  if (!Array.isArray(localPoints) || localPoints.length < 3 || !startPos || !endPos) return;
+  clearGeometricMoveHighlight();
+  const mySeq = geoHighlightSeq;
+  const isLite = isLiteRenderActive();
+
+  const startVerts = computeTransformedWorldVerts(localPoints, startPos, startQuat, startScale);
+  const endVerts = computeTransformedWorldVerts(localPoints, endPos, endQuat, endScale || startScale);
+  const avg = (vs) => ({
+    x: vs.reduce((s, v) => s + v.x, 0) / vs.length,
+    z: vs.reduce((s, v) => s + v.z, 0) / vs.length,
+  });
+  const cStart = avg(startVerts);
+  const cEnd = avg(endVerts);
+
+  const themeHex = moveType === 'rotate'
+    ? 0xf472b6
+    : moveType === 'reflect'
+      ? 0xffe066
+      : moveType === 'teleport'
+        ? 0x2ee59d
+        : 0x38bdf8;
+
+  // 移動前の半透明ゴースト面＋移動後の着地輪郭
+  addPolyGhostToHighlight(startVerts, themeHex, themeHex, 0.14, 0.55, 0.05);
+  addPolyGhostToHighlight(endVerts, themeHex, 0xffffff, 0.08, 0.65, 0.06);
+
+  if (moveType === 'translate') {
+    const stride = isLite ? 2 : 1;
+    for (let i = 0; i < startVerts.length; i += stride) {
+      addLineToHighlight(
+        [V3(startVerts[i].x, 0.09, startVerts[i].z), V3(endVerts[i].x, 0.09, endVerts[i].z)],
+        0x7dd3fc,
+        0.58,
+        true
+      );
+    }
+    addLineToHighlight([V3(cStart.x, 0.11, cStart.z), V3(cEnd.x, 0.11, cEnd.z)], 0x00ffff, 0.9, false);
+  } else if (moveType === 'rotate' && rotCenter) {
+    const ringGeo = new THREE.RingGeometry(0.18, 0.34, isLite ? 18 : 28);
+    ringGeo.rotateX(-PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xff64c8,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(rotCenter.x, 0.12, rotCenter.z);
+    ring.renderOrder = 21;
+    geoHighlightGroup.add(ring);
+    geoHighlightDisposables.push(ringGeo, ringMat);
+    geoHighlightEntries.push({ mat: ringMat, baseOpacity: 0.9 });
+
+    // 回転中心から重心への2半径線と扇形面
+    const rdx = cStart.x - rotCenter.x;
+    const rdz = cStart.z - rotCenter.z;
+    const radius = hypot2D(rdx, rdz);
+    if (radius > 0.15) {
+      addLineToHighlight([V3(rotCenter.x, 0.1, rotCenter.z), V3(cStart.x, 0.1, cStart.z)], 0xf9a8d4, 0.72, false);
+      addLineToHighlight([V3(rotCenter.x, 0.1, rotCenter.z), V3(cEnd.x, 0.1, cEnd.z)], 0xf472b6, 0.85, false);
+      const segs = isLite ? 14 : 26;
+      const startAng = M.atan2(rdz, rdx);
+      // Y軸正回転では z' = -x sin θ + z cos θ となるため、角度の符号をThree.js右手系に合わせる
+      const sectorVerts = [0, 0, 0];
+      for (let s = 0; s <= segs; s++) {
+        const a = -rotAngle * (s / segs);
+        const vx = rdx * M.cos(a) - rdz * M.sin(a);
+        const vz = rdx * M.sin(a) + rdz * M.cos(a);
+        sectorVerts.push(vx, 0, vz);
+      }
+      const sectorIndices = [];
+      for (let s = 1; s <= segs; s++) {
+        sectorIndices.push(0, s, s + 1);
+      }
+      const sectorGeo = new THREE.BufferGeometry();
+      sectorGeo.setAttribute('position', new THREE.Float32BufferAttribute(sectorVerts, 3));
+      sectorGeo.setIndex(sectorIndices);
+      const sectorMat = new THREE.MeshBasicMaterial({
+        color: 0xf472b6,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const sectorMesh = new THREE.Mesh(sectorGeo, sectorMat);
+      sectorMesh.position.set(rotCenter.x, 0.055, rotCenter.z);
+      sectorMesh.renderOrder = 17;
+      geoHighlightGroup.add(sectorMesh);
+      geoHighlightDisposables.push(sectorGeo, sectorMat);
+      geoHighlightEntries.push({ mat: sectorMat, baseOpacity: 0.16 });
+      void startAng;
+    }
+
+    // 頂点ごとの回転円弧軌跡
+    const arcCount = isLite ? 1 : startVerts.length;
+    const arcSegs = isLite ? 16 : 24;
+    for (let i = 0; i < arcCount; i++) {
+      const vx0 = startVerts[i].x - rotCenter.x;
+      const vz0 = startVerts[i].z - rotCenter.z;
+      if (hypot2D(vx0, vz0) < 0.1) continue;
+      const arcPts = [];
+      for (let s = 0; s <= arcSegs; s++) {
+        const a = -rotAngle * (s / arcSegs);
+        arcPts.push(V3(rotCenter.x + vx0 * M.cos(a) - vz0 * M.sin(a), 0.1, rotCenter.z + vx0 * M.sin(a) + vz0 * M.cos(a)));
+      }
+      addLineToHighlight(arcPts, 0xfbcfe8, 0.55, true);
+    }
+  } else if (moveType === 'reflect' && rotCenter) {
+    // 対称軸ライン
+    const dir = axisType === '-'
+      ? { x: 1, z: 0 }
+      : axisType === '|'
+        ? { x: 0, z: 1 }
+        : axisType === '/'
+          ? { x: M.SQRT1_2, z: -M.SQRT1_2 }
+          : { x: M.SQRT1_2, z: M.SQRT1_2 };
+    addLineToHighlight(
+      [
+        V3(rotCenter.x - dir.x * 14, 0.11, rotCenter.z - dir.z * 14),
+        V3(rotCenter.x + dir.x * 14, 0.11, rotCenter.z + dir.z * 14),
+      ],
+      0xffe066,
+      0.85,
+      false
+    );
+    // 対応頂点を結ぶ対称軸と直交する補助線分＋中点（軸交点）マーカー
+    const midPositions = [];
+    const stride = isLite ? 2 : 1;
+    for (let i = 0; i < startVerts.length; i += stride) {
+      const sv = startVerts[i];
+      const ev = endVerts[i];
+      addLineToHighlight([V3(sv.x, 0.095, sv.z), V3(ev.x, 0.095, ev.z)], 0xfef08a, 0.62, true);
+      midPositions.push((sv.x + ev.x) * 0.5, 0.12, (sv.z + ev.z) * 0.5);
+    }
+    if (midPositions.length > 0) {
+      const ptsGeo = new THREE.BufferGeometry();
+      ptsGeo.setAttribute('position', new THREE.Float32BufferAttribute(midPositions, 3));
+      const ptsMat = new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 0.28,
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const pts = new THREE.Points(ptsGeo, ptsMat);
+      pts.renderOrder = 22;
+      geoHighlightGroup.add(pts);
+      geoHighlightDisposables.push(ptsGeo, ptsMat);
+      geoHighlightEntries.push({ mat: ptsMat, baseOpacity: 0.9 });
+    }
+  } else {
+    addLineToHighlight([V3(cStart.x, 0.11, cStart.z), V3(cEnd.x, 0.11, cEnd.z)], 0x2ee59d, 0.78, true);
+  }
+
+  const totalDuration = isLite ? 58 : 88;
+  gameState.animations.push({
+    age: 0,
+    duration: totalDuration,
+    update: (p) => {
+      if (geoHighlightSeq !== mySeq) return;
+      const env = p < 0.15 ? p / 0.15 : (p > 0.65 ? max(0, 1 - (p - 0.65) / 0.35) : 1);
+      for (const item of geoHighlightEntries) {
+        item.mat.opacity = item.baseOpacity * env;
+      }
+    },
+    onComplete: () => {
+      if (geoHighlightSeq === mySeq) {
+        clearGeometricMoveHighlight();
+      }
+    },
+  });
+}
+
 // --- 動的カードテクスチャ生成 ---
 function drawPolygonPath3D(ctx, cx, cy, r, sides, startAngle = 0) {
   ctx.beginPath();
@@ -2479,9 +3759,9 @@ export function createCyberCardTexture(card, options = {}) {
   ctx.lineWidth = 2.5;
   ctx.stroke();
   const cardName = card['カード名'] || 'UNKNOWN';
-  let titleFontSize = 25;
+  let titleFontSize = 34.65;
   ctx.font = `900 ${titleFontSize}px "Noto Sans JP", sans-serif`;
-  while (ctx.measureText(cardName).width > 340 && titleFontSize > 15) {
+  while (ctx.measureText(cardName).width > 344 && titleFontSize > 18) {
     titleFontSize -= 1;
     ctx.font = `900 ${titleFontSize}px "Noto Sans JP", sans-serif`;
   }
@@ -2495,7 +3775,7 @@ export function createCyberCardTexture(card, options = {}) {
   drawConfirmedCardCenterCircle3D(ctx, isStatus ? 'status' : rar, themeColor, centerSymbol);
   ctx.fillStyle = 'rgba(8, 16, 32, 0.94)';
   ctx.beginPath();
-  ctx.roundRect(20, 326, 360, 244, 14);
+  ctx.roundRect(15, 326, 370, 244, 14);
   ctx.fill();
   ctx.strokeStyle = themeColor;
   ctx.lineWidth = 2.5;
@@ -2505,36 +3785,45 @@ export function createCyberCardTexture(card, options = {}) {
   ctx.roundRect(140, 323, 120, 6, 3);
   ctx.fill();
   const effText = card['効果'] || '';
-  const maxLineWidth = 336;
-  const effFontSize = effText.length > 56 ? 16.5 : effText.length > 38 ? 18 : effText.length > 22 ? 19.5 : 21;
-  const lineHeight = Math.round(effFontSize * 1.38);
-  ctx.font = `bold ${effFontSize}px "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif`;
+  const maxLineWidth = 352;
+  const maxBoxTextHeight = 228;
+  let effFontSize = effText.length > 56 ? 24.75 : effText.length > 38 ? 27 : effText.length > 22 ? 29.25 : 31.5;
   const tokens = effText.split(/(【[^】]+】)/g).filter(Boolean).map(text => ({ text, isKw: /^【[^】]+】$/.test(text) }));
-  const lines = [];
-  let curLine = [], curWidth = 0;
-  const pushPart = (text, isKw) => {
-    const w = ctx.measureText(text).width;
-    if (curWidth > 0 && curWidth + w > maxLineWidth) {
-      lines.push({ parts: curLine, width: curWidth });
-      curLine = [];
-      curWidth = 0;
+  const layoutEffectLines = (fontSize) => {
+    const lh = Math.round(fontSize * 1.32);
+    ctx.font = `bold ${fontSize}px "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif`;
+    const out = [];
+    let curLine = [], curWidth = 0;
+    const pushPart = (text, isKw) => {
+      const w = ctx.measureText(text).width;
+      if (curWidth > 0 && curWidth + w > maxLineWidth) {
+        out.push({ parts: curLine, width: curWidth });
+        curLine = [];
+        curWidth = 0;
+      }
+      if (!isKw && curLine.length && !curLine[curLine.length - 1].isKw) {
+        curLine[curLine.length - 1].text += text;
+      } else {
+        curLine.push({ text, isKw });
+      }
+      curWidth += w;
+    };
+    for (const tok of tokens) {
+      if (tok.isKw && ctx.measureText(tok.text).width <= maxLineWidth) {
+        pushPart(tok.text, true);
+      } else {
+        for (const ch of tok.text) pushPart(ch, tok.isKw);
+      }
     }
-    if (!isKw && curLine.length && !curLine[curLine.length - 1].isKw) {
-      curLine[curLine.length - 1].text += text;
-    } else {
-      curLine.push({ text, isKw });
-    }
-    curWidth += w;
+    if (curLine.length) out.push({ parts: curLine, width: curWidth });
+    return { lines: out, lineHeight: lh, totalHeight: out.length * lh };
   };
-  for (const tok of tokens) {
-    if (tok.isKw && ctx.measureText(tok.text).width <= maxLineWidth) {
-      pushPart(tok.text, true);
-    } else {
-      for (const ch of tok.text) pushPart(ch, tok.isKw);
-    }
+  let laidOut = layoutEffectLines(effFontSize);
+  while (laidOut.totalHeight > maxBoxTextHeight && effFontSize > 16) {
+    effFontSize -= 1;
+    laidOut = layoutEffectLines(effFontSize);
   }
-  if (curLine.length) lines.push({ parts: curLine, width: curWidth });
-  const totalTextHeight = lines.length * lineHeight;
+  const { lines, lineHeight, totalHeight: totalTextHeight } = laidOut;
   let startY = 326 + (244 - totalTextHeight) / 2 + lineHeight * 0.5;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -2656,6 +3945,7 @@ export function showConfirmCardActionUI(label = 'このカードを使用する'
 }
 
 export function resetTargetingUI() {
+  clearPredictionGhost();
   arrowHelper.visible =
   markerMesh.visible =
   centerMarkerMesh.visible =
@@ -2963,6 +4253,7 @@ export function initBattlePointerListeners() {
           }, { v: null, d: Infinity });
           if (closestV.v && closestV.d <= 0.6) {
             playClickSound();
+            clearPredictionGhost();
             gameState.isDraggingPanel = true;
             gameState.activeDragPointerId = e.pointerId;
             gameState.dragStartGrid = V3(round(closestV.v.x), 0, round(closestV.v.z));
@@ -3008,9 +4299,11 @@ export function initBattlePointerListeners() {
         setDisp('confirm-btn', 'inline-block');
         setDisp('rotate-buttons', 'none');
         syncActionUiPosition();
+        updatePredictionGhost();
         viewHooks.showMessage('移動先を確定してください');
       } else {
         playErrorSound();
+        clearPredictionGhost();
         arrowHelper.visible = markerMesh.visible = false;
         gameState.pendingVec = null;
         showCancelOnlyActionUI();
@@ -3119,6 +4412,7 @@ export function applyRotateCenterSelectionUI(cur, u) {
     $('ccw-btn').classList.remove('selected');
     setDisp('rotate-buttons', 'none');
     setDisp('confirm-btn', 'inline-block');
+    updatePredictionGhost();
     viewHooks.showMessage(`時計回り(-${deg}°)のみ経路が有効です。確定してください`);
   } else if (!cwValid && ccwValid) {
     gameState.selectedRotDir = 'ccw';
@@ -3126,6 +4420,7 @@ export function applyRotateCenterSelectionUI(cur, u) {
     $('cw-btn').classList.remove('selected');
     setDisp('rotate-buttons', 'none');
     setDisp('confirm-btn', 'inline-block');
+    updatePredictionGhost();
     viewHooks.showMessage(`反時計回り(${deg}°)のみ経路が有効です。確定してください`);
   } else if (!cwValid && !ccwValid) {
     gameState.selectedRotDir = 'cw';
@@ -3133,6 +4428,7 @@ export function applyRotateCenterSelectionUI(cur, u) {
     $('ccw-btn').classList.remove('selected');
     setDisp('rotate-buttons', 'none');
     setDisp('confirm-btn', 'none');
+    clearPredictionGhost();
     viewHooks.showMessage('両方向とも盤面外または他の図形とぶつかるため移動できません（別の基準点を選んでください）', true);
   } else {
     gameState.selectedRotDir = 'cw';
@@ -3140,6 +4436,7 @@ export function applyRotateCenterSelectionUI(cur, u) {
     $('ccw-btn').classList.remove('selected');
     setDisp('rotate-buttons', 'flex');
     setDisp('confirm-btn', 'inline-block');
+    clearPredictionGhost();
     viewHooks.showMessage('回転方向（初期値：時計回り）を選択し、確定してください');
   }
 }
@@ -3155,24 +4452,38 @@ export function applyReflectCenterSelectionUI(cur, u) {
   setDisp('confirm-btn', 'inline-block');
   setDisp('rotate-buttons', 'none');
   syncActionUiPosition();
+  updatePredictionGhost();
   viewHooks.showMessage('対称軸の基準点を確定してください');
 }
 
+let prevIsTitleFrame = null;
+let lastPlayableStamp = '';
+
 export function renderBattleFrame() {
+  const liteActive = isLiteRenderActive();
   gameState.clock += 0.02;
   updateParticles();
   updateAnimations();
   const isTitle = gameState.currentPhase === PHASE.TITLE;
-  bgStars.visible = true;
+  const titleChanged = prevIsTitleFrame !== isTitle;
+  prevIsTitleFrame = isTitle;
+
+  if (titleChanged) {
+    bgStars.visible = true;
+    gameState.starsInGame = !isTitle;
+    if (!isTitle) enforceTopDownHorizontalBoard();
+  }
   bgStars.rotation.y += isTitle ? 0.0009 : 0.0005;
   bgStars.rotation.x += isTitle ? 0.00035 : 0.0002;
-  gameState.starsInGame = !isTitle;
-  pointLight1.position.set(M.cos(gameState.clock * (isTitle ? 0.65 : 1.0)) * 12, 5, M.sin(gameState.clock * (isTitle ? 0.65 : 1.0)) * 12);
-  pointLight2.position.set(M.cos(gameState.clock * (isTitle ? 0.65 : 1.0) + PI) * 12, 5, M.sin(gameState.clock * (isTitle ? 0.65 : 1.0) + PI) * 12);
+  updateBossBlackHoleBackdrop(liteActive);
+  if (!liteActive) {
+    const spd = isTitle ? 0.65 : 1.0;
+    pointLight1.position.set(M.cos(gameState.clock * spd) * 12, 5, M.sin(gameState.clock * spd) * 12);
+    pointLight2.position.set(M.cos(gameState.clock * spd + PI) * 12, 5, M.sin(gameState.clock * spd + PI) * 12);
+  }
   if (isTitle) {
     boardGroup.rotation.y += 0.0022;
-  } else {
-    enforceTopDownHorizontalBoard();
+  } else if (!liteActive) {
     const pulse = 0.78 + M.sin(gameState.clock * 2.25) * 0.2;
     gameState.holeMeshes.forEach((h, i) => {
       if (h.visible && h.userData?.outerRibbon) {
@@ -3186,72 +4497,105 @@ export function renderBattleFrame() {
     }
   }
   if (gameState.currentPhase !== PHASE.CLEARED || gameState.isTutorialMode) {
+    const isHandSelectPhase = gameState.currentPhase === PHASE.DISCARD || gameState.currentPhase === PHASE.SELECT_HAND_CARD;
+    const playableStamp = `${gameState.currentPhase}|${gameState.currentEnergy}|${gameState.currentTurn}|${gameState.cardsPlayedThisTurn}|${gameState.swingByCharges}|${gameState.handCards.length}|${gameState.ownedSkills.length}|${gameState.isTutorialMode}|${gameState.selectedCard?.uuid || ''}`;
+    const recalcPlayable = playableStamp !== lastPlayableStamp;
+    if (recalcPlayable) lastPlayableStamp = playableStamp;
+
     gameState.handCards.forEach(c => {
       const u = c.userData, bp = u.basePos;
       if (u.isDrawing) return;
-      if (c !== gameState.selectedCard) {
+      if (!u.themeColorObj && u.themeColor) {
+        u.themeColorObj = new THREE.Color(u.themeColor);
+      }
+      if (c !== gameState.selectedCard && abs(c.position.x - bp.x) > 0.001) {
         c.position.x = THREE.MathUtils.lerp(c.position.x, bp.x, 0.12);
       }
-      c.rotation.y = THREE.MathUtils.lerp(c.rotation.y, 0, 0.12);
-      c.rotation.z = THREE.MathUtils.lerp(c.rotation.z, 0, 0.12);
-      u.highlight.scale.copy(SC_10);
-      const isHandSelectPhase = gameState.currentPhase === PHASE.DISCARD || gameState.currentPhase === PHASE.SELECT_HAND_CARD;
-      const playable = canPlayCardNow(u) || isHandSelectPhase || (gameState.currentPhase === PHASE.CONFIRM_CARD && c === gameState.selectedCard);
+      if (abs(c.rotation.y) > 0.001) c.rotation.y = THREE.MathUtils.lerp(c.rotation.y, 0, 0.12);
+      if (abs(c.rotation.z) > 0.001) c.rotation.z = THREE.MathUtils.lerp(c.rotation.z, 0, 0.12);
+
+      const playable = (recalcPlayable || u._cachedPlayable === undefined)
+        ? (u._cachedPlayable = canPlayCardNow(u) || isHandSelectPhase || (gameState.currentPhase === PHASE.CONFIRM_CARD && c === gameState.selectedCard))
+        : u._cachedPlayable;
+
       if (c === gameState.selectedCard) {
         const leftDockX = uiCamera.left + (CARD_WIDTH * 1.05) * 0.5 + 0.9;
         const leftDockY = -frustumSize / 2 + (CARD_HEIGHT * 1.05) * 0.5 + 6.0;
-        c.renderOrder = 950;
         c.scale.lerp(SC_105, 0.2);
         c.position.x = THREE.MathUtils.lerp(c.position.x, leftDockX, 0.2);
         c.position.y = THREE.MathUtils.lerp(c.position.y, leftDockY, 0.2);
         c.position.z = THREE.MathUtils.lerp(c.position.z, max(bp.z + 2.5, 4.0), 0.2);
         c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, 0, 0.2);
-        c.material.color.setScalar(c.material.color.r + (CARD_BRIGHTNESS - c.material.color.r) * 0.2);
-        u.highlight.material.color.set(u.themeColor);
-        u.highlight.material.opacity = 0.95;
-        u.innerGlow.material.color.set(u.themeColor);
-        u.innerGlow.material.opacity = (M.sin(gameState.clock * 3) * 0.5 + 0.5) * 0.5 + 0.3;
+        if (abs(c.material.color.r - CARD_BRIGHTNESS) > 0.002) {
+          c.material.color.setScalar(c.material.color.r + (CARD_BRIGHTNESS - c.material.color.r) * 0.2);
+        }
+        if (u._lastVisualMode !== 'selected') {
+          u._lastVisualMode = 'selected';
+          c.renderOrder = 950;
+          if (u.themeColorObj) {
+            u.highlight.material.color.copy(u.themeColorObj);
+            u.innerGlow.material.color.copy(u.themeColorObj);
+          }
+          u.highlight.material.opacity = 0.95;
+          u.highlight.scale.copy(SC_10);
+        }
+        u.innerGlow.material.opacity = liteActive ? 0.45 : ((M.sin(gameState.clock * 3) * 0.5 + 0.5) * 0.5 + 0.3);
       } else if (c === gameState.hoveredCard) {
         const isDisc = gameState.currentPhase === PHASE.DISCARD;
         const isHandTarget = gameState.currentPhase === PHASE.SELECT_HAND_CARD || (gameState.currentPhase === PHASE.CONFIRM_CARD && gameState.selectedHandAction);
         const isSelectLike = isDisc || isHandTarget;
-        c.renderOrder = 999;
+        const isDuplicate = isHandTarget && gameState.selectedHandAction?.mode === 'clone';
+        const hoverMode = isHandTarget ? (isDuplicate ? 'hover_dup' : 'hover_kill') : (isDisc ? 'hover_disc' : 'hover');
+
         c.scale.lerp(isSelectLike ? SC_112 : SC_125, 0.2);
         c.position.y = THREE.MathUtils.lerp(c.position.y, bp.y + (isSelectLike ? 3.0 : 3.55), 0.2);
         c.position.z = THREE.MathUtils.lerp(c.position.z, max(bp.z + 2.2, 3.2), 0.2);
         c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, isSelectLike ? -0.12 : -0.18, 0.2);
-        c.material.color.setScalar(c.material.color.r + (CARD_BRIGHTNESS - c.material.color.r) * 0.2);
-        if (isHandTarget) {
-          const isDuplicate = gameState.selectedHandAction?.mode === 'clone';
-          u.highlight.material.color.setHex(isDuplicate ? 0x2ee59d : 0xff3333);
+        if (abs(c.material.color.r - CARD_BRIGHTNESS) > 0.002) {
+          c.material.color.setScalar(c.material.color.r + (CARD_BRIGHTNESS - c.material.color.r) * 0.2);
+        }
+        if (u._lastVisualMode !== hoverMode) {
+          u._lastVisualMode = hoverMode;
+          c.renderOrder = 999;
+          u.highlight.scale.copy(SC_10);
           u.highlight.material.opacity = 0.95;
-          u.innerGlow.material.color.setHex(isDuplicate ? 0x2ee59d : 0xff0000);
-          u.innerGlow.material.opacity = 0.55;
-        } else if (isDisc) {
-          u.highlight.material.color.setHex(0xff3333);
-          u.highlight.material.opacity = 0.95;
-          u.innerGlow.material.color.setHex(0xff0000);
-          u.innerGlow.material.opacity = 0.55;
-        } else {
-          u.highlight.material.color.setHex(0xffffff);
-          u.highlight.material.opacity = 0.95;
-          u.innerGlow.material.opacity = 0.0;
+          if (isHandTarget) {
+            u.highlight.material.color.setHex(isDuplicate ? 0x2ee59d : 0xff3333);
+            u.innerGlow.material.color.setHex(isDuplicate ? 0x2ee59d : 0xff0000);
+            u.innerGlow.material.opacity = 0.55;
+          } else if (isDisc) {
+            u.highlight.material.color.setHex(0xff3333);
+            u.innerGlow.material.color.setHex(0xff0000);
+            u.innerGlow.material.opacity = 0.55;
+          } else {
+            u.highlight.material.color.setHex(0xffffff);
+            u.innerGlow.material.opacity = 0.0;
+          }
         }
       } else {
         const targetB = playable ? CARD_BRIGHTNESS : 0.45;
-        c.renderOrder = u.baseRenderOrder ?? 0;
-        c.scale.lerp(SC_10, 0.2);
-        c.position.y = THREE.MathUtils.lerp(c.position.y, bp.y, 0.2);
-        c.position.z = THREE.MathUtils.lerp(c.position.z, bp.z, 0.2);
-        c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, 0, 0.2);
-        c.material.color.setScalar(c.material.color.r + (targetB - c.material.color.r) * 0.2);
-        u.highlight.material.opacity = u.innerGlow.material.opacity = 0.0;
+        if (abs(c.scale.x - 1) > 0.001) c.scale.lerp(SC_10, 0.2);
+        if (abs(c.position.y - bp.y) > 0.001) c.position.y = THREE.MathUtils.lerp(c.position.y, bp.y, 0.2);
+        if (abs(c.position.z - bp.z) > 0.001) c.position.z = THREE.MathUtils.lerp(c.position.z, bp.z, 0.2);
+        if (abs(c.rotation.x) > 0.001) c.rotation.x = THREE.MathUtils.lerp(c.rotation.x, 0, 0.2);
+        if (abs(c.material.color.r - targetB) > 0.002) {
+          c.material.color.setScalar(c.material.color.r + (targetB - c.material.color.r) * 0.2);
+        }
+        if (u._lastVisualMode !== 'idle') {
+          u._lastVisualMode = 'idle';
+          c.renderOrder = u.baseRenderOrder ?? 0;
+          u.highlight.material.opacity = u.innerGlow.material.opacity = 0.0;
+        }
       }
     });
   }
   if (gameState.active3dKw) update3dKwTooltipPosition();
   renderer.clear();
-  composer.render();
+  if (liteActive) {
+    renderer.render(scene, camera);
+  } else {
+    composer.render();
+  }
   renderer.clearDepth();
   if (!isTitle) renderer.render(uiScene, uiCamera);
 }

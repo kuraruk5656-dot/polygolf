@@ -16,6 +16,7 @@ import {
   DANGER_RANK_CONFIG,
   BOSS_SPECIAL_RULES_POOL,
   DIFFICULTY_MASTER,
+  EVENT_BG_PATTERNS,
   EVENT_MASTER,
   HACKER_RANK_TABLE,
   SUPPORT_UPGRADE_MASTER,
@@ -237,6 +238,9 @@ if (EVENT_MASTER.length !== 25) {
 }
 assertUniqueIds(EVENT_MASTER, 'EVENT_MASTER');
 for (const ev of EVENT_MASTER) {
+  if (!ev.bgType || !EVENT_BG_PATTERNS[ev.bgType]) {
+    err(`[EVENT_MASTER] ${ev.id} の bgType "${ev.bgType}" が EVENT_BG_PATTERNS に存在しません`);
+  }
   for (const ch of ev.choices || []) {
     for (const ef of ch.effects || []) {
       if (ef.type === 'add_status_card') {
@@ -310,6 +314,7 @@ const mastersRaw = JSON.stringify({
   STAGE_DATA,
   BOSS_SPECIAL_RULES_POOL,
   DIFFICULTY_MASTER,
+  EVENT_BG_PATTERNS,
   EVENT_MASTER,
   SUPPORT_UPGRADE_MASTER,
   ACHIEVEMENT_MASTER,

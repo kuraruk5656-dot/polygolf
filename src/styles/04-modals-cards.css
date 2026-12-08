@@ -46,12 +46,283 @@
   pointer-events: auto
 }
 
-#clear-reward-modal {
-  z-index: 460
+@property --angle-a {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false
 }
 
-#clear-reward-modal .pile-modal-box {
-  overflow-y: auto
+@property --angle-b {
+  syntax: "<angle>";
+  initial-value: 120deg;
+  inherits: false
+}
+
+@property --angle-c {
+  syntax: "<angle>";
+  initial-value: 240deg;
+  inherits: false
+}
+
+#clear-reward-modal {
+  z-index: 460;
+  --neon-core: #fffbeb;
+  --neon-primary: #fbbf24;
+  --neon-secondary: #d97706;
+  --neon-glow-rgb: 251, 191, 36;
+  --neon-speed: 6s;
+  --neon-irregularity: 0.5;
+  --neon-glow: 1.0;
+  --modal-radius: 18px;
+  --modal-border-width: 2.5px;
+  --modal-bg: #0c101b
+}
+
+#clear-reward-modal:not(.is-open) *,
+#clear-reward-modal:not(.is-open) *::before,
+#clear-reward-modal:not(.is-open) *::after {
+  animation-play-state: paused !important
+}
+
+#clear-reward-modal .reward-modal-wrapper {
+  position: relative;
+  width: 95%;
+  max-width: min(760px, 94vw);
+  border-radius: var(--modal-radius);
+  transform: scale(.94) translateY(12px);
+  opacity: 0;
+  transition: transform .34s cubic-bezier(.16, 1, .3, 1), opacity .26s ease
+}
+
+#clear-reward-modal.is-open .reward-modal-wrapper {
+  transform: scale(1) translateY(0);
+  opacity: 1
+}
+
+#clear-reward-modal .neon-layer-css {
+  position: absolute;
+  inset: calc(var(--modal-border-width) * -1);
+  border-radius: calc(var(--modal-radius) + var(--modal-border-width));
+  pointer-events: none;
+  z-index: 0;
+  display: block
+}
+
+#clear-reward-modal .css-glow-outer {
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  overflow: hidden;
+  filter: blur(calc(16px * var(--neon-glow)));
+  opacity: calc(0.45 + 0.45 * var(--neon-glow));
+  animation: reward-neon-flicker-a 3.1s ease-in-out infinite
+}
+
+#clear-reward-modal .css-core-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  filter: drop-shadow(0 0 calc(4px * var(--neon-glow)) rgba(var(--neon-glow-rgb), .9))
+}
+
+#clear-reward-modal .css-grad-layer {
+  position: absolute;
+  inset: -120%;
+  will-change: transform, opacity
+}
+
+#clear-reward-modal .css-grad-1 {
+  background: conic-gradient(
+    from var(--angle-a),
+    transparent 0deg,
+    transparent 24deg,
+    rgba(var(--neon-glow-rgb), .25) 40deg,
+    var(--neon-primary) 58deg,
+    var(--neon-core) 66deg,
+    var(--neon-primary) 76deg,
+    transparent 102deg,
+    transparent 168deg,
+    rgba(var(--neon-glow-rgb), .35) 186deg,
+    var(--neon-core) 196deg,
+    var(--neon-primary) 212deg,
+    transparent 245deg,
+    transparent 310deg,
+    rgba(var(--neon-glow-rgb), .2) 332deg,
+    transparent 360deg
+  );
+  animation:
+    reward-spin-a var(--neon-speed) linear infinite,
+    reward-neon-flicker-b 2.3s ease-in-out infinite
+}
+
+#clear-reward-modal .css-grad-2 {
+  mix-blend-mode: screen;
+  background: conic-gradient(
+    from var(--angle-b),
+    transparent 0deg,
+    var(--neon-secondary) 28deg,
+    var(--neon-primary) 52deg,
+    transparent 88deg,
+    transparent 190deg,
+    var(--neon-secondary) 215deg,
+    rgba(var(--neon-glow-rgb), .7) 235deg,
+    transparent 278deg,
+    transparent 360deg
+  );
+  opacity: calc(0.95 - 0.35 * var(--neon-irregularity));
+  animation:
+    reward-spin-b calc(var(--neon-speed) * 1.618) linear infinite reverse,
+    reward-neon-flicker-c 4.1s ease-in-out infinite
+}
+
+#clear-reward-modal .css-grad-3 {
+  mix-blend-mode: screen;
+  background: conic-gradient(
+    from var(--angle-c),
+    rgba(var(--neon-glow-rgb), .12) 0deg,
+    rgba(var(--neon-glow-rgb), .45) 90deg,
+    rgba(var(--neon-glow-rgb), .08) 180deg,
+    rgba(var(--neon-glow-rgb), .4) 270deg,
+    rgba(var(--neon-glow-rgb), .12) 360deg
+  );
+  opacity: calc(0.85 - 0.65 * var(--neon-irregularity));
+  animation: reward-spin-c calc(var(--neon-speed) * 2.37) linear infinite
+}
+
+@keyframes reward-spin-a {
+  to { --angle-a: 360deg }
+}
+
+@keyframes reward-spin-b {
+  to { --angle-b: 480deg }
+}
+
+@keyframes reward-spin-c {
+  to { --angle-c: 600deg }
+}
+
+@keyframes reward-neon-flicker-a {
+  0%, 100% { filter: blur(calc(16px * var(--neon-glow))) brightness(1) }
+  37% { filter: blur(calc(18px * var(--neon-glow))) brightness(calc(1 + 0.25 * var(--neon-irregularity))) }
+  41% { filter: blur(calc(14px * var(--neon-glow))) brightness(calc(1 - 0.28 * var(--neon-irregularity))) }
+  44% { filter: blur(calc(17px * var(--neon-glow))) brightness(calc(1 + 0.18 * var(--neon-irregularity))) }
+  78% { filter: blur(calc(15px * var(--neon-glow))) brightness(calc(1 - 0.15 * var(--neon-irregularity))) }
+}
+
+@keyframes reward-neon-flicker-b {
+  0%, 100% { opacity: 1 }
+  22% { opacity: calc(1 - 0.22 * var(--neon-irregularity)) }
+  25% { opacity: 1 }
+  63% { opacity: calc(1 - 0.35 * var(--neon-irregularity)) }
+  66% { opacity: .96 }
+  69% { opacity: calc(1 - 0.18 * var(--neon-irregularity)) }
+  72% { opacity: 1 }
+}
+
+@keyframes reward-neon-flicker-c {
+  0%, 100% { filter: brightness(1) }
+  50% { filter: brightness(calc(1 + 0.3 * var(--neon-irregularity))) }
+  82% { filter: brightness(calc(1 - 0.25 * var(--neon-irregularity))) }
+}
+
+#clear-reward-modal .pile-modal-box.reward-modal-panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 100%;
+  max-height: 86vh;
+  overflow-y: auto;
+  border: none;
+  border-radius: var(--modal-radius);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(var(--neon-glow-rgb), .14), transparent 52%),
+    linear-gradient(180deg, #101626 0%, var(--modal-bg) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .08),
+    0 24px 60px rgba(0, 0, 0, .75)
+}
+
+.reward-header-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px
+}
+
+.reward-title-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 9, 17, .72);
+  border: 1px solid rgba(251, 191, 36, .38);
+  color: #fbbf24;
+  box-shadow: 0 0 16px rgba(251, 191, 36, .22);
+  filter: drop-shadow(0 0 8px rgba(251, 191, 36, .5));
+  flex-shrink: 0
+}
+
+.reward-title-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block
+}
+
+.reward-vector-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 9, 17, .68);
+  border: 1px solid rgba(255, 255, 255, .1);
+  color: var(--rw-color, #fbbf24);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--rw-color, #fbbf24) 48%, transparent));
+  flex-shrink: 0;
+  transition: transform .2s ease, border-color .2s ease, filter .2s ease
+}
+
+.reward-vector-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block
+}
+
+.reward-list-item:hover:not(.claimed) .reward-vector-icon {
+  transform: scale(1.06);
+  border-color: color-mix(in srgb, var(--rw-color, #fbbf24) 55%, #ffffff);
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--rw-color, #fbbf24) 72%, transparent))
+}
+
+.reward-list-item.claimed .reward-vector-icon {
+  color: #64748b;
+  border-color: rgba(148, 163, 184, .18);
+  filter: none
+}
+
+.reward-bonus-line {
+  display: flex;
+  align-items: center;
+  gap: 8px
+}
+
+.reward-bonus-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #34d399;
+  flex-shrink: 0
+}
+
+.reward-bonus-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block
 }
 
 #card-select-modal {
@@ -111,8 +382,12 @@
   border-radius: 4px
 }
 
-#confirm-quit-modal, #confirm-import-modal {
-  z-index: 550;
+#title-single-modal, #system-screen {
+  z-index: 520;
+}
+
+#confirm-quit-modal, #confirm-import-modal, #confirm-reset-modal, #confirm-retire-modal, #confirm-retry-modal {
+  z-index: 570;
 }
 
 .pile-modal-box {
@@ -137,6 +412,39 @@
   border-bottom: 1px solid rgba(0, 210, 211, .35);
   padding-bottom: 12px;
   margin-bottom: 16px
+}
+
+#card-select-cancel,
+#skill-select-skip {
+  padding: 8px 16px;
+  font-size: .86rem;
+  font-weight: 800;
+  letter-spacing: .3px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, .9);
+  border: 1.5px solid rgba(56, 189, 248, .45);
+  color: #e2e8f0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .42);
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease, color .18s ease;
+}
+
+#card-select-cancel:hover:not(:disabled),
+#skill-select-skip:hover:not(:disabled) {
+  border-color: #00f0ff;
+  color: #ffffff;
+  background: rgba(14, 116, 144, .32);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .55), 0 0 14px rgba(0, 240, 255, .35);
+  transform: translateY(-1px);
+}
+
+#card-select-cancel:disabled,
+#skill-select-skip:disabled {
+  opacity: .45;
+  cursor: default;
+  transform: none;
 }
 
 .pile-grid {
@@ -167,7 +475,7 @@
 
 .pile-card {
   border-radius: 14px;
-  padding: 10px 10px;
+  padding: 10px 6px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -310,7 +618,7 @@
   line-height: 1.38;
   color: #ffffff;
   background: rgba(8, 16, 32, .94);
-  padding: 7px 8px;
+  padding: 7px 4px;
   border-radius: 9px;
   border: 1.5px solid var(--kind-color, #38bdf8);
   flex: 1;
@@ -373,6 +681,249 @@
   z-index: 5
 }
 
+.reward-choice-grid.is-orb-locked .reward-canvas-card {
+  pointer-events: none
+}
+
+.reward-choice-grid.is-orb-locked .reward-canvas-card:not(.reward-card-to-orb) {
+  opacity: .55;
+  transition: opacity .22s ease, transform .24s ease
+}
+
+.reward-canvas-card.reward-card-to-orb {
+  animation: rewardCardToOrb .26s cubic-bezier(.4, 0, .9, 1) forwards
+}
+
+.skill-card.reward-card-to-orb {
+  overflow: visible;
+  z-index: 12;
+  animation: skillCardNeonToOrb .54s cubic-bezier(.22, 1, .36, 1) forwards
+}
+
+.skill-card.reward-card-to-orb .neon-scan-flash {
+  animation: scanSweep .45s ease-out forwards
+}
+
+.skill-card.reward-card-to-orb .neon-burst-ring.primary {
+  border: 2.5px solid var(--burst-color, #74b9ff);
+  box-shadow: 0 0 28px var(--burst-color, #74b9ff), 0 0 54px var(--burst-color, #74b9ff), inset 0 0 20px var(--burst-color, #74b9ff);
+  animation: skillNeonRingBurst .52s ease-out forwards
+}
+
+.skill-card.reward-card-to-orb .neon-burst-ring.secondary {
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 24px var(--burst-color, #74b9ff);
+  animation: skillNeonRingBurstOuter .56s ease-out .04s forwards
+}
+
+@keyframes skillCardNeonToOrb {
+  0% {
+    transform: scale(1.02);
+    opacity: 1;
+    filter: brightness(1.25);
+    box-shadow: 0 0 18px var(--burst-color, #74b9ff), inset 0 0 12px var(--burst-color, #74b9ff)
+  }
+  26% {
+    transform: scale(1.07);
+    opacity: 1;
+    filter: brightness(2.25) saturate(1.4) drop-shadow(0 0 26px var(--burst-color, #74b9ff));
+    box-shadow: 0 0 40px var(--burst-color, #74b9ff), 0 0 72px var(--burst-color, #74b9ff), inset 0 0 28px rgba(255, 255, 255, .9)
+  }
+  58% {
+    transform: scale(.96);
+    opacity: .68;
+    filter: brightness(2.65) drop-shadow(0 0 34px var(--burst-color, #74b9ff));
+    box-shadow: 0 0 48px var(--burst-color, #74b9ff), inset 0 0 24px #ffffff
+  }
+  100% {
+    transform: scale(.86);
+    opacity: 0;
+    filter: brightness(3.2) blur(4px);
+    box-shadow: 0 0 64px var(--burst-color, #74b9ff)
+  }
+}
+
+@keyframes skillNeonRingBurst {
+  0% {
+    opacity: 0;
+    transform: scale(.95)
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.05)
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26)
+  }
+}
+
+@keyframes skillNeonRingBurstOuter {
+  0% {
+    opacity: 0;
+    transform: scale(.98)
+  }
+  25% {
+    opacity: .88;
+    transform: scale(1.1)
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38)
+  }
+}
+
+.skill-choice-grid.is-orb-locked .skill-card {
+  pointer-events: none
+}
+
+.skill-choice-grid.is-orb-locked .skill-card:not(.reward-card-to-orb) {
+  opacity: .55;
+  transition: opacity .22s ease, transform .24s ease
+}
+
+.center-acquire-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 485;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 23, .72);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity .2s ease;
+  pointer-events: auto
+}
+
+.center-acquire-overlay.is-visible {
+  opacity: 1
+}
+
+.center-acquire-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: min(1080px, 94vw);
+  max-height: 90vh
+}
+
+.center-acquire-title {
+  font-size: 1.25rem;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: #e0f2fe;
+  text-shadow: 0 0 14px rgba(56, 189, 248, .75);
+  text-align: center
+}
+
+.center-acquire-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(12px, 2vw, 24px);
+  padding: 8px 12px
+}
+
+.center-acquire-grid .reward-canvas-card {
+  width: clamp(135px, 14vw, 220px);
+  cursor: default;
+  pointer-events: none
+}
+
+.center-acquire-grid .skill-card {
+  width: clamp(230px, 24vw, 280px);
+  cursor: default;
+  pointer-events: none
+}
+
+.center-destroy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 490;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 23, .76);
+  backdrop-filter: blur(5px);
+  opacity: 0;
+  transition: opacity .2s ease;
+  pointer-events: auto
+}
+
+.center-destroy-overlay.is-visible {
+  opacity: 1
+}
+
+.center-destroy-panel {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px
+}
+
+.center-destroy-title {
+  font-size: 1.3rem;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  color: #fecaca;
+  text-shadow: 0 0 16px rgba(248, 113, 113, .85);
+  text-align: center
+}
+
+.center-destroy-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform: scale(.86);
+  transition: transform .26s cubic-bezier(.22, 1, .36, 1)
+}
+
+.center-destroy-overlay.is-visible .center-destroy-stage {
+  transform: scale(1)
+}
+
+.center-destroy-canvas {
+  display: block;
+  border-radius: 18px;
+  box-shadow: 0 16px 46px rgba(0, 0, 0, .82), 0 0 32px var(--destroy-glow, rgba(248, 113, 113, .65));
+  will-change: transform
+}
+
+.center-destroy-particles {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 3
+}
+
+@keyframes rewardCardToOrb {
+  0% {
+    transform: scale(1.04);
+    opacity: 1;
+    filter: brightness(1.3)
+  }
+  35% {
+    transform: scale(.75);
+    opacity: .95;
+    filter: brightness(2.4) drop-shadow(0 0 24px var(--card-glow, #00ffff))
+  }
+  100% {
+    transform: scale(.06);
+    opacity: 0;
+    filter: brightness(3)
+  }
+}
+
 .skill-choice-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
@@ -384,7 +935,7 @@
 
 .skill-card {
   border-radius: 16px;
-  padding: 15px 14px;
+  padding: 15px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -483,7 +1034,7 @@
   line-height: 1.44;
   color: #f1f5f9;
   background: rgba(7, 14, 28, .9);
-  padding: 9px 11px;
+  padding: 9px 7px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, .16);
   text-align: center;
@@ -693,8 +1244,8 @@
   background: linear-gradient(165deg, #0f1b38 0%, #080f22 100%);
   border: 2px solid #ff7675;
   border-radius: 18px;
-  padding: 24px 30px;
-  max-width: 470px;
+  padding: 24px 32px;
+  max-width: 560px;
   width: 92%;
   text-align: center;
   box-shadow: 0 0 36px rgba(255, 118, 117, .45), 0 14px 40px rgba(0, 0, 0, .85)
@@ -845,4 +1396,296 @@
   border-radius: 4px;
   vertical-align: middle;
   white-space: nowrap;
+}
+
+/* タイトル画面：シングルモード分岐モーダル ＆ システム設定モーダル */
+.title-modal-panel {
+  max-width: min(500px, 94vw);
+  width: 100%;
+  text-align: left;
+  border-color: #38bdf8;
+  box-shadow: 0 0 36px rgba(56, 189, 248, .35), 0 16px 44px rgba(0, 0, 0, .85);
+}
+
+.title-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(56, 189, 248, .3);
+}
+
+.title-modal-heading {
+  margin: 0;
+  color: #38bdf8;
+  font-size: 1.32rem;
+}
+
+.title-modal-head .btn {
+  padding: 7px 14px;
+  font-size: .82rem;
+  font-weight: 800;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, .9);
+  border: 1.5px solid rgba(56, 189, 248, .45);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: all .18s ease;
+}
+
+.title-modal-head .btn:hover {
+  border-color: #00f0ff;
+  color: #ffffff;
+  background: rgba(14, 116, 144, .32);
+}
+
+.title-modal-sub {
+  margin: 0 0 14px;
+  font-size: .84rem;
+  color: #cbd5e1;
+}
+
+.title-single-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.title-single-actions .home-cmd-btn:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+  border-color: rgba(100, 116, 139, .38);
+  background: rgba(15, 23, 42, .55);
+  box-shadow: none;
+  transform: none;
+}
+
+.sys-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sys-setting-row {
+  background: rgba(8, 15, 30, .72);
+  border: 1px solid rgba(148, 163, 184, .24);
+  border-radius: 12px;
+  padding: 12px 15px;
+}
+
+.sys-setting-inline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+
+.sys-setting-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.sys-setting-label {
+  font-size: .92rem;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+
+.sys-setting-val {
+  font-family: 'Orbitron', monospace, sans-serif;
+  font-size: .86rem;
+  font-weight: 800;
+  color: #38bdf8;
+  min-width: 46px;
+  text-align: right;
+}
+
+.sys-setting-note {
+  font-size: .75rem;
+  color: #94a3b8;
+  margin-top: 3px;
+  line-height: 1.38;
+}
+
+.sys-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00d2d3, #0984e3);
+  outline: none;
+  cursor: pointer;
+}
+
+.sys-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #00f0ff;
+  box-shadow: 0 0 10px rgba(0, 240, 255, .85);
+  cursor: pointer;
+  transition: transform .15s ease;
+}
+
+.sys-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.sys-range-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #00f0ff;
+  box-shadow: 0 0 10px rgba(0, 240, 255, .85);
+  cursor: pointer;
+}
+
+.sys-quality-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(4, 10, 22, .92);
+  border: 1.5px solid rgba(56, 189, 248, .48);
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.sys-quality-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.sys-quality-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 800;
+  color: #94a3b8;
+  transition: all .18s ease;
+}
+
+.sys-quality-input:not(:checked) ~ .opt-standard {
+  background: linear-gradient(135deg, #00d2d3, #0984e3);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(0, 210, 211, .55);
+}
+
+.sys-quality-input:checked ~ .opt-lite {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(16, 185, 129, .55);
+}
+
+.sys-quality-toggle:focus-within {
+  box-shadow: 0 0 0 2px rgba(0, 240, 255, .55);
+}
+
+.sys-danger-zone {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: rgba(68, 12, 20, .34);
+  border: 1px solid rgba(255, 68, 68, .45);
+}
+
+.sys-danger-title {
+  font-size: .9rem;
+  font-weight: 800;
+  color: #fca5a5;
+}
+
+.sys-reset-btn {
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: .84rem;
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+  background: rgba(255, 68, 68, .22);
+  border: 1.5px solid #ff4444;
+  color: #ff6b6b;
+  transition: all .18s ease;
+  box-shadow: 0 0 12px rgba(255, 68, 68, .25);
+  flex-shrink: 0;
+}
+
+.sys-reset-btn:hover {
+  background: #ff4444;
+  color: #ffffff;
+  box-shadow: 0 0 20px rgba(255, 68, 68, .75);
+  transform: translateY(-1px);
+}
+
+.sys-confirm-reset-box {
+  border-color: #ff4444;
+  box-shadow: 0 0 40px rgba(255, 68, 68, .5), 0 14px 40px rgba(0, 0, 0, .85);
+}
+
+.sys-confirm-reset-ok {
+  background: rgba(255, 68, 68, .3);
+  border-color: #ff4444;
+  color: #fca5a5;
+}
+
+.sys-confirm-reset-ok:hover {
+  background: #ff4444;
+  color: #ffffff;
+  box-shadow: 0 0 20px rgba(255, 68, 68, .85);
+}
+
+.confirm-retry-box {
+  border-color: #f59e0b;
+  box-shadow: 0 0 36px rgba(245, 158, 11, .42), 0 14px 40px rgba(0, 0, 0, .85);
+}
+
+.confirm-retry-title {
+  color: #fcd34d;
+}
+
+.retry-penalty-warn {
+  display: inline-block;
+  margin-top: 6px;
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.confirm-retry-ok {
+  background: rgba(245, 158, 11, .24);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.confirm-retry-ok:hover {
+  background: #f59e0b;
+  color: #050510;
+  box-shadow: 0 0 18px rgba(245, 158, 11, .75);
+}
+
+@media (max-width: 540px) {
+  .sys-setting-inline,
+  .sys-danger-zone {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sys-quality-toggle {
+    align-self: flex-start;
+  }
 }
