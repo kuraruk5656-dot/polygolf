@@ -9,20 +9,56 @@ const AudioCtxClass = typeof window !== 'undefined'
   ? (window.AudioContext || window.webkitAudioContext)
   : null;
 
-export const audioCtx = AudioCtxClass ? new AudioCtxClass() : null;
-export const masterGainNode = audioCtx ? audioCtx.createGain() : null;
-export const bgmGainNode = audioCtx ? audioCtx.createGain() : null;
+export let audioCtx = null;
+export let masterGainNode = null;
+export let bgmGainNode = null;
+let masterCompressorNode = null;
+let audioInitFailed = false;
+let activeBgmManager = null;
 
 let currentSeVolume = 1.0;
 let currentBgmVolume = 0.8;
 
-if (masterGainNode && audioCtx) {
-  masterGainNode.gain.value = currentSeVolume;
-  masterGainNode.connect(audioCtx.destination);
-}
-if (bgmGainNode && audioCtx) {
-  bgmGainNode.gain.value = currentBgmVolume;
-  bgmGainNode.connect(audioCtx.destination);
+/**
+ * AudioContext と共通マスターノード（音割れ防止用 DynamicsCompressorNode を経由）を遅延生成する。
+ * モジュール読込時のトップレベル生成を避け、ブラウザの Autoplay Policy 制限を回避する。
+ * @returns {AudioContext|null}
+ */
+export function ensureAudioContext() {
+  if (audioCtx && masterGainNode && bgmGainNode) return audioCtx;
+  if (audioInitFailed || !AudioCtxClass) return null;
+  try {
+    const ctx = new AudioCtxClass();
+    const seGain = ctx.createGain();
+    const bgmGain = ctx.createGain();
+    seGain.gain.value = currentSeVolume;
+    bgmGain.gain.value = currentBgmVolume;
+
+    let outputDest = ctx.destination;
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -8;
+      comp.knee.value = 12;
+      comp.ratio.value = 8;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.15;
+      comp.connect(ctx.destination);
+      masterCompressorNode = comp;
+      outputDest = comp;
+    }
+
+    seGain.connect(outputDest);
+    bgmGain.connect(outputDest);
+
+    audioCtx = ctx;
+    masterGainNode = seGain;
+    bgmGainNode = bgmGain;
+    activeBgmManager?.attachAudioContext(ctx, bgmGain);
+    return audioCtx;
+  } catch {
+    audioInitFailed = true;
+    return null;
+  }
 }
 
 /**
@@ -56,11 +92,19 @@ export const getSeVolume = () => currentSeVolume;
 export const getBgmVolume = () => currentBgmVolume;
 
 export const resumeAudio = () => {
-  if (audioCtx && audioCtx.state === 'suspended') {
-    return audioCtx.resume().catch(() => {});
+  const ctx = ensureAudioContext();
+  if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
+    return ctx.resume().catch(() => {});
   }
   return Promise.resolve();
 };
+
+function prepareAudioPlayback() {
+  const ctx = ensureAudioContext();
+  if (!ctx || !masterGainNode) return false;
+  resumeAudio();
+  return true;
+}
 
 // ============================================================================
 // BGM パス定義・再生管理 (BgmManager)
@@ -147,6 +191,29 @@ export class BgmManager {
 
   getPendingTrackKey() {
     return this.pendingKey;
+  }
+
+  attachAudioContext(audioContext, externalMasterGain = null) {
+    if (!audioContext || this.audioContext === audioContext) return;
+    this.audioContext = audioContext;
+    this.masterGainNode = externalMasterGain || this.audioContext.createGain();
+    if (!externalMasterGain && this.masterGainNode) {
+      this.masterGainNode.gain.value = this.masterVolume;
+      this.masterGainNode.connect(this.audioContext.destination);
+    }
+    this.duckGainNode = this.audioContext.createGain();
+    if (this.duckGainNode && this.masterGainNode) {
+      this.duckGainNode.gain.value = this.duckGain;
+      this.duckGainNode.connect(this.masterGainNode);
+    }
+    const dest = this.duckGainNode || this.masterGainNode || this.audioContext.destination;
+    for (const entry of this.entries.values()) {
+      if (!entry.gainNode) {
+        entry.gainNode = this.audioContext.createGain();
+        entry.gainNode.gain.value = entry.fadeGain ?? 0;
+        if (dest) entry.gainNode.connect(dest);
+      }
+    }
   }
 
   _clamp01(v) {
@@ -438,7 +505,8 @@ export class BgmManager {
 
     const nextEntry = this._getOrCreateEntry(key);
     if (!nextEntry || !this.audioContext) {
-      // 非ブラウザ環境（AudioContext未定義）でもテストや状態保持のためキーだけ記憶
+      // AudioContext 未生成（初回ユーザー操作前）または非ブラウザ環境ではキーのみ保留する
+      this.pendingKey = key;
       return;
     }
 
@@ -557,6 +625,7 @@ export const bgmManager = new BgmManager({
   audioContext: audioCtx,
   masterGainNode: bgmGainNode,
 });
+activeBgmManager = bgmManager;
 
 export function playBgm(key, options) {
   bgmManager.play(key, options);
@@ -605,6 +674,13 @@ function bindGlobalAutoplayUnlock() {
   window.addEventListener('pointerdown', handleFirstInteraction, { capture: true, passive: true });
   window.addEventListener('keydown', handleFirstInteraction, { capture: true, passive: true });
   window.addEventListener('click', handleFirstInteraction, { capture: true, passive: true });
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
+        unlockAudio();
+      }
+    });
+  }
 }
 
 bindGlobalAutoplayUnlock();
@@ -639,16 +715,14 @@ function createTone({
 }
 
 export function playSE(id) {
-  if (!audioCtx || !masterGainNode) return;
+  if (!prepareAudioPlayback()) return;
   if (CUSTOM_SE_FUNCTIONS && CUSTOM_SE_FUNCTIONS[id]) {
-    resumeAudio();
     CUSTOM_SE_FUNCTIONS[id](audioCtx, masterGainNode);
     return;
   }
 
   const def = SE_MAP[id];
   if (!def) return;
-  resumeAudio();
   const now = audioCtx.currentTime;
 
   if (def.engine === 'tone') {
@@ -722,10 +796,9 @@ export function playSE(id) {
 }
 
 export function startSE(id) {
-  if (!audioCtx || !masterGainNode) return;
   const def = SE_MAP[id];
   if (!def || def.engine !== 'loop_bass' || activeLoopSE[id]) return;
-  resumeAudio();
+  if (!prepareAudioPlayback()) return;
   const now = audioCtx.currentTime;
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
@@ -746,13 +819,26 @@ export function startSE(id) {
 }
 
 export function stopSE(id) {
-  if (!audioCtx) return;
   const entry = activeLoopSE[id];
   if (!entry) return;
-  const now = audioCtx.currentTime;
-  entry.gain.gain.linearRampToValueAtTime(0.001, now + entry.release);
-  entry.osc.stop(now + entry.release);
   delete activeLoopSE[id];
+  if (!audioCtx) return;
+  try {
+    const now = audioCtx.currentTime;
+    entry.gain.gain.cancelScheduledValues(now);
+    entry.gain.gain.setValueAtTime(entry.gain.gain.value, now);
+    entry.gain.gain.linearRampToValueAtTime(0.0001, now + entry.release);
+    entry.osc.stop(now + entry.release + 0.01);
+  } catch {
+    // 既に停止済みの場合は無視
+  }
+}
+
+/**
+ * 再生中のすべてのループSEを一括停止する
+ */
+export function stopAllLoopSE() {
+  Object.keys(activeLoopSE).forEach((id) => stopSE(id));
 }
 
 export const [
@@ -793,13 +879,12 @@ export const stopMoveBassSound = () => stopSE('move_bass');
  * @param {number} [comboCount=2] 同ターン内の累計ゴール数
  */
 export function playComboHoleInSound(comboCount = 2) {
-  if (!audioCtx || !masterGainNode) return;
+  if (!prepareAudioPlayback()) return;
   const def = SE_MAP.hole_in;
   if (!def) {
     playHoleInSound();
     return;
   }
-  resumeAudio();
   const now = audioCtx.currentTime;
   const semitones = Math.min(14, 4 + Math.max(0, comboCount - 2) * 3);
   const pitchRatio = Math.pow(2, semitones / 12);
@@ -843,11 +928,105 @@ export function playBossSpawnSound() {
 }
 
 /**
+ * // ============================================================
+ * // I15: 大型爆発・爆風 [爆発・大]
+ * // 歪んだ超低域サブ＋ローパスフィルタがゆっくり閉じる1.2秒の爆風余韻。
+ * // ============================================================
+ * ボスHPへの緑エネルギー光弾着弾時に、コンボ段階（tier 1〜4）に応じて
+ * ローパス周波数・余韻時間・サブベース音圧を段階強化して再生する。
+ * @param {number} [tier=1] コンボ段階（1〜4）
+ */
+export function playBossImpactExplosionSound(tier = 1) {
+  if (!prepareAudioPlayback()) return;
+
+  const clampedTier = Math.max(1, Math.min(4, Math.floor(Number(tier) || 1)));
+  const t = audioCtx.currentTime;
+
+  // コンボ段階に応じたスケール（Tier 3 が原典 I15 の 1.2秒・1400Hz・drive 5 基準）
+  const durByTier = [0, 0.72, 0.96, 1.2, 1.36];
+  const cutoffByTier = [0, 960, 1180, 1400, 1780];
+  const driveByTier = [0, 3.8, 4.4, 5.0, 5.6];
+  const noiseGainByTier = [0, 0.36, 0.48, 0.60, 0.68];
+  const subGainByTier = [0, 0.44, 0.58, 0.70, 0.78];
+
+  const durSec = durByTier[clampedTier];
+  const startCutoff = cutoffByTier[clampedTier];
+  const drive = driveByTier[clampedTier];
+  const noiseGainVal = noiseGainByTier[clampedTier];
+  const subGainVal = subGainByTier[clampedTier];
+
+  // クリッピング防止用マスターコンプレッサー（システム設定の SE 音量に連動）
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.ratio.value = 8;
+  comp.connect(masterGainNode);
+
+  // ノイズ爆風＋ローパススイープ＋tanh ディストーション
+  const len = Math.floor(audioCtx.sampleRate * durSec);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+  }
+  const ns = audioCtx.createBufferSource();
+  ns.buffer = buf;
+
+  const lp = audioCtx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(startCutoff, t);
+  lp.frequency.exponentialRampToValueAtTime(90, t + durSec * (1.1 / 1.2));
+
+  const shaper = audioCtx.createWaveShaper();
+  const curve = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const x = (i * 2) / 256 - 1;
+    curve[i] = Math.tanh(x * drive);
+  }
+  shaper.curve = curve;
+
+  const ng = audioCtx.createGain();
+  ng.gain.value = noiseGainVal;
+  ns.connect(lp).connect(shaper).connect(ng).connect(comp);
+  ns.start(t);
+  ns.onended = () => {
+    try {
+      ns.disconnect();
+      lp.disconnect();
+      shaper.disconnect();
+      ng.disconnect();
+    } catch {
+      // ignore cleanup errors
+    }
+  };
+
+  // 超低域サブインパクト
+  const subDur = Math.min(0.95, durSec * (0.85 / 1.2));
+  const subDropDur = Math.min(0.80, durSec * (0.70 / 1.2));
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.frequency.setValueAtTime(95, t);
+  o.frequency.exponentialRampToValueAtTime(20, t + subDropDur);
+  g.gain.setValueAtTime(subGainVal, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + subDur);
+  o.connect(g).connect(comp);
+  o.start(t);
+  o.stop(t + subDur + 0.05);
+  o.onended = () => {
+    try {
+      o.disconnect();
+      g.disconnect();
+      comp.disconnect();
+    } catch {
+      // ignore cleanup errors
+    }
+  };
+}
+
+/**
  * ハッカーランクアップ時の上昇アルペジオ＋和音ファンファーレSEを再生する
  */
 export function playRankUpSound() {
-  if (!audioCtx || !masterGainNode) return;
-  resumeAudio();
+  if (!prepareAudioPlayback()) return;
   const now = audioCtx.currentTime;
   const arpNotes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
   arpNotes.forEach((freq, idx) => {
@@ -872,26 +1051,57 @@ export function playRankUpSound() {
 }
 
 /**
- * 報酬ボックス破壊＆アイテム出現時のクリスタルチャイムSEを再生する
- * @param {boolean} [isRare=false] RARE/解放系など高輝度演出時に倍音を強調
+ * 報酬ボックス破壊＆アイテム出現時のSEを再生する
+ * // C06: レア・クリスタル獲得 [レア報酬]
+ * リッチなMajor 7th和音＋ディレイシマー残響による豪華な獲得サウンド。
+ * @param {boolean} [_isRare=false]
  */
-export function playRewardBoxOpenSound(isRare = false) {
-  if (!audioCtx || !masterGainNode) return;
-  resumeAudio();
-  const now = audioCtx.currentTime;
-  const notes = isRare
-    ? [659.25, 880.0, 1174.66, 1567.98, 2093.0]
-    : [587.33, 783.99, 1046.5, 1318.51];
-  notes.forEach((freq, idx) => {
-    createTone({
-      type: idx % 2 === 0 ? 'sine' : 'triangle',
-      freqStart: freq,
-      freqEnd: freq * 1.02,
-      startTime: now + idx * 0.05,
-      duration: isRare ? 0.55 : 0.42,
-      volStart: isRare ? 0.19 : 0.16,
-    });
+export function playRewardBoxOpenSound(_isRare = false) {
+  if (!prepareAudioPlayback()) return;
+
+  // クリッピング防止用マスターコンプレッサー（SEマスターゲイン経由で音量設定に追従）
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.ratio.value = 8;
+  comp.connect(masterGainNode);
+
+  const t = audioCtx.currentTime;
+  const delay = audioCtx.createDelay();
+  const fb = audioCtx.createGain();
+  delay.delayTime.value = 0.13;
+  fb.gain.value = 0.38;
+  delay.connect(fb);
+  fb.connect(delay);
+  delay.connect(comp);
+
+  const freqs = [523.25, 659.25, 783.99, 987.77, 1318.5, 1975.5];
+  freqs.forEach((f, i) => {
+    const st = t + i * 0.055;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(f, st);
+    g.gain.setValueAtTime(0.001, st);
+    g.gain.linearRampToValueAtTime(0.18, st + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, st + 0.9);
+    osc.connect(g);
+    g.connect(comp);
+    g.connect(delay);
+    osc.start(st);
+    osc.stop(st + 0.95);
   });
+
+  // ディレイ残響の自然減衰後にフィードバックループとコンプレッサーを安全解放
+  setTimeout(() => {
+    try {
+      fb.gain.setValueAtTime(0, audioCtx.currentTime);
+      delay.disconnect();
+      fb.disconnect();
+      comp.disconnect();
+    } catch {
+      // ignore cleanup errors
+    }
+  }, 2800);
 }
 
 // 7. メカニカル・レジスター（全体で1.0秒完結版）
@@ -964,8 +1174,7 @@ function playMechanicalRegister1Sec(ctx, dest = ctx.destination) {
  * 報酬モーダルのクレジット獲得時のカウントアップ音（メカニカル・レジスター 1.0秒完結版）を再生する
  */
 export function playCreditCountUpSound() {
-  if (!audioCtx || !masterGainNode) return;
-  resumeAudio();
+  if (!prepareAudioPlayback()) return;
   playMechanicalRegister1Sec(audioCtx, masterGainNode);
 }
 
@@ -1026,8 +1235,7 @@ function playSkillMysticChime(ctx, dest = ctx.destination, pitch = 1.0) {
  * @param {number} [pitch=1.0]
  */
 export function playRewardModalOpenSound(pitch = 1.0) {
-  if (!audioCtx || !masterGainNode) return;
-  resumeAudio();
+  if (!prepareAudioPlayback()) return;
   playSkillMysticChime(audioCtx, masterGainNode, pitch);
 }
 
@@ -1184,7 +1392,306 @@ export function playTransitionSE_08(ctx, destination, durationSec = 3.0) {
  * @returns {{ stop: () => void }}
  */
 export function playStageEnterTransitionSE(durationSec = 1.5) {
-  if (!audioCtx || !masterGainNode) return { stop: () => {} };
-  resumeAudio();
+  if (!prepareAudioPlayback()) return { stop: () => {} };
   return playTransitionSE_08(audioCtx, masterGainNode, durationSec);
+}
+
+/**
+ * クリア時の盤面粉砕演出（playBoardShatterEffect）用SEを再生する
+ * // C12: 浄化・ピュリファイ [浄化魔法]
+ * 超高域の澄んだサインベルを微小デチューンで重層させた神聖な響き。
+ */
+export function playBoardShatterSound() {
+  if (!prepareAudioPlayback()) return;
+
+  // クリッピング防止用マスターコンプレッサー（SEマスターゲイン経由で音量設定に追従）
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.ratio.value = 8;
+  comp.connect(masterGainNode);
+
+  const t = audioCtx.currentTime;
+  [1568, 1574, 2349, 3136, 3144].forEach((f, i) => {
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.13, t + 0.04 + i * 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+    o.connect(g);
+    g.connect(comp);
+    o.start(t);
+    o.stop(t + 1.2);
+  });
+
+  setTimeout(() => {
+    try {
+      comp.disconnect();
+    } catch {
+      // ignore cleanup errors
+    }
+  }, 1500);
+}
+/**
+ * 支援アップグレードのトグル音を再生する
+ * // C02: ガラス・クリック [UIホバー]
+ * 極短インパルスノイズをハイパスフィルタに通し、超高域サインを添えた繊細なクリック。
+ */
+export function playSupportUpgradeToggleSound() {
+  if (!prepareAudioPlayback()) return;
+
+  // クリッピング防止用マスターコンプレッサー（SEマスターゲイン経由で音量設定に追従）
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.ratio.value = 8;
+  comp.connect(masterGainNode);
+
+  const t = audioCtx.currentTime;
+  const len = Math.floor(audioCtx.sampleRate * 0.025);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.2));
+  }
+  const srcNode = audioCtx.createBufferSource();
+  srcNode.buffer = buf;
+  const hp = audioCtx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 4200;
+  const ng = audioCtx.createGain();
+  ng.gain.value = 0.25;
+  srcNode.connect(hp);
+  hp.connect(ng);
+  ng.connect(comp);
+  srcNode.start(t);
+
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(3520, t);
+  g.gain.setValueAtTime(0.22, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+  osc.connect(g);
+  g.connect(comp);
+  osc.start(t);
+  osc.stop(t + 0.06);
+
+  setTimeout(() => {
+    try {
+      srcNode.disconnect();
+      hp.disconnect();
+      ng.disconnect();
+      comp.disconnect();
+    } catch {
+      // ignore cleanup errors
+    }
+  }, 200);
+}
+
+/**
+ * GAME OVER SE: [CNT-07] FMメタリック・クロックダウン + [DSC-10] タイト・ソリッドロック + [JNG-06] 虚無のフラットライン＆低音
+ * @param {AudioContext} ctx - ゲーム本体の AudioContext
+ * @param {AudioNode} destination - マスター出力ノード (例: masterGainNode)
+ * @param {number} [durationSec=3.0] - 目標再生時間 (標準: 3.0)
+ * @returns {{ stop: () => void }} スキップ時の25ms安全フェードアウトハンドル
+ */
+export function playGameOverSE_07_10_06(ctx, destination, durationSec = 3.0) {
+  const scale = durationSec / 3.0;
+  const seBus = ctx.createGain();
+  seBus.gain.setValueAtTime(1.0, ctx.currentTime);
+  seBus.connect(destination);
+
+  // ノイズバッファ生成
+  const noiseLen = Math.max(1, Math.floor(ctx.sampleRate * 1.2));
+  const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+  const noiseData = noiseBuf.getChannelData(0);
+  for (let i = 0; i < noiseLen; i++) noiseData[i] = Math.random() * 2 - 1;
+
+  function triggerSubBassDrop(dest, t, opts = {}) {
+    const {
+      startFreq = 62,
+      endFreq = 36,
+      pitchDropTime = 0.22,
+      decay = 0.85,
+      subGain = 0.75,
+      harmonicGain = 0.35,
+      harmonicRatio = 2.02,
+    } = opts;
+    const subOsc = ctx.createOscillator();
+    const subEnv = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(startFreq, t);
+    subOsc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), t + pitchDropTime);
+    subEnv.gain.setValueAtTime(0.0001, t);
+    subEnv.gain.linearRampToValueAtTime(subGain, t + 0.012);
+    subEnv.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    subOsc.connect(subEnv);
+    subEnv.connect(dest);
+    subOsc.start(t);
+    subOsc.stop(t + decay + 0.03);
+
+    const harmOsc = ctx.createOscillator();
+    const harmFilter = ctx.createBiquadFilter();
+    const harmEnv = ctx.createGain();
+    harmOsc.type = 'triangle';
+    harmOsc.frequency.setValueAtTime(startFreq * harmonicRatio, t);
+    harmOsc.frequency.exponentialRampToValueAtTime(endFreq * harmonicRatio, t + pitchDropTime);
+    harmFilter.type = 'lowpass';
+    harmFilter.frequency.setValueAtTime(340, t);
+    harmFilter.frequency.exponentialRampToValueAtTime(130, t + decay * 0.8);
+    harmEnv.gain.setValueAtTime(0.0001, t);
+    harmEnv.gain.linearRampToValueAtTime(harmonicGain, t + 0.008);
+    harmEnv.gain.exponentialRampToValueAtTime(0.0001, t + decay * 0.72);
+    harmOsc.connect(harmFilter);
+    harmFilter.connect(harmEnv);
+    harmEnv.connect(dest);
+    harmOsc.start(t);
+    harmOsc.stop(t + decay + 0.03);
+  }
+
+  function tone({ type = 'sine', f0 = 440, f1 = null, t = 0, dur = 0.15, gain = 0.2, atk = 0.004, lpf = null }) {
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, f0), t);
+    if (f1 !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(gain, t + atk);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    if (lpf) {
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(lpf, t);
+      osc.connect(flt);
+      flt.connect(env);
+    } else {
+      osc.connect(env);
+    }
+    env.connect(seBus);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  function noise({ t = 0, dur = 0.2, gain = 0.25, fType = 'bandpass', f0 = 1000, f1 = null, q = 1.5, atk = 0.004 }) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = fType;
+    flt.frequency.setValueAtTime(Math.max(30, f0), t);
+    if (f1 !== null) flt.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+    flt.Q.value = q;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(gain, t + atk);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(flt);
+    flt.connect(env);
+    env.connect(seBus);
+    src.start(t);
+    src.stop(t + dur + 0.02);
+  }
+
+  const t0 = ctx.currentTime + 0.02;
+  const spanSec = 1.50 * scale;
+  const disconnectAt = t0 + 1.56 * scale; // 52%地点: GO-01ブラストドア激突閉鎖と完全同期
+  const jingleAt = t0 + 2.16 * scale;     // 72%地点: MISSION FAILED ロゴ点灯と完全同期
+
+  // --- Phase 1: CNT-07 (FMメタリック・クロックダウン) ---
+  const decelTime = (p, power = 1.55) => t0 + (1 - Math.pow(1 - p, power)) * spanSec;
+  const count = 11;
+  for (let i = 0; i < count; i++) {
+    const p = i / count;
+    const tk = decelTime(p, 1.55);
+    const f = 880 - i * 48;
+    tone({ type: 'sine', f0: f, f1: f * 0.92, t: tk, dur: 0.09 * scale, gain: 0.16 });
+    tone({ type: 'triangle', f0: f * 1.414, f1: f * 1.2, t: tk, dur: 0.07 * scale, gain: 0.11 });
+  }
+
+  // --- Phase 2: DSC-10 (タイト・ソリッドロック) ---
+  triggerSubBassDrop(seBus, disconnectAt, {
+    startFreq: 72,
+    endFreq: 38,
+    pitchDropTime: 0.12 * scale,
+    decay: 0.42 * scale,
+    subGain: 0.72,
+    harmonicGain: 0.3,
+  });
+  noise({ t: disconnectAt, dur: 0.08 * scale, gain: 0.34, fType: 'bandpass', f0: 1500, f1: 600, q: 2.0 });
+
+  // --- Phase 3: JNG-06 (虚無のフラットライン＆低音) ---
+  tone({ type: 'sine', f0: 987.77, t: jingleAt, dur: 0.92 * scale, gain: 0.14, atk: 0.01 });
+  tone({ type: 'sine', f0: 73.42, f1: 65.41, t: jingleAt, dur: 0.95 * scale, gain: 0.32, atk: 0.02 });
+
+  return {
+    stop() {
+      const now = ctx.currentTime;
+      seBus.gain.cancelScheduledValues(now);
+      seBus.gain.setValueAtTime(seBus.gain.value, now);
+      seBus.gain.linearRampToValueAtTime(0.0001, now + 0.025);
+    },
+  };
+}
+
+/**
+ * ゲームオーバー演出（GO-01 ブラストドア強制閉鎖）用 SE シーケンスを再生する
+ * CNT-07 -> DSC-10 -> JNG-06 (標準 3.0s)
+ * @param {number} [durationSec=3.0]
+ * @returns {{ stop: () => void }}
+ */
+export function playGameOverSequenceSE(durationSec = 3.0) {
+  if (!prepareAudioPlayback()) return { stop: () => {} };
+  return playGameOverSE_07_10_06(audioCtx, masterGainNode, durationSec);
+}
+
+/**
+ * 補給カプセル取得時 SE（C21: ロック解除・クリスタル）
+ */
+export function playSupplyCapsulePickupSound() {
+  if (!prepareAudioPlayback()) return;
+  const t = audioCtx.currentTime;
+  [0, 0.07].forEach((dt) => {
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'square';
+    o.frequency.value = 1800 + dt * 4000;
+    g.gain.setValueAtTime(0.12, t + dt);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.025);
+    o.connect(g).connect(masterGainNode);
+    o.start(t + dt);
+    o.stop(t + dt + 0.03);
+  });
+  [1318.5, 1975.5].forEach((f) => {
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.001, t + 0.15);
+    g.gain.linearRampToValueAtTime(0.22, t + 0.16);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+    o.connect(g).connect(masterGainNode);
+    o.start(t + 0.15);
+    o.stop(t + 0.72);
+  });
+}
+
+/**
+ * 補給カプセル空振り消滅時 SE（C28: クリスタル・エラー）
+ */
+export function playSupplyCapsuleMissSound() {
+  if (!prepareAudioPlayback()) return;
+  const t = audioCtx.currentTime;
+  [0, 0.11].forEach((dt) => {
+    [932.3, 987.8].forEach((f) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.16, t + dt);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.14);
+      o.connect(g).connect(masterGainNode);
+      o.start(t + dt);
+      o.stop(t + dt + 0.16);
+    });
+  });
 }

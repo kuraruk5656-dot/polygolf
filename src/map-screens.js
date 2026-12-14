@@ -10,6 +10,11 @@ import {
 } from './audio.js';
 import { MapCore } from './map-core.js';
 import {
+  loadProfileFromStorage,
+  getAvailableCardPool,
+  getAvailableSkillPool,
+} from './save-profile.js';
+import {
   MAX_SKILLS,
   PHASE,
   gameState,
@@ -40,12 +45,14 @@ import {
   drawShopLineup,
   buildCardDecoSvg,
   buildRingEmblemSvg,
+  drawRandomSkillChoices,
   openSkillDraftModal,
   openSkillReplaceModal,
   openSkillRemoveModal,
   openDeckCardRemoveModal,
   executeRestRestore,
   formatEffectHtml,
+  getRarityLabel,
   createModalCardElement,
   healHP,
   damageHP,
@@ -58,6 +65,12 @@ import {
   playCenterAcquireSkillEffect,
   triggerCardAcquireOrb,
   triggerSkillAcquireOrb,
+  getIconSVG,
+  syncHeaderMapPeekButton,
+  hideKwTooltip,
+  suspendEuclidForMapPeek,
+  restoreEuclidAfterMapPeek,
+  triggerPlayGuideEvents,
 } from './ui-overlays.js';
 import {
   startEventBackground,
@@ -141,7 +154,7 @@ export class WhiteParticleBackground {
   }
   start() {
     const tick = () => {
-      if (gameState.isMapMode) this.updateAndDraw();
+      if (gameState.isMapMode || gameState.isMapPeekOpen) this.updateAndDraw();
       this.animId = requestAnimationFrame(tick);
     };
     this.animId = requestAnimationFrame(tick);
@@ -253,7 +266,7 @@ export class WhiteParticleBackground {
   }
   start() {
     const loop = () => {
-      if (gameState.isMapMode) this.render();
+      if (gameState.isMapMode || gameState.isMapPeekOpen) this.render();
       this.animId = requestAnimationFrame(loop);
     };
     this.animId = requestAnimationFrame(loop);
@@ -364,6 +377,7 @@ export class WhiteParticleBackground {
     label: 'NORMAL',
     jp: 'ノーマル',
     icon: '◆',
+    svgType: 'diamond',
     color: '#00f0ff',
     bg: '#092238'
   },
@@ -371,6 +385,7 @@ export class WhiteParticleBackground {
     label: 'HARD',
     jp: 'ハード',
     icon: '⬟',
+    svgType: 'pentagon',
     color: '#ff2a7a',
     bg: '#330c22'
   },
@@ -378,6 +393,7 @@ export class WhiteParticleBackground {
     label: 'EVENT',
     jp: 'イベント',
     icon: '？',
+    svgType: 'question',
     color: '#b455ff',
     bg: '#22103b'
   },
@@ -385,6 +401,7 @@ export class WhiteParticleBackground {
     label: 'SAFE',
     jp: 'セーフゾーン',
     icon: '✚',
+    svgType: 'cross',
     color: '#00e68a',
     bg: '#092e22'
   },
@@ -392,6 +409,7 @@ export class WhiteParticleBackground {
     label: 'SHOP',
     jp: 'ショップ',
     icon: '◈',
+    svgType: 'shop',
     color: '#ffbe2e',
     bg: '#332508'
   },
@@ -399,10 +417,69 @@ export class WhiteParticleBackground {
     label: 'LAST',
     jp: 'ラスト',
     icon: '★',
+    svgType: 'star',
     color: '#ff8800',
     bg: '#3b1906'
   }
 };
+
+function appendMapNodeVectorIcon(parentSvgGroup, cx, cy, svgType, fillColor, scale = 1) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const g = document.createElementNS(ns, 'g');
+  g.setAttribute('transform', `translate(${cx.toFixed(1)}, ${(cy - 6 * scale).toFixed(1)}) scale(${scale.toFixed(3)})`);
+  g.setAttribute('pointer-events', 'none');
+
+  const addEl = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    g.appendChild(el);
+    return el;
+  };
+
+  switch (svgType) {
+    case 'diamond':
+      addEl('polygon', { points: '0,-10 9,0 0,10 -9,0', fill: fillColor });
+      break;
+    case 'pentagon':
+      addEl('polygon', { points: '0,-10 9.5,-3 6,8.5 -6,8.5 -9.5,-3', fill: fillColor });
+      break;
+    case 'question':
+      addEl('path', {
+        d: 'M-4,-5.5 A4.5,4.5 0 1,1 3.5,-2 C2,-0.5 0,0.5 0,3',
+        fill: 'none',
+        stroke: fillColor,
+        'stroke-width': '2.6',
+        'stroke-linecap': 'round',
+      });
+      addEl('circle', { cx: '0', cy: '7.5', r: '1.7', fill: fillColor });
+      break;
+    case 'cross':
+      addEl('path', {
+        d: 'M-2.6,-8.5 H2.6 V-2.6 H8.5 V2.6 H2.6 V8.5 H-2.6 V2.6 H-8.5 V-2.6 H-2.6 Z',
+        fill: fillColor,
+      });
+      break;
+    case 'shop':
+      addEl('polygon', {
+        points: '0,-10 9.5,0 0,10 -9.5,0',
+        fill: 'none',
+        stroke: fillColor,
+        'stroke-width': '2.2',
+      });
+      addEl('polygon', { points: '0,-4.5 4.5,0 0,4.5 -4.5,0', fill: fillColor });
+      break;
+    case 'star':
+      addEl('polygon', {
+        points: '0,-11 3.1,-3.8 10.8,-3.2 4.9,1.8 6.7,9.4 0,5.3 -6.7,9.4 -4.9,1.8 -10.8,-3.2 -3.1,-3.8',
+        fill: fillColor,
+      });
+      break;
+    default:
+      addEl('circle', { cx: '0', cy: '0', r: '6', fill: fillColor });
+      break;
+  }
+  parentSvgGroup.appendChild(g);
+}
 export const MAP_LAYOUT = {
   floorHeight: 196,
   laneSpacing: 210,
@@ -412,6 +489,48 @@ export const MAP_LAYOUT = {
   paddingTop: 220,
   paddingBottom: 150
 };
+
+/**
+ * ビューポート幅（Chromebook 1366px や表示倍率拡大時を含む）に合わせて
+ * 横スクロールが発生しないよう横幅・レーン間隔・左右余白を動的スケーリングする
+ */
+export function getDynamicMapLayout() {
+  const maxLane = 5;
+  const baseTotalWidth = maxLane * MAP_LAYOUT.laneSpacing + MAP_LAYOUT.paddingLeft + MAP_LAYOUT.paddingRight;
+  const viewport = $('map-viewport');
+  const rawViewportWidth = (viewport && viewport.clientWidth > 0)
+    ? viewport.clientWidth
+    : Math.max(320, (window.innerWidth || baseTotalWidth) - 12);
+
+  if (rawViewportWidth >= baseTotalWidth) {
+    return {
+      ...MAP_LAYOUT,
+      maxLane,
+      scale: 1,
+      totalWidth: baseTotalWidth
+    };
+  }
+
+  const scale = rawViewportWidth / baseTotalWidth;
+  const laneSpacing = MAP_LAYOUT.laneSpacing * scale;
+  const paddingLeft = MAP_LAYOUT.paddingLeft * scale;
+  const paddingRight = MAP_LAYOUT.paddingRight * scale;
+  const hexRadius = Math.max(24, Math.min(MAP_LAYOUT.hexRadius, Math.floor(laneSpacing * 0.25)));
+
+  return {
+    floorHeight: MAP_LAYOUT.floorHeight,
+    laneSpacing,
+    hexRadius,
+    paddingLeft,
+    paddingRight,
+    paddingTop: MAP_LAYOUT.paddingTop,
+    paddingBottom: MAP_LAYOUT.paddingBottom,
+    maxLane,
+    scale,
+    totalWidth: rawViewportWidth
+  };
+}
+
 export const mapCore = new MapCore({
   totalFloors: 18,
   maxNodesPerFloor: 4,
@@ -479,6 +598,7 @@ export function setBattleHudVisible(visible) {
     setDisp('hard-rules-hud', 'none');
   }
   updateDeckUI();
+  syncHeaderMapPeekButton();
 }
 
 export function showMapScreen(instantScroll = false) {
@@ -509,7 +629,12 @@ export function showMapScreen(instantScroll = false) {
   updateCreditsUI();
   updateDeckUI();
   renderMapScreen();
-  setTimeout(() => scrollToMapActiveFloor(instantScroll), 30);
+  setTimeout(() => {
+    renderMapScreen();
+    scrollToMapActiveFloor(instantScroll);
+  }, 30);
+  syncHeaderMapPeekButton();
+  triggerPlayGuideEvents('on_first_map');
   showEuclidMessage('map_navigate', {}, { duration: 5000, layout: 'meta' });
 }
 
@@ -545,25 +670,25 @@ export function completeCurrentMapNodeAndReturn() {
  * タイマー破棄によって mapPendingNodeId 等が残留すると、ノード選択が永久に無効化されるため。
  */
 export function resetMapTransientState() {
+  closeMapPeekOverlay({ silent: true });
   gameState.isReturningToMap = false;
   gameState.mapPendingNodeId = null;
   gameState.mapShockwaveNodeId = null;
   gameState.activeShopState = null;
   gameState.activeRestState = null;
+  gameState.pendingRestSkillIds = null;
   gameState.activeEventState = null;
 }
 
-export function getMapNodeCoords(node) {
+export function getMapNodeCoords(node, layout = getDynamicMapLayout()) {
   const totalFloors = mapCore.totalFloors;
-  const maxLane = 5;
-  const mapWidth = maxLane * MAP_LAYOUT.laneSpacing;
-  const totalHeight = (totalFloors - 1) * MAP_LAYOUT.floorHeight + MAP_LAYOUT.paddingTop + MAP_LAYOUT.paddingBottom;
-  const x = MAP_LAYOUT.paddingLeft + node.lane * MAP_LAYOUT.laneSpacing;
-  const y = totalHeight - MAP_LAYOUT.paddingBottom - (node.floor - 1) * MAP_LAYOUT.floorHeight;
+  const totalHeight = (totalFloors - 1) * layout.floorHeight + layout.paddingTop + layout.paddingBottom;
+  const x = layout.paddingLeft + node.lane * layout.laneSpacing;
+  const y = totalHeight - layout.paddingBottom - (node.floor - 1) * layout.floorHeight;
   return {
     x,
     y,
-    totalWidth: mapWidth + MAP_LAYOUT.paddingLeft + MAP_LAYOUT.paddingRight,
+    totalWidth: layout.totalWidth,
     totalHeight
   };
 }
@@ -583,10 +708,11 @@ export function triggerMapShockwaveAtNode(nodeId) {
   const svg = $('map-svg');
   const node = mapCore.nodeMap.get(nodeId);
   if (!svg || !node) return;
-  const { x, y } = getMapNodeCoords(node);
+  const layout = getDynamicMapLayout();
+  const { x, y } = getMapNodeCoords(node, layout);
   const meta = MAP_NODE_META[node.type];
   const wave = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-  wave.setAttribute('points', createMapHexPoints(x, y, MAP_LAYOUT.hexRadius));
+  wave.setAttribute('points', createMapHexPoints(x, y, layout.hexRadius));
   wave.setAttribute('class', 'select-shockwave');
   wave.setAttribute('stroke', meta.color);
   wave.setAttribute('style', `filter: drop-shadow(0 0 18px ${meta.color});`);
@@ -601,7 +727,8 @@ export function renderMapScreen() {
   svg.innerHTML = '';
   const oldBossBadges = $('map-boss-rule-badges');
   if (oldBossBadges) oldBossBadges.remove();
-  const sampleCoord = getMapNodeCoords(mapCore.floors[0][0]);
+  const layout = getDynamicMapLayout();
+  const sampleCoord = getMapNodeCoords(mapCore.floors[0][0], layout);
   const width = sampleCoord.totalWidth;
   const height = sampleCoord.totalHeight;
   svg.setAttribute('width', width);
@@ -609,8 +736,9 @@ export function renderMapScreen() {
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   wrap.style.width = `${width}px`;
   wrap.style.height = `${height}px`;
+  wrap.style.setProperty('--map-node-scale', (layout.hexRadius / MAP_LAYOUT.hexRadius).toFixed(3));
   const bossNode = mapCore.floors[mapCore.totalFloors - 1][0];
-  const bossCoord = getMapNodeCoords(bossNode);
+  const bossCoord = getMapNodeCoords(bossNode, layout);
   if (gameState.mapBlackHoleVortex) {
     gameState.mapBlackHoleVortex.setTarget(bossCoord.x, bossCoord.y, width, height);
   }
@@ -619,7 +747,9 @@ export function renderMapScreen() {
   const activeFloor = currentNode ? Math.min(mapCore.totalFloors, currentNode.floor + 1) : 1;
   const peekBtn = $('btn-map-peek-boss');
   if (peekBtn) peekBtn.innerText = `${mapCore.totalFloors}F ラスト確認`;
-  $('stage-display').innerText = `${activeFloor}F`;
+  if (!gameState.isMapPeekOpen) {
+    $('stage-display').innerText = `${activeFloor}F`;
+  }
   const reachableFutureIds = new Set(availableIds);
   const queue = [...availableIds];
   while (queue.length > 0) {
@@ -633,17 +763,19 @@ export function renderMapScreen() {
       }
     }
   }
+  const bandMarginX = Math.max(12, Math.round(36 * layout.scale));
+  const floorLabelX = Math.max(24, Math.round(76 * layout.scale));
   const bandGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   for (let f = 1; f <= mapCore.totalFloors; f++) {
-    const y = height - MAP_LAYOUT.paddingBottom - (f - 1) * MAP_LAYOUT.floorHeight;
-    const bandH = MAP_LAYOUT.floorHeight * 0.78;
+    const y = height - layout.paddingBottom - (f - 1) * layout.floorHeight;
+    const bandH = layout.floorHeight * 0.78;
     const isNextFloor = (f === activeFloor);
     const isCurrentFloor = (currentNode && f === currentNode.floor);
     const isBossFloor = (f === mapCore.totalFloors);
     const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    rect.setAttribute('x', 36);
+    rect.setAttribute('x', bandMarginX);
     rect.setAttribute('y', y - bandH / 2);
-    rect.setAttribute('width', width - 72);
+    rect.setAttribute('width', Math.max(120, width - bandMarginX * 2));
     rect.setAttribute('height', bandH);
     rect.setAttribute('rx', 16);
     rect.setAttribute('fill', isBossFloor ? 'rgba(255, 136, 0, 0.025)' : (isNextFloor ? 'rgba(0, 240, 255, 0.065)' : (isCurrentFloor ? 'rgba(180, 85, 255, 0.05)' : 'rgba(255,255,255,0.015)')));
@@ -651,7 +783,7 @@ export function renderMapScreen() {
     rect.setAttribute('stroke-width', (isNextFloor || isBossFloor) ? '2' : '1');
     bandGroup.appendChild(rect);
     const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    label.setAttribute('x', 76);
+    label.setAttribute('x', floorLabelX);
     label.setAttribute('y', y + 6);
     label.setAttribute('class', `floor-label ${isNextFloor ? 'floor-label-active' : ''}`);
     if (isBossFloor) label.setAttribute('fill', '#ff9d2e');
@@ -665,9 +797,9 @@ export function renderMapScreen() {
     .map((r) => (typeof r === 'string' ? BOSS_SPECIAL_RULES_POOL.find((x) => x.id === r) : r))
     .filter(Boolean);
   if (resolvedBossRules.length > 0) {
-    const bossFloorY = height - MAP_LAYOUT.paddingBottom - (mapCore.totalFloors - 1) * MAP_LAYOUT.floorHeight;
-    const badgeLeft = 132;
-    const maxBadgeAreaWidth = Math.max(160, bossCoord.x - badgeLeft - 84);
+    const bossFloorY = height - layout.paddingBottom - (mapCore.totalFloors - 1) * layout.floorHeight;
+    const badgeLeft = Math.max(68, Math.round(132 * layout.scale));
+    const maxBadgeAreaWidth = Math.max(140, bossCoord.x - badgeLeft - Math.round(84 * layout.scale));
     const badgeWrap = document.createElement('div');
     badgeWrap.id = 'map-boss-rule-badges';
     badgeWrap.style.top = `${bossFloorY}px`;
@@ -695,10 +827,10 @@ export function renderMapScreen() {
   const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   for (const floorNodes of mapCore.floors) {
     for (const u of floorNodes) {
-      const p1 = getMapNodeCoords(u);
+      const p1 = getMapNodeCoords(u, layout);
       for (const vid of u.nextIds) {
         const v = mapCore.nodeMap.get(vid);
-        const p2 = getMapNodeCoords(v);
+        const p2 = getMapNodeCoords(v, layout);
         const dy = p1.y - p2.y;
         const pathData = `M ${p1.x} ${p1.y} C ${p1.x} ${p1.y - dy * 0.48}, ${p2.x} ${p2.y + dy * 0.48}, ${p2.x} ${p2.y}`;
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -715,9 +847,11 @@ export function renderMapScreen() {
   }
   svg.appendChild(edgeGroup);
   const nodeGroupLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const innerHexRadius = Math.max(12, layout.hexRadius - 8);
+  const subLabelOffsetY = Math.round(24 * (layout.hexRadius / MAP_LAYOUT.hexRadius));
   for (const floorNodes of mapCore.floors) {
     for (const node of floorNodes) {
-      const { x, y } = getMapNodeCoords(node);
+      const { x, y } = getMapNodeCoords(node, layout);
       const meta = MAP_NODE_META[node.type];
       const isAvailable = availableIds.has(node.id);
       const isVisited = mapCore.visitedNodeIds.has(node.id);
@@ -739,13 +873,13 @@ export function renderMapScreen() {
       g.style.setProperty('--node-color', meta.color);
       if (isAvailable || isPendingSelected) {
         const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        pulse.setAttribute('points', createMapHexPoints(x, y, MAP_LAYOUT.hexRadius + 4));
+        pulse.setAttribute('points', createMapHexPoints(x, y, layout.hexRadius + 4));
         pulse.setAttribute('class', 'hex-pulse');
         pulse.setAttribute('stroke', isPendingSelected ? '#ffffff' : meta.color);
         g.appendChild(pulse);
       }
       const hex = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-      hex.setAttribute('points', createMapHexPoints(x, y, MAP_LAYOUT.hexRadius));
+      hex.setAttribute('points', createMapHexPoints(x, y, layout.hexRadius));
       hex.setAttribute('class', 'hex-outer');
       hex.setAttribute('fill', (isVisited || isPendingSelected) ? meta.color : meta.bg);
       hex.setAttribute('stroke', (isCurrent || isPendingSelected) ? '#ffffff' : meta.color);
@@ -755,26 +889,21 @@ export function renderMapScreen() {
       }
       g.appendChild(hex);
       const innerHex = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-      innerHex.setAttribute('points', createMapHexPoints(x, y, MAP_LAYOUT.hexRadius - 8));
+      innerHex.setAttribute('points', createMapHexPoints(x, y, innerHexRadius));
       innerHex.setAttribute('fill', 'none');
       innerHex.setAttribute('stroke', (isVisited || isPendingSelected) ? 'rgba(6,9,19,0.55)' : 'rgba(255,255,255,0.22)');
       innerHex.setAttribute('stroke-width', '1.8');
       g.appendChild(innerHex);
-      const iconText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      iconText.setAttribute('x', x);
-      iconText.setAttribute('y', y - 4);
-      iconText.setAttribute('class', 'node-icon');
-      iconText.setAttribute('fill', (isVisited || isPendingSelected) ? '#060913' : meta.color);
-      iconText.textContent = meta.icon;
-      g.appendChild(iconText);
+      const iconFill = (isVisited || isPendingSelected) ? '#060913' : meta.color;
+      appendMapNodeVectorIcon(g, x, y, meta.svgType, iconFill, layout.hexRadius / MAP_LAYOUT.hexRadius);
       const subText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       subText.setAttribute('x', x);
-      subText.setAttribute('y', y + 24);
+      subText.setAttribute('y', y + subLabelOffsetY);
       subText.setAttribute('class', 'node-sublabel');
       subText.setAttribute('fill', (isVisited || isPendingSelected) ? '#060913' : '#d8e8ff');
       subText.textContent = meta.label;
       g.appendChild(subText);
-      if (isAvailable) {
+      if (isAvailable && !gameState.isMapPeekOpen) {
         g.addEventListener('click', () => handleMapNodeEnter(node));
       }
       nodeGroupLayer.appendChild(g);
@@ -826,6 +955,13 @@ function setShopStatusMessage(msg, isWarn = false) {
   el.style.color = isWarn ? '#ff9ff3' : '#fde68a';
 }
 
+function recordShopCrSpent(amount) {
+  const spent = Math.max(0, Math.floor(Number(amount) || 0));
+  if (spent > 0 && !gameState.isTutorialMode && Number(gameState.runDifficulty ?? 1) >= 1) {
+    gameState.runTotalShopCr = (gameState.runTotalShopCr || 0) + spent;
+  }
+}
+
 export function renderShopScreen({ skipCredits = false, skipSkillHud = false } = {}) {
   if (!gameState.activeShopState) return;
   if (!skipCredits) updateCreditsUI();
@@ -860,6 +996,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         }
         const prevCr = gameState.playerCredits;
         gameState.playerCredits -= item.price;
+        recordShopCrSpent(item.price);
         gameState.persistentDeck.push(createDeckEntry(card.id, false));
         item.sold = true;
         setShopStatusMessage(`カード「${card['カード名']}」をデッキに加えました（-${item.price} C）`);
@@ -894,7 +1031,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
                     <div>
                         <div class="skill-card-head">
                             <span class="skill-card-no">SKILL</span>
-                            <span class="pile-card-rar" style="color:${rarColor}">${rar.toUpperCase()}</span>
+                            <span class="pile-card-rar" style="color:${rarColor}">${getRarityLabel(rar)}</span>
                         </div>
                         <div class="skill-card-icon-wrap">
                             ${buildRingEmblemSvg(rar, rarColor, true)}
@@ -927,13 +1064,14 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         if (gameState.ownedSkills.length < MAX_SKILLS) {
           const prevCr = gameState.playerCredits;
           gameState.playerCredits -= item.price;
+          recordShopCrSpent(item.price);
           gameState.ownedSkills.push(skCopy);
           mapHooks.applySkillImmediateOnGain(skCopy, true);
           updateHPUI();
-          updateSkillHUD();
           item.sold = true;
           setShopStatusMessage(`スキル「${skCopy['スキル名']}」を獲得しました（-${item.price} C）`);
           triggerSkillAcquireOrb(cardEl, skCopy, () => {
+            updateSkillHUD();
             flashSkillHUD(skCopy.id);
           });
           renderShopScreen({ skipCredits: true, skipSkillHud: true });
@@ -945,6 +1083,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
             if (replaced) {
               const prevCr = gameState.playerCredits;
               gameState.playerCredits -= item.price;
+              recordShopCrSpent(item.price);
               item.sold = true;
               updateHPUI();
               setShopStatusMessage(`スキル「${skCopy['スキル名']}」に入れ替えました（-${item.price} C）`);
@@ -995,6 +1134,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         if (removedSk) {
           const prevCr = gameState.playerCredits;
           gameState.playerCredits -= SHOP_REMOVE_PRICE;
+          recordShopCrSpent(SHOP_REMOVE_PRICE);
           setShopStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました（-${SHOP_REMOVE_PRICE} C）`);
           renderShopScreen({ skipCredits: true });
           playCreditCountUpSound();
@@ -1048,6 +1188,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         onRemoved: cardData => {
           const prevCr = gameState.playerCredits;
           gameState.playerCredits -= SHOP_REMOVE_PRICE;
+          recordShopCrSpent(SHOP_REMOVE_PRICE);
           gameState.activeShopState.cardRemoveSold = true;
           setShopStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました（-${SHOP_REMOVE_PRICE} C）`);
           renderShopScreen({ skipCredits: true });
@@ -1100,6 +1241,7 @@ export function openShopScreen(node) {
   if (scrollBody) scrollBody.scrollTop = 0;
   renderShopScreen();
   setDisp('shop-screen', 'flex');
+  syncHeaderMapPeekButton();
 }
 
 function setRestStatusMessage(msg, isWarn = false) {
@@ -1216,20 +1358,15 @@ export function renderRestScreen() {
       desc: 'ランダムな3つのスキルから1つを選んで習得します。',
       disabled: used,
       onChoose: () => {
+        if (gameState.activeRestState?.used) return;
         playSE('normal_10');
-        openSkillDraftModal({
-          title: '✨ セーフゾーン - スキル習得',
-          sub: '獲得するスキルを1つ選んでください（スキップでセーフゾーンへ戻ります）',
-          onComplete: chosen => {
-            if (chosen) {
-              playSE('rest_select');
-              gameState.activeRestState.used = true;
-              gameState.activeRestState.chosenId = 'skill_draft';
-              setRestStatusMessage(`スキル「${chosen['スキル名']}」を習得しました。「マップへ戻る」で次へ進めます`);
-            }
-            renderRestScreen();
-          }
-        });
+        gameState.activeRestState.used = true;
+        gameState.activeRestState.chosenId = 'skill_draft';
+        const choices = drawRandomSkillChoices(3, 1);
+        gameState.pendingRestSkillIds = choices.length > 0 ? choices.map(s => s.id) : null;
+        renderRestScreen();
+        mapHooks.persistCurrentRunSnapshot?.('rest');
+        openRestSkillDraftWithChoices(choices);
       }
     },
     {
@@ -1274,7 +1411,7 @@ export function renderRestScreen() {
         }
         playSE('normal_10');
         openDeckCardRemoveModal({
-          title: '🧹 セーフゾーン - カードを1枚削除',
+          title: `${getIconSVG('remove')}セーフゾーン - カードを1枚削除`,
           sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセル可）',
           onCancel: () => {
             renderRestScreen();
@@ -1307,7 +1444,39 @@ export function renderRestScreen() {
   if (bottomBtn) bottomBtn.innerText = used ? '休憩を終えてマップへ戻る ➔' : '何もせずマップへ戻る ➔';
 }
 
-export function openRestScreen(node) {
+function openRestSkillDraftWithChoices(choices) {
+  const finishRestSkillDraft = (chosen) => {
+    gameState.pendingRestSkillIds = null;
+    if (chosen) {
+      playSE('rest_select');
+    }
+    if (isLeavingRest || gameState.isReturningToMap) return;
+    isLeavingRest = true;
+    setDisp('rest-screen', 'none');
+    stopRestBackground();
+    gameState.activeRestState = null;
+    completeCurrentMapNodeAndReturn();
+  };
+
+  if (!Array.isArray(choices) || choices.length === 0) {
+    finishRestSkillDraft(null);
+    return;
+  }
+
+  openSkillDraftModal({
+    title: `${getIconSVG('skill')}セーフゾーン - スキル習得`,
+    sub: '獲得するスキルを1つ選んでください（スキップでマップへ移動します）',
+    choices,
+    isSkippable: true,
+    advanceRate: false,
+    onComplete: chosen => {
+      finishRestSkillDraft(chosen);
+    }
+  });
+}
+
+export function openRestScreen(node, options = {}) {
+  const resumeSkillIds = Array.isArray(options?.resumeSkillIds) ? options.resumeSkillIds : null;
   playBgm('map');
   gameState.isMapMode = true;
   gameState.isBossStage = false;
@@ -1322,14 +1491,37 @@ export function openRestScreen(node) {
   setDisp('credit-display', 'block');
   $('stage-display').innerText = `${node.floor}F - SAFE`;
   isLeavingRest = false;
-  gameState.activeRestState = { floor: node.floor, used: false, chosenId: null };
+
+  const restoredChoices = resumeSkillIds
+    ? resumeSkillIds.map(id => SKILL_MASTER.find(s => s.id === Number(id))).filter(Boolean)
+    : null;
+
+  if (restoredChoices && restoredChoices.length > 0) {
+    gameState.pendingRestSkillIds = restoredChoices.map(s => s.id);
+    gameState.activeRestState = { floor: node.floor, used: true, chosenId: 'skill_draft' };
+  } else {
+    gameState.pendingRestSkillIds = null;
+    gameState.activeRestState = { floor: node.floor, used: false, chosenId: null };
+  }
+
   const titleEl = $('rest-screen-title');
-  if (titleEl) titleEl.innerText = `✚ セーフゾーン（${node.floor}F）`;
-  setRestStatusMessage('以下の行動から1つだけ選択できます');
+  if (titleEl) titleEl.innerHTML = `${getIconSVG('heal', 'inline-ui-icon')}セーフゾーン（${node.floor}F）`;
+  setRestStatusMessage(
+    restoredChoices && restoredChoices.length > 0
+      ? 'スキルを選択してください（スキップするとマップへ移動します）'
+      : '以下の行動から1つだけ選択できます'
+  );
   renderRestScreen();
   setDisp('rest-screen', 'flex');
   startRestBackground($('rest-bg-canvas'), gameState.renderQuality === 'lite');
-  showEuclidMessage('rest_enter', {}, { duration: 5000, layout: 'meta' });
+  syncHeaderMapPeekButton();
+
+  if (restoredChoices && restoredChoices.length > 0) {
+    openRestSkillDraftWithChoices(restoredChoices);
+  } else {
+    mapHooks.persistCurrentRunSnapshot?.('rest');
+    showEuclidMessage('rest_enter', {}, { duration: 5000, layout: 'meta' });
+  }
 }
 
 // ============================================================================
@@ -1456,7 +1648,8 @@ function pickRandomDistinct(pool, n) {
 }
 
 function eventCardPool(rarity) {
-  const base = CARD_MASTER.filter(c => c['種類'] !== '状態異常' && c['レアリティ'] !== 'status');
+  const profile = loadProfileFromStorage();
+  const base = getAvailableCardPool(profile, CARD_MASTER).filter(c => c['種類'] !== '状態異常');
   if (rarity === 'rare') return base.filter(c => c['レアリティ'] === 'rare');
   if (rarity === 'strange') return base.filter(c => c['レアリティ'] === 'strange' || c['レアリティ'] === 'rare');
   if (rarity === 'common') return base.filter(c => c['レアリティ'] === 'common');
@@ -1465,7 +1658,19 @@ function eventCardPool(rarity) {
 
 function eventSkillPool(rarity) {
   const owned = new Set(gameState.ownedSkills.map(s => s.id));
-  return SKILL_MASTER.filter(s => !owned.has(s.id) && (!rarity || rarity === 'any' || s['レアリティ'] === rarity));
+  const profile = loadProfileFromStorage();
+  const basePool = getAvailableSkillPool(profile, SKILL_MASTER).filter(s => !owned.has(s.id));
+  
+  if (!rarity || rarity === 'any') return basePool;
+  
+  let filtered = basePool.filter(s => s['レアリティ'] === rarity);
+  
+  // 規約R2: 候補枯渇時のフォールバック (rare -> strange -> common)
+  if (filtered.length === 0) {
+    if (rarity === 'rare') filtered = basePool.filter(s => s['レアリティ'] === 'strange');
+    if (filtered.length === 0) filtered = basePool.filter(s => s['レアリティ'] === 'common');
+  }
+  return filtered;
 }
 
 function refreshEventHud({ skipCredits = false } = {}) {
@@ -1579,7 +1784,7 @@ function applyEventEffect(ef, log, next) {
       log.push(`「${baseCard?.['カード名'] ?? id}」×${count} をデッキに永続追加`);
       refreshEventHud({ skipCredits: true });
       playCenterAcquireCardsEffect(addedCards, {
-        title: '⚠️ 状態異常カード追加',
+        title: `${getIconSVG('warning')}状態異常カード追加`,
         onDone: () => next(),
       });
       return undefined;
@@ -1596,7 +1801,7 @@ function applyEventEffect(ef, log, next) {
       log.push(`「${baseCard?.['カード名'] ?? id}」×${count} を獲得`);
       refreshEventHud({ skipCredits: true });
       playCenterAcquireCardsEffect(addedCards, {
-        title: '🃏 カード獲得',
+        title: `${getIconSVG('card')}カード獲得`,
         onDone: () => next(),
       });
       return undefined;
@@ -1610,7 +1815,7 @@ function applyEventEffect(ef, log, next) {
       refreshEventHud({ skipCredits: true });
       if (picked.length > 0) {
         playCenterAcquireCardsEffect(picked, {
-          title: '🃏 カード獲得',
+          title: `${getIconSVG('card')}カード獲得`,
           onDone: () => next(),
         });
         return undefined;
@@ -1625,7 +1830,7 @@ function applyEventEffect(ef, log, next) {
         return next();
       }
       openCardSelectModal({
-        title: '🃏 イベント報酬 - カードを1枚獲得',
+        title: `${getIconSVG('card')}イベント報酬 - カードを1枚獲得`,
         sub: '獲得するカードを1枚選んでください（スキップ不可）',
         items: choices.map((c, i) => ({ cardData: c, ref: i })),
         isRewardMode: true,
@@ -1648,7 +1853,7 @@ function applyEventEffect(ef, log, next) {
         return next();
       }
       playCenterAcquireSkillEffect(sk, {
-        title: '✨ イベント報酬 - スキル獲得',
+        title: `${getIconSVG('skill')}イベント報酬 - スキル獲得`,
         onDone: () => {
           mapHooks.acquireSkill(sk, (ok, got) => {
             log.push(ok ? `スキル「${(got || sk)['スキル名']}」を獲得` : `スキル「${sk['スキル名']}」の獲得を見送りました`);
@@ -1666,7 +1871,7 @@ function applyEventEffect(ef, log, next) {
         return next();
       }
       openSkillDraftModal({
-        title: '✨ イベント報酬 - スキルを1つ獲得',
+        title: `${getIconSVG('skill')}イベント報酬 - スキルを1つ獲得`,
         sub: '獲得するスキルを1つ選んでください（スキップ不可）',
         choices,
         isSkippable: false,
@@ -1683,8 +1888,8 @@ function applyEventEffect(ef, log, next) {
       const step = () => {
         if (remain <= 0 || !gameState.ownedSkills.length) return next();
         remain--;
-        openSkillRemoveModal(removed => {
-          if (removed) log.push(`スキル「${removed['スキル名']}」を削除`);
+        openSkillRemoveModal(removedSk => {
+          if (removedSk) log.push(`スキル「${removedSk['スキル名']}」を削除`);
           refreshEventHud();
           step();
         }, false);
@@ -1699,7 +1904,7 @@ function applyEventEffect(ef, log, next) {
         if (remain <= 0 || gameState.persistentDeck.length <= 1) return next();
         remain--;
         openDeckCardRemoveModal({
-          title: '🧹 イベント - カードを削除',
+          title: `${getIconSVG('remove')}イベント - カードを削除`,
           sub: `デッキから削除するカードを選んでください（あと${remain + 1}枚・キャンセル不可）`,
           isCancellable: false,
           onRemoved: c => {
@@ -1719,7 +1924,7 @@ function applyEventEffect(ef, log, next) {
         if (remain <= 0) return next();
         remain--;
         openEventDeckPicker({
-          title: '🧬 イベント - カードを複製',
+          title: `${getIconSVG('duplicate')}イベント - カードを複製`,
           sub: '複製するカードを1枚選んでください（キャンセル不可）',
           onPick: entry => {
             if (entry) {
@@ -1729,7 +1934,7 @@ function applyEventEffect(ef, log, next) {
               refreshEventHud({ skipCredits: true });
               if (dupCard) {
                 playCenterAcquireCardsEffect([dupCard], {
-                  title: '🧬 カード複製',
+                  title: `${getIconSVG('duplicate')}カード複製`,
                   onDone: () => step(),
                 });
                 return;
@@ -1749,7 +1954,7 @@ function applyEventEffect(ef, log, next) {
         if (remain <= 0) return next();
         remain--;
         openEventDeckPicker({
-          title: '🔄 イベント - 移動カードを変化',
+          title: `${getIconSVG('replace')}イベント - 移動カードを変化`,
           sub: '別の移動カードへ変化させるカードを1枚選んでください（キャンセル不可）',
           filter: e => !transformed.has(e.uid) && EVENT_MOVE_KINDS.includes(getCardById(e.cardId)?.['種類']),
           onPick: entry => {
@@ -1765,7 +1970,7 @@ function applyEventEffect(ef, log, next) {
                 log.push(`「${getCardById(entry.cardId)?.['カード名']}」→「${to['カード名']}」に変化`);
                 refreshEventHud({ skipCredits: true });
                 playCenterAcquireCardsEffect([to], {
-                  title: '🔄 カード変化',
+                  title: `${getIconSVG('replace')}カード変化`,
                   onDone: () => step(),
                 });
                 return;
@@ -1869,7 +2074,12 @@ export function openEventScreen(node) {
   if (grid) {
     grid.innerHTML = '';
     const completeChoice = msg => {
-      if (gameState.activeEventState) gameState.activeEventState.resolved = true;
+      if (gameState.activeEventState && !gameState.activeEventState.resolved) {
+        gameState.activeEventState.resolved = true;
+        if (!gameState.isTutorialMode && Number(gameState.runDifficulty ?? 1) >= 1) {
+          gameState.runTotalEvents = (gameState.runTotalEvents || 0) + 1;
+        }
+      }
       refreshEventHud({ skipCredits: true });
       if (resultBox) {
         resultBox.innerText = msg;
@@ -1884,7 +2094,7 @@ export function openEventScreen(node) {
       const selectable = evalEventCondition(ch.condition) && evalEventEffectsFeasible(ch.effects);
       btn.className = `t03-btn ${selectable ? '' : 'is-disabled'}`;
       btn.disabled = !selectable;
-      const lockHTML = selectable ? '' : '<span class="lock-badge">🔒 条件未達</span>';
+      const lockHTML = selectable ? '' : '<span class="lock-badge"><svg width="13" height="13" style="width:0.95em;height:0.95em;vertical-align:-0.14em;margin-right:3px;display:inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>条件未達</span>';
       btn.innerHTML = `
         <span class="circuit-wire"></span>
         <div class="t03-btn-inner">
@@ -1925,6 +2135,8 @@ export function openEventScreen(node) {
   }
 
   setDisp('event-screen', 'flex');
+  syncHeaderMapPeekButton();
+  triggerPlayGuideEvents('on_first_event');
   startEventBackground(ev.bgType, $('event-bg-canvas'), gameState.renderQuality === 'lite');
 }
 
@@ -2005,6 +2217,7 @@ const leaveRestScreen = () => {
   setDisp('rest-screen', 'none');
   stopRestBackground();
   gameState.activeRestState = null;
+  gameState.pendingRestSkillIds = null;
   completeCurrentMapNodeAndReturn();
 };
 if ($('rest-leave-bottom-btn')) $('rest-leave-bottom-btn').onclick = leaveRestScreen;
@@ -2034,3 +2247,214 @@ $('btn-map-scroll-current').onclick = () => {
   playSE('normal_10');
   scrollToMapActiveFloor(false);
 };
+
+export function updateMapPeekSummaryBar() {
+  const floorStatEl = $('map-peek-floor-stat');
+  const safeStatEl = $('map-peek-safe-stat');
+  const shopStatEl = $('map-peek-shop-stat');
+  const bossRulesEl = $('map-peek-boss-rules');
+  const totalFloors = mapCore.totalFloors || 18;
+  const currentNode = mapCore.currentNodeId ? mapCore.nodeMap.get(mapCore.currentNodeId) : null;
+  const currentFloor = currentNode ? currentNode.floor : (gameState.currentMapFloor || 1);
+  if (floorStatEl) {
+    floorStatEl.innerText = currentNode
+      ? `現在地: ${currentFloor}F / ${totalFloors}F`
+      : `現在地: 1F（出撃直後） / ${totalFloors}F`;
+  }
+
+  const availableIds = mapCore.getAvailableNodeIds();
+  const reachableFutureIds = new Set(availableIds);
+  const queue = [...availableIds];
+  while (queue.length > 0) {
+    const id = queue.shift();
+    const n = mapCore.nodeMap.get(id);
+    if (!n) continue;
+    for (const nid of n.nextIds) {
+      if (!reachableFutureIds.has(nid)) {
+        reachableFutureIds.add(nid);
+        queue.push(nid);
+      }
+    }
+  }
+
+  let remainingSafeCount = 0;
+  let remainingShopCount = 0;
+  for (const id of reachableFutureIds) {
+    const n = mapCore.nodeMap.get(id);
+    if (!n) continue;
+    if (n.type === 'rest') remainingSafeCount++;
+    else if (n.type === 'shop') remainingShopCount++;
+  }
+  if (safeStatEl) safeStatEl.innerText = `残りセーフゾーン: ${remainingSafeCount}`;
+  if (shopStatEl) shopStatEl.innerText = `残りショップ: ${remainingShopCount}`;
+
+  if (bossRulesEl) {
+    bossRulesEl.innerHTML = '';
+    const label = document.createElement('span');
+    label.className = 'map-peek-boss-label';
+    label.innerText = `${totalFloors}F ラスト:`;
+    bossRulesEl.appendChild(label);
+
+    const rawBossRules = Array.isArray(gameState.runBossRules) ? gameState.runBossRules : [];
+    const resolvedBossRules = rawBossRules
+      .map(r => (typeof r === 'string' ? BOSS_SPECIAL_RULES_POOL.find(x => x.id === r) : r))
+      .filter(Boolean);
+
+    if (resolvedBossRules.length === 0) {
+      const noneChip = document.createElement('span');
+      noneChip.className = 'map-peek-stat-pill';
+      noneChip.innerText = '特殊条件なし';
+      bossRulesEl.appendChild(noneChip);
+    } else {
+      for (const rule of resolvedBossRules) {
+        const rankStr = rule['危険度ランク'] || '低';
+        const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
+        const hex = dc?.badgeHex || '#fbbf24';
+        const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+        const tipTitle = `${rule['ルール名']}（危険度：${rankStr}）`;
+        const tipDesc = `${rule['説明文']}${multText ? `\n[${multText}]` : ''}`;
+        const chip = document.createElement('span');
+        chip.className = 'map-boss-rule-badge boss-rule-chip';
+        chip.tabIndex = 0;
+        chip.dataset.tipTitle = tipTitle;
+        chip.dataset.tipDesc = tipDesc;
+        chip.style.borderColor = hex;
+        chip.style.color = hex;
+        chip.textContent = `${rule['ルール名']} (${rankStr})`;
+        bossRulesEl.appendChild(chip);
+      }
+    }
+  }
+}
+
+export function scrollToMapCurrentLocation(instant = true) {
+  const viewport = $('map-viewport');
+  if (!viewport || !mapCore.floors.length) return;
+  const currentNode = mapCore.currentNodeId ? mapCore.nodeMap.get(mapCore.currentNodeId) : null;
+  const targetNode = currentNode || mapCore.floors[0]?.[0];
+  if (!targetNode) return;
+  const { x, y } = getMapNodeCoords(targetNode);
+  const top = Math.max(0, y - viewport.clientHeight * 0.55);
+  const left = Math.max(0, x - viewport.clientWidth * 0.5);
+  viewport.scrollTo({ top, left, behavior: instant ? 'auto' : 'smooth' });
+}
+
+export function openMapPeekOverlay() {
+  if (gameState.isTutorialMode) return;
+  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+  const isNormalMapScreen =
+    Boolean(gameState.isMapMode) &&
+    !gameState.activeShopState &&
+    !gameState.activeRestState &&
+    !gameState.activeEventState;
+  if (isNormalMapScreen || !mapCore.floors.length) return;
+
+  const mapScreen = $('map-screen');
+  if (!mapScreen) return;
+
+  initMapSystemIfNeeded();
+  gameState.isMapPeekOpen = true;
+  suspendEuclidForMapPeek();
+  const stageDispEl = $('stage-display');
+  if (stageDispEl && gameState.mapPeekSavedStageLabel === null) {
+    gameState.mapPeekSavedStageLabel = stageDispEl.innerText;
+  }
+
+  mapScreen.setAttribute('data-peek-mode', 'true');
+  setDisp('map-peek-summary-bar', 'flex');
+  setDisp('map-screen', 'flex');
+  updateMapPeekSummaryBar();
+  renderMapScreen();
+  scrollToMapCurrentLocation(true);
+  requestAnimationFrame(() => {
+    if (!gameState.isMapPeekOpen) return;
+    renderMapScreen();
+    scrollToMapCurrentLocation(true);
+  });
+  syncHeaderMapPeekButton();
+}
+
+export function closeMapPeekOverlay({ silent = false } = {}) {
+  const mapScreen = $('map-screen');
+  const wasOpen = Boolean(gameState.isMapPeekOpen) || mapScreen?.getAttribute('data-peek-mode') === 'true';
+  gameState.isMapPeekOpen = false;
+  if (!wasOpen) {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('is-map-peek-open');
+    }
+    syncHeaderMapPeekButton();
+    return;
+  }
+  if (!silent) hideKwTooltip();
+  if (mapScreen) {
+    mapScreen.removeAttribute('data-peek-mode');
+    setDisp('map-screen', 'none');
+  }
+  setDisp('map-peek-summary-bar', 'none');
+  const stageDispEl = $('stage-display');
+  if (stageDispEl && typeof gameState.mapPeekSavedStageLabel === 'string') {
+    stageDispEl.innerText = gameState.mapPeekSavedStageLabel;
+  }
+  gameState.mapPeekSavedStageLabel = null;
+  restoreEuclidAfterMapPeek();
+  syncHeaderMapPeekButton();
+}
+
+export function toggleMapPeekOverlay() {
+  if (gameState.isMapPeekOpen) {
+    closeMapPeekOverlay();
+  } else {
+    openMapPeekOverlay();
+  }
+}
+
+const mapPeekCloseBtn = $('btn-map-peek-close');
+if (mapPeekCloseBtn && !mapPeekCloseBtn.dataset.peekCloseBound) {
+  mapPeekCloseBtn.dataset.peekCloseBound = '1';
+  mapPeekCloseBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    playSE('normal_10');
+    closeMapPeekOverlay();
+  });
+}
+
+const mapViewportEl = $('map-viewport');
+if (mapViewportEl && !mapViewportEl.dataset.peekBgCloseBound) {
+  mapViewportEl.dataset.peekBgCloseBound = '1';
+  let peekBgDownPos = null;
+  mapViewportEl.addEventListener('pointerdown', e => {
+    if (!gameState.isMapPeekOpen) return;
+    peekBgDownPos = { x: e.clientX, y: e.clientY };
+  });
+  mapViewportEl.addEventListener('pointerup', e => {
+    if (!gameState.isMapPeekOpen || !peekBgDownPos) return;
+    const dist = Math.hypot(e.clientX - peekBgDownPos.x, e.clientY - peekBgDownPos.y);
+    peekBgDownPos = null;
+    if (dist > 8) return;
+    if (
+      e.target.closest(
+        '.node-group, .boss-rule-chip, #map-peek-summary-bar, #map-floating-controls, #map-legend-wrap'
+      )
+    ) {
+      return;
+    }
+    playSE('normal_10');
+    closeMapPeekOverlay();
+  });
+  mapViewportEl.addEventListener('pointercancel', () => {
+    peekBgDownPos = null;
+  });
+}
+
+let mapResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!gameState.isMapMode && !gameState.isMapPeekOpen) return;
+  const mapScreen = $('map-screen');
+  if (!mapScreen || mapScreen.style.display === 'none') return;
+  clearTimeout(mapResizeTimer);
+  mapResizeTimer = setTimeout(() => {
+    if ((gameState.isMapMode || gameState.isMapPeekOpen) && mapScreen.style.display !== 'none') {
+      renderMapScreen();
+    }
+  }, 80);
+});

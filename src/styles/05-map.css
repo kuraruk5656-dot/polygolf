@@ -4,12 +4,134 @@
   left: 0;
   right: 0;
   bottom: 0;
+  width: 100%;
+  max-width: 100vw;
   z-index: 20;
   display: none;
   flex-direction: column;
   background: #060913;
   pointer-events: auto;
   overflow: hidden
+}
+
+#map-screen[data-peek-mode="true"] {
+  z-index: 180;
+  background: rgba(6, 9, 19, .76);
+  backdrop-filter: blur(8px);
+  border-top: 1.5px solid rgba(0, 240, 255, .5);
+  box-shadow: inset 0 0 42px rgba(0, 240, 255, .14)
+}
+
+#map-screen[data-peek-mode="true"] .map-stage-wrapper {
+  background-color: rgba(6, 9, 19, .64);
+  background-image: linear-gradient(rgba(0, 240, 255, .05) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 240, 255, .05) 1px, transparent 1px), radial-gradient(circle at 50% 50%, rgba(16, 32, 70, .36), rgba(6, 9, 19, .74))
+}
+
+#map-screen[data-peek-mode="true"] #map-viewport {
+  padding-top: 56px;
+  box-sizing: border-box
+}
+
+#map-screen[data-peek-mode="true"] .node-group.available {
+  cursor: default
+}
+
+#map-screen[data-peek-mode="true"] .node-group.available:hover .hex-outer {
+  transform: none
+}
+
+#map-peek-summary-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 18px;
+  background: linear-gradient(180deg, rgba(7, 14, 32, .96) 0%, rgba(7, 14, 32, .88) 100%);
+  border-bottom: 1.5px solid rgba(0, 240, 255, .45);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .75), 0 0 18px rgba(0, 240, 255, .2);
+  backdrop-filter: blur(10px)
+}
+
+.map-peek-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1
+}
+
+.map-peek-mode-tag {
+  font-size: .74rem;
+  font-weight: 900;
+  letter-spacing: .08em;
+  color: #050a18;
+  background: #00f0ff;
+  padding: 3px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  box-shadow: 0 0 10px rgba(0, 240, 255, .55)
+}
+
+.map-peek-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 800;
+  background: rgba(15, 28, 58, .9);
+  border: 1px solid rgba(0, 240, 255, .45);
+  color: #e0f2fe;
+  white-space: nowrap
+}
+
+.map-peek-stat-pill.is-safe {
+  border-color: rgba(0, 230, 138, .55);
+  color: #a7f3d0;
+  background: rgba(9, 46, 34, .85)
+}
+
+.map-peek-stat-pill.is-shop {
+  border-color: rgba(255, 190, 46, .55);
+  color: #fde68a;
+  background: rgba(51, 37, 8, .85)
+}
+
+.map-peek-boss-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap
+}
+
+.map-peek-boss-label {
+  font-size: .76rem;
+  font-weight: 900;
+  color: #ff9d2e;
+  letter-spacing: .04em;
+  white-space: nowrap
+}
+
+.map-peek-close-btn {
+  flex-shrink: 0;
+  background: rgba(255, 71, 87, .22);
+  border-color: rgba(255, 118, 117, .75);
+  color: #fecdd3
+}
+
+.map-peek-close-btn:hover {
+  background: rgba(255, 71, 87, .45);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 71, 87, .65)
 }
 
 .map-stage-wrapper {
@@ -38,7 +160,7 @@
   width: 100%;
   height: 100%;
   overflow-y: auto;
-  overflow-x: auto;
+  overflow-x: hidden;
   background: transparent;
   scroll-behavior: smooth
 }
@@ -63,7 +185,9 @@
 
 #map-canvas-wrap {
   position: relative;
-  margin: 0 auto
+  margin: 0 auto;
+  max-width: 100%;
+  overflow: hidden
 }
 
 #map-blackhole-canvas {
@@ -90,6 +214,7 @@ svg#map-svg {
   display: flex;
   align-items: center;
   gap: 10px;
+  max-width: calc(100% - 140px);
   background: rgba(10, 18, 38, .9);
   border: 1.5px solid rgba(0, 240, 255, .4);
   border-radius: 999px;
@@ -223,7 +348,7 @@ svg#map-svg {
 }
 
 .floor-label {
-  font-size: 18px;
+  font-size: calc(18px * var(--map-node-scale, 1));
   font-weight: 700;
   fill: #7f93b8;
   letter-spacing: .08em;
@@ -388,7 +513,7 @@ svg#map-svg {
 }
 
 .node-icon {
-  font-size: 32px;
+  font-size: calc(32px * var(--map-node-scale, 1));
   font-weight: 800;
   text-anchor: middle;
   dominant-baseline: central;
@@ -396,9 +521,16 @@ svg#map-svg {
 }
 
 .node-sublabel {
-  font-size: 13px;
+  font-size: calc(13px * var(--map-node-scale, 1));
   font-weight: 700;
   text-anchor: middle;
   letter-spacing: .06em;
   pointer-events: none
+}
+
+@media (max-width: 1024px) {
+  #map-screen { top: 104px; }
+  #map-legend-wrap { left: 12px; bottom: 16px; }
+  #map-floating-controls { bottom: 16px; padding: 6px 10px; gap: 6px; }
+  .map-ctrl-btn { padding: 6px 10px; font-size: .78rem; }
 }

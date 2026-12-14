@@ -23,6 +23,9 @@ import {
   ACHIEVEMENT_MASTER,
   UI_THEME_MASTER,
   CONTRACT_FLAVOR_MASTER,
+  PLAY_GUIDE_CATEGORIES,
+  PLAY_GUIDE_ARTICLES,
+  GUIDE_SVGS,
   isStatusCard,
 } from '../src/masters.js';
 
@@ -60,10 +63,16 @@ if (KEYWORD_MASTER.length !== 6) {
 assertUniqueIds(KEYWORD_MASTER, 'KEYWORD_MASTER');
 
 // 2. CARD_MASTER 検証
-if (CARD_MASTER.length !== 82) {
-  err(`[CARD_MASTER] 件数不一致: 期待=82, 実際=${CARD_MASTER.length}`);
+if (CARD_MASTER.length !== 85) {
+  err(`[CARD_MASTER] 件数不一致: 期待=85, 実際=${CARD_MASTER.length}`);
 }
 const cardIds = assertUniqueIds(CARD_MASTER, 'CARD_MASTER');
+const expectedMissingCardIds = [50, ...Array.from({ length: 22 }, (_, i) => 78 + i)];
+for (const mid of expectedMissingCardIds) {
+  if (cardIds.has(mid)) {
+    err(`[CARD_MASTER] 欠番想定の ID=${mid} が存在しています`);
+  }
+}
 let normalDefaultCount = 0;
 let normalUnlockCount = 0;
 let statusCount = 0;
@@ -82,8 +91,8 @@ for (const c of CARD_MASTER) {
     normalUnlockCount++;
   }
 }
-if (normalDefaultCount !== 33 || normalUnlockCount !== 40 || statusCount !== 9) {
-  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待33), 実績=${normalUnlockCount}(期待40), 状態異常=${statusCount}(期待9)`);
+if (normalDefaultCount !== 33 || normalUnlockCount !== 43 || statusCount !== 9) {
+  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待33), 実績=${normalUnlockCount}(期待43), 状態異常=${statusCount}(期待9)`);
 }
 const freezeCard = CARD_MASTER.find(c => c.id === 103);
 if (!freezeCard?.discardGuard || freezeCard.discardGuard.minFrozenInHand !== 3 || freezeCard.discardGuard.immuneToRefresh !== true) {
@@ -209,8 +218,8 @@ if (LAST_NODE_STAGE.maxSpawnPairs !== 3 || LAST_NODE_STAGE.spawnIntervalTurns !=
 if (DANGER_RANK_CONFIG.length !== 4) {
   err(`[DANGER_RANK_CONFIG] 件数不一致: 期待=4, 実際=${DANGER_RANK_CONFIG.length}`);
 }
-if (BOSS_SPECIAL_RULES_POOL.length !== 32) {
-  err(`[BOSS_SPECIAL_RULES_POOL] 件数不一致: 期待=32, 実際=${BOSS_SPECIAL_RULES_POOL.length}`);
+if (BOSS_SPECIAL_RULES_POOL.length !== 40) {
+  err(`[BOSS_SPECIAL_RULES_POOL] 件数不一致: 期待=40, 実際=${BOSS_SPECIAL_RULES_POOL.length}`);
 }
 assertUniqueIds(BOSS_SPECIAL_RULES_POOL, 'BOSS_SPECIAL_RULES_POOL');
 for (const r of BOSS_SPECIAL_RULES_POOL) {
@@ -271,8 +280,8 @@ for (const sup of SUPPORT_UPGRADE_MASTER) {
   }
 }
 
-if (ACHIEVEMENT_MASTER.length !== 49) {
-  err(`[ACHIEVEMENT_MASTER] 件数不一致: 期待=49, 実際=${ACHIEVEMENT_MASTER.length}`);
+if (ACHIEVEMENT_MASTER.length !== 50) {
+  err(`[ACHIEVEMENT_MASTER] 件数不一致: 期待=50, 実際=${ACHIEVEMENT_MASTER.length}`);
 }
 const achIds = assertUniqueIds(ACHIEVEMENT_MASTER, 'ACHIEVEMENT_MASTER');
 const rewardedCards = new Set();
@@ -292,8 +301,13 @@ for (const ach of ACHIEVEMENT_MASTER) {
     }
   }
 }
-if (rewardedCards.size !== 40 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
-  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待40), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);
+if (rewardedCards.size !== 43 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
+  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待43), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);
+}
+const ach22 = ACHIEVEMENT_MASTER.find(a => a.id === 'ach_22');
+const ach22CardIds = (ach22?.rewards || []).filter(r => r.type === 'card').map(r => r.id).sort((a, b) => a - b);
+if (JSON.stringify(ach22CardIds) !== JSON.stringify([48, 49, 76, 77])) {
+  err(`[ACHIEVEMENT_MASTER] ach_22 の報酬カードIDが [48,49,76,77] ではありません: ${JSON.stringify(ach22CardIds)}`);
 }
 
 if (UI_THEME_MASTER.themes.length !== 11 || !achIds.has(UI_THEME_MASTER.unlockRequirementAchievementId)) {
@@ -305,6 +319,42 @@ if (CONTRACT_FLAVOR_MASTER.contracts.length !== 30 || CONTRACT_FLAVOR_MASTER.slo
   err('[CONTRACT_FLAVOR_MASTER] contracts(30) または slotDefinitions(4) の件数が不正です');
 }
 assertUniqueIds(CONTRACT_FLAVOR_MASTER.contracts, 'CONTRACT_FLAVOR_MASTER.contracts');
+
+// 8.5 プレイガイド検証（記事22件・トリガー10件・ID規約・絵文字禁止）
+const guideCatIds = assertUniqueIds(PLAY_GUIDE_CATEGORIES, 'PLAY_GUIDE_CATEGORIES');
+const guideIds = assertUniqueIds(PLAY_GUIDE_ARTICLES, 'PLAY_GUIDE_ARTICLES');
+if (PLAY_GUIDE_ARTICLES.length !== 22) {
+  err(`[PLAY_GUIDE_ARTICLES] 件数不一致: 期待=22, 実際=${PLAY_GUIDE_ARTICLES.length}`);
+}
+const guideTriggers = new Set();
+for (const art of PLAY_GUIDE_ARTICLES) {
+  if (!guideCatIds.has(art.categoryId)) {
+    err(`[PLAY_GUIDE_ARTICLES] ${art.id} が未定義カテゴリ "${art.categoryId}" を参照しています`);
+  }
+  if (!/^guide_[a-z0-9_]+$/.test(art.id)) {
+    err(`[PLAY_GUIDE_ARTICLES] 記事ID規約違反: ${art.id}`);
+  }
+  if (art.triggerId) {
+    if (guideTriggers.has(art.triggerId)) {
+      err(`[PLAY_GUIDE_ARTICLES] triggerId 重複: ${art.triggerId}`);
+    }
+    guideTriggers.add(art.triggerId);
+  }
+}
+if (guideTriggers.size !== 10) {
+  err(`[PLAY_GUIDE_ARTICLES] トリガー件数不一致: 期待=10, 実際=${guideTriggers.size}`);
+}
+if (!guideIds.has('guide_supply_capsule') || !GUIDE_SVGS.guide_supply_capsule) {
+  err('[PLAY_GUIDE] guide_supply_capsule の記事または図解SVGが欠落しています');
+}
+if (!guideIds.has('guide_special_floor') || !GUIDE_SVGS.guide_special_floor) {
+  err('[PLAY_GUIDE] guide_special_floor の記事または図解SVGが欠落しています');
+}
+const emojiRegex = /[\p{Emoji_Presentation}\u{1F000}-\u{1FAFF}\uFE0F]/u;
+const guidePayloadText = JSON.stringify({ PLAY_GUIDE_CATEGORIES, PLAY_GUIDE_ARTICLES, GUIDE_SVGS });
+if (emojiRegex.test(guidePayloadText)) {
+  err('[PLAY_GUIDE] 絵文字の使用が検出されました（絵文字使用禁止規約違反）');
+}
 
 // 9. 表記・文体規約チェック（マスター本体）
 const mastersRaw = JSON.stringify({
@@ -320,6 +370,8 @@ const mastersRaw = JSON.stringify({
   ACHIEVEMENT_MASTER,
   UI_THEME_MASTER,
   CONTRACT_FLAVOR_MASTER,
+  PLAY_GUIDE_CATEGORIES,
+  PLAY_GUIDE_ARTICLES,
 });
 for (const bannedWord of ['EXP', 'マリガン', '防御フィールド', 'スクウェア', 'STRANGE']) {
   if (mastersRaw.includes(bannedWord)) {

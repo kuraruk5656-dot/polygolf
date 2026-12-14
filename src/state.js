@@ -34,6 +34,9 @@ export const defaultState = {
   runTotalFloors: 12,
   runMapSeed: 0,
   runContractId: null,
+  runContractCity: '',
+  runContractCategoryLabel: '',
+  runBonusCr: 0,
   runBossRules: [],
   runContractXpMult: 1,
   freePlayRun: false,
@@ -92,6 +95,19 @@ export const defaultState = {
   usedTrinityThisTurn: false,
   usedBackupPowerInStage: false,
   isTriggeringBackupPower: false,
+  goalsThisTurn: 0,
+  rotateUsesThisTurn: 0,
+  reflectUsesThisTurn: 0,
+  usedMirrorChargeThisTurn: false,
+  distinctMirrorAxesThisTurn: [],
+  energySpentThisTurn: 0,
+  translateUsesInBattle: 0,
+  rotateUsesInBattle: 0,
+  reflectUsesInBattle: 0,
+  otherUsesInBattle: 0,
+  destroyInBattle: 0,
+  statusDrawnInBattle: 0,
+  clearedWithEmptyHandInStage: false,
 
   // ボス戦状態
   bossCurrentHP: 10,
@@ -105,11 +121,17 @@ export const defaultState = {
   stageCardsPlayedCount: 0,
   stageTempCardSeq: 0,
   activeObstacleSpecs: [],
+  specialFloors: [],
+  specialFloorProcessedThisTurn: false,
+  supplyCapsules: [],
+  supplyCapsuleSeq: 0,
 
   // 盤面・手札・入力操作状態
   panelMeshes: [],
   holeMeshes: [],
   obstacleMeshes: [],
+  specialFloorMeshes: [],
+  supplyCapsuleMeshes: [],
   handCards: [],
   selectedCard: null,
   selectedPanel: null,
@@ -153,6 +175,7 @@ export const defaultState = {
   isReturningToMap: false,
   activeShopState: null,
   activeRestState: null,
+  pendingRestSkillIds: null,
 
   // イベント（Phase 1 優先度1）
   seenEventIds: [],        // 同一依頼内でのイベント重複除外トラッキング用
@@ -161,6 +184,23 @@ export const defaultState = {
   // 解法履歴・リキャップ用（リザルト画面）
   runPlayHistory: [],
   currentStagePlayLog: [],
+
+  // 技巧実績トラッカー（ラン全体での実績判定用）
+  runTrickRecords: {},
+
+  // 累計系実績トラッカー（ラン終了時に profileSave.stats へ加算）
+  runTotalGoals: 0,
+  runTotalMoveCards: 0,
+  runTotalHpHealed: 0,
+  runTotalUnderPar: 0,
+  runTotalEvents: 0,
+  runTotalShopCr: 0,
+  runTotalStatusDrawn: 0,
+
+  // プレイガイドモーダル状態
+  currentGuideArticleId: 'guide_goal',
+  pendingAutoGuideArticleId: null,
+  guideSearchQuery: '',
 
   // ゲームオーバー演出からリザルト画面への遷移中フラグ
   isGameOverTransitioning: false,
@@ -201,7 +241,33 @@ export const UNDO_SNAPSHOT_KEYS = [
   'stageCardsPlayedCount',
   'stageTempCardSeq',
   'activeObstacleSpecs',
+  'specialFloors',
+  'specialFloorProcessedThisTurn',
   'currentStagePlayLog',
+  'goalsThisTurn',
+  'rotateUsesThisTurn',
+  'reflectUsesThisTurn',
+  'usedMirrorChargeThisTurn',
+  'reflectUsesThisTurn',
+  'usedMirrorChargeThisTurn',
+  'reflectUsesThisTurn',
+  'usedMirrorChargeThisTurn',
+  'distinctMirrorAxesThisTurn',
+  'energySpentThisTurn',
+  'translateUsesInBattle',
+  'rotateUsesInBattle',
+  'reflectUsesInBattle',
+  'otherUsesInBattle',
+  'destroyInBattle',
+  'statusDrawnInBattle',
+  'clearedWithEmptyHandInStage',
+  'runTrickRecords',
+  'runTotalGoals',
+  'runTotalMoveCards',
+  'runTotalHpHealed',
+  'runTotalStatusDrawn',
+  'supplyCapsules',
+  'supplyCapsuleSeq',
 ];
 
 function cloneSnapshotValue(value) {

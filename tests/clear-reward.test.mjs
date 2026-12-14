@@ -26,6 +26,8 @@ const makeDummyEl = (tag = 'div') => {
     innerText: '',
     offsetWidth: 100,
     onclick: null,
+    getContext: () => null,
+    remove: () => {},
   };
   return el;
 };
@@ -52,9 +54,9 @@ globalThis.setTimeout = (fn) => {
 
 const { SKILL_MASTER } = await import('../src/masters.js');
 const { MAX_SKILLS, defaultState, gameState } = await import('../src/state.js');
+const { getSkillCount } = await import('../src/battle-rules.js');
 const {
   bindUiOverlayHooks,
-  hasSkill,
   openClearRewardHub,
   openClearSkillDraftDirect,
   openSkillDraftModal,
@@ -75,7 +77,7 @@ let immediateGainCount = 0;
 
 function testAcquireSkill(skill, onDone = null) {
   acquireCallCount++;
-  if (hasSkill(skill.id)) {
+  if (getSkillCount(skill.id)) {
     onDone?.(false, null);
     return;
   }
@@ -193,7 +195,7 @@ const clearRewardList = document.getElementById('clear-reward-list');
   assert(rewardItem.claimed === true, '入れ替え成立時は claimed=true になること');
   assert(commitRateCount === 1, '入れ替え成立時は確率コミットが1回実行されること');
   assert(revertCount === 1 && immediateGainCount === 1, '古いスキル解除と新スキル即時効果が各1回実行されること');
-  assert(hasSkill(choices[1].id), '入れ替え後のスキルが所持状態になること');
+  assert(Boolean(getSkillCount(choices[1].id)), '入れ替え後のスキルが所持状態になること');
   assert(clearRewardList.children[0].innerHTML.includes('✓ 受取済'), '入れ替え成立後に「✓ 受取済」表示へ更新されること');
 }
 

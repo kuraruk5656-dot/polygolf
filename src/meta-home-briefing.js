@@ -1,6 +1,11 @@
 // ホーム（シングルモード拠点）画面・4択依頼選択・作戦ブリーフィング・ホログラム地球儀背景モジュール
 // 依存先：./masters.js, ./map-core.js, ./save-profile.js, ./audio.js, ./ui-overlays.js のみ（DAG遵守）
 
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   CARD_MASTER,
   SKILL_MASTER,
@@ -28,12 +33,13 @@ import {
   loadProfileFromStorage,
   saveProfileToStorage,
   loadRunFromStorage,
+  summarizeRunSave,
   exportSaveToJsonString,
   parseAndValidateSaveJson,
   importValidatedSaveBundle,
 } from './save-profile.js';
-import { playSelectSound, playClickSound, playErrorSound, playBgm, unlockAudio, setBgmVolume, setSeVolume, playStageEnterTransitionSE } from './audio.js';
-import { showToast, hideKwTooltip, showEuclidMessage, showEuclidDirectMessage, setEuclidAvatarLiteMode } from './ui-overlays.js';
+import { playSelectSound, playClickSound, playErrorSound, playBgm, unlockAudio, setBgmVolume, setSeVolume, playStageEnterTransitionSE, playSupportUpgradeToggleSound } from './audio.js';
+import { showToast, hideKwTooltip, showEuclidMessage, showEuclidDirectMessage, setEuclidAvatarLiteMode, openPlayGuideModal, triggerPlayGuideEvents, syncPlayGuideControlsUI, resetAllSeenPlayGuides, renderBossRuleChipsHtml, getDifficultyStarsHtml, renderContractDetailHtml } from './ui-overlays.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -139,8 +145,17 @@ let selectedUpgradeIds = [];
 let contractCandidates = [];
 let selectedContractIdx = 0;
 let lastGeneratedMissionCap = null;
-let pendingImportBundle = null;
+let pendingImportContext = null;
 let globeShowPins = false;
+
+function escapeHtmlSimple(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function getDifficultyCategory(diff) {
   if (diff >= 8) return { label: '高難度', color: '#FB7185' };
@@ -223,7 +238,18 @@ function isLand(lon, lat) {
 }
 
 function hexToRgb(hex) {
-  const clean = String(hex || '#38BDF8').replace('#', '');
+  const raw = String(hex || '#38BDF8').trim();
+  if (raw.toLowerCase().startsWith('rgb')) {
+    const openIdx = raw.indexOf('(');
+    const closeIdx = raw.lastIndexOf(')');
+    if (openIdx !== -1 && closeIdx > openIdx) {
+      const parts = raw.slice(openIdx + 1, closeIdx).split(',').map((v) => Number(v.trim()));
+      if (parts.length >= 3 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Number.isFinite(parts[2])) {
+        return [parts[0], parts[1], parts[2]];
+      }
+    }
+  }
+  const clean = raw.replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const n = parseInt(full, 16);
   if (!Number.isFinite(n)) return [56, 189, 248];
@@ -634,6 +660,122 @@ export function setMetaHubBgVisible(visible, { showPins = false, focusSelected =
   }
 }
 
+const DYNAMIC_THEME_VAR_KEYS = [
+  '--ui-accent',
+  '--ui-accent-sub',
+  '--ui-border',
+  '--ui-panel-tint',
+  '--ui-glow',
+  '--euclid-core-color',
+];
+
+const infinityThemeCycleRuntime = {
+  active: false,
+  rafId: null,
+  startTime: 0,
+  lastApplyTime: 0,
+  stepDurationMs: 2800, // 1テーマあたり2.8秒かけて次のテーマへ滑らかに遷移（10テーマで約28秒1周）
+};
+
+function parseCssColorRgba(str) {
+  const s = String(str || '').trim();
+  if (s.toLowerCase().startsWith('rgb')) {
+    const openIdx = s.indexOf('(');
+    const closeIdx = s.lastIndexOf(')');
+    if (openIdx !== -1 && closeIdx > openIdx) {
+      const parts = s.slice(openIdx + 1, closeIdx).split(',').map((v) => Number(v.trim()));
+      if (parts.length >= 3 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Number.isFinite(parts[2])) {
+        const alpha = (parts.length >= 4 && Number.isFinite(parts[3])) ? parts[3] : 1;
+        return [parts[0], parts[1], parts[2], alpha];
+      }
+    }
+  }
+  const [r, g, b] = hexToRgb(s);
+  return [r, g, b, 1];
+}
+
+function formatInterpolatedColor(c0, c1, t, forceRgba = false) {
+  const r = Math.round(c0[0] + (c1[0] - c0[0]) * t);
+  const g = Math.round(c0[1] + (c1[1] - c0[1]) * t);
+  const b = Math.round(c0[2] + (c1[2] - c0[2]) * t);
+  const a = c0[3] + (c1[3] - c0[3]) * t;
+  if (forceRgba || a < 0.999) {
+    return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+  }
+  const toHex2 = (n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
+  return `#${toHex2(r)}${toHex2(g)}${toHex2(b)}`;
+}
+
+function applyInterpolatedInfinityTheme(nowMs) {
+  const cycleThemes = (UI_THEME_MASTER.themes || []).filter((t) => !t.isDynamicCycle && t.id !== 'theme_10');
+  const count = cycleThemes.length;
+  if (count === 0) return;
+
+  const elapsed = Math.max(0, nowMs - infinityThemeCycleRuntime.startTime);
+  const pos = (elapsed / infinityThemeCycleRuntime.stepDurationMs) % count;
+  const idx0 = Math.floor(pos) % count;
+  const idx1 = (idx0 + 1) % count;
+  const rawFrac = pos - Math.floor(pos);
+  // 滑らかなサイン波イージング補間
+  const ease = 0.5 - 0.5 * Math.cos(Math.PI * rawFrac);
+
+  const vars0 = cycleThemes[idx0].cssVars || {};
+  const vars1 = cycleThemes[idx1].cssVars || {};
+  const rootStyle = document.documentElement?.style;
+
+  let nextAccent = '#38BDF8';
+  let nextSub = '#0284C7';
+
+  for (const key of DYNAMIC_THEME_VAR_KEYS) {
+    const raw0 = vars0[key] || '#38BDF8';
+    const raw1 = vars1[key] || '#38BDF8';
+    const c0 = parseCssColorRgba(raw0);
+    const c1 = parseCssColorRgba(raw1);
+    const forceRgba = raw0.startsWith('rgba') || raw1.startsWith('rgba');
+    const blended = formatInterpolatedColor(c0, c1, ease, forceRgba);
+    if (rootStyle) rootStyle.setProperty(key, blended);
+    if (key === '--ui-accent') nextAccent = blended;
+    if (key === '--ui-accent-sub') nextSub = blended;
+  }
+
+  globeRuntime.accent = nextAccent;
+  globeRuntime.sub = nextSub;
+}
+
+function tickInfinityThemeCycle(now) {
+  if (!infinityThemeCycleRuntime.active) {
+    infinityThemeCycleRuntime.rafId = null;
+    return;
+  }
+  const minInterval = globeRuntime.lowQuality ? 80 : 16;
+  if (now - infinityThemeCycleRuntime.lastApplyTime >= minInterval) {
+    infinityThemeCycleRuntime.lastApplyTime = now;
+    applyInterpolatedInfinityTheme(now);
+  }
+  infinityThemeCycleRuntime.rafId = requestAnimationFrame(tickInfinityThemeCycle);
+}
+
+function stopInfinityThemeCycle() {
+  infinityThemeCycleRuntime.active = false;
+  if (infinityThemeCycleRuntime.rafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(infinityThemeCycleRuntime.rafId);
+  }
+  infinityThemeCycleRuntime.rafId = null;
+}
+
+function startInfinityThemeCycle() {
+  if (infinityThemeCycleRuntime.active) return;
+  infinityThemeCycleRuntime.active = true;
+  if (!infinityThemeCycleRuntime.startTime) {
+    infinityThemeCycleRuntime.startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+  infinityThemeCycleRuntime.lastApplyTime = 0;
+  applyInterpolatedInfinityTheme(typeof performance !== 'undefined' ? performance.now() : Date.now());
+  if (typeof requestAnimationFrame === 'function') {
+    infinityThemeCycleRuntime.rafId = requestAnimationFrame(tickInfinityThemeCycle);
+  }
+}
+
 /**
  * 選択中の UI テーマを CSS 変数および地球儀背景配色へ適用する
  */
@@ -643,6 +785,19 @@ export function applyProfileUiTheme(profile = null) {
   const theme = getUiThemeById(prof?.selectedThemeId || 'theme_00');
   const canUse = !theme.requiresOvercap || (prof?.rankOvercapUnlocked && rankInfo.rank >= theme.requiredRank);
   const resolved = canUse ? theme : getUiThemeById('theme_00');
+  const prevLow = globeRuntime.lowQuality;
+  globeRuntime.lowQuality = prof?.renderQuality === 'lite';
+  setEuclidAvatarLiteMode(globeRuntime.lowQuality);
+  if (prevLow !== globeRuntime.lowQuality && globeRuntime.initialized) {
+    resizeGlobeCanvas();
+  }
+
+  if (resolved?.isDynamicCycle || resolved?.id === 'theme_10') {
+    startInfinityThemeCycle();
+    return;
+  }
+
+  stopInfinityThemeCycle();
   const rootStyle = document.documentElement?.style;
   if (rootStyle && resolved?.cssVars) {
     for (const [varName, value] of Object.entries(resolved.cssVars)) {
@@ -651,12 +806,6 @@ export function applyProfileUiTheme(profile = null) {
   }
   globeRuntime.accent = resolved?.cssVars?.['--ui-accent'] || '#38BDF8';
   globeRuntime.sub = resolved?.cssVars?.['--ui-accent-sub'] || '#0284C7';
-  const prevLow = globeRuntime.lowQuality;
-  globeRuntime.lowQuality = prof?.renderQuality === 'lite';
-  setEuclidAvatarLiteMode(globeRuntime.lowQuality);
-  if (prevLow !== globeRuntime.lowQuality && globeRuntime.initialized) {
-    resizeGlobeCanvas();
-  }
 }
 
 export function isFreeplayModeActive() {
@@ -666,10 +815,424 @@ export function isFreeplayModeActive() {
 /**
  * メタ画面（ホーム／依頼選択／ブリーフィング／アーカイブ／プロフィール／リザルト／報酬）と共通地球儀背景をすべて閉じる
  */
+// ============================================================================
+// ランク30以上エンドコンテンツ：クォンタム・マンダラ 3Dネオン勲章レンダラー
+// ============================================================================
+
+const MEDAL_GLOW_INTENSITY = 0.25;
+
+const MEDAL_TIER_DEFS = [
+  { key: 'm1',     index: 0, label: '1分',        rankLabel: 'rank1',   fullLabel: 'ランク1分勲章',   pts: 1,   accent: '#fbbf24', hex: 0xffa826, secHex: 0xffdf80 },
+  { key: 'm10',    index: 1, label: '10分',       rankLabel: 'rank10',  fullLabel: 'ランク10分勲章',  pts: 10,  accent: '#e2e8f0', hex: 0xdceeff, secHex: 0x7dd3fc },
+  { key: 'm50',    index: 2, label: '50分',       rankLabel: 'rank50',  fullLabel: 'ランク50分勲章',  pts: 50,  accent: '#34d399', hex: 0x10f5a0, secHex: 0xa7f3d0 },
+  { key: 'm100',   index: 3, label: '100分',      rankLabel: 'rank100', fullLabel: 'ランク100分勲章', pts: 100, accent: '#38bdf8', hex: 0x26c6ff, secHex: 0x93c5fd },
+  { key: 'm200',   index: 4, label: '200分',      rankLabel: 'rank200', fullLabel: 'ランク200分勲章', pts: 200, accent: '#c084fc', hex: 0xc46eff, secHex: 0xf0abfc },
+  { key: 'm500',   index: 5, label: '500分',      rankLabel: 'rank500', fullLabel: 'ランク500分勲章', pts: 500, accent: '#facc15', hex: 0xffe026, secHex: 0xfb923c },
+  { key: 'master', index: 6, label: 'MASTER 999', rankLabel: 'rank999', fullLabel: 'マスター勲章',    pts: 999, accent: '#f43f5e', hex: 0xff3b7f, secHex: 0x38bdf8 },
+];
+
+const MEDAL_TIER_BY_KEY = Object.fromEntries(MEDAL_TIER_DEFS.map((t) => [t.key, t]));
+const MEDAL_DISPLAY_ORDER = ['master', 'm500', 'm200', 'm100', 'm50', 'm10', 'm1'];
+
+function computeMedalGlowParams(intensity, bloomEnabled) {
+  const t = Math.max(0, Math.min(3, intensity)) / 3.0;
+  return {
+    bloomStrength: bloomEnabled ? (t * 2.8) : 0.0,
+    bloomRadius: 0.25 + t * 0.70,
+    bloomThreshold: Math.max(0.04, 0.45 - t * 0.40),
+    hdrScale: 1.0 + t * 2.8,
+    haloOpacity: Math.min(1.0, t * 1.15),
+    haloScaleMult: 0.75 + t * 0.65,
+  };
+}
+
+function decomposeMedalRank(rank) {
+  const r = Math.max(1, Math.floor(Number(rank) || 1));
+  const pts = r;
+  const counts = {
+    master: r >= 999 ? 1 : 0,
+    m500: 0,
+    m200: 0,
+    m100: 0,
+    m50: 0,
+    m10: 0,
+    m1: 0,
+  };
+
+  // ランク999時は MASTER 999 勲章1個のみ表示
+  if (r >= 999) {
+    return { active: true, pts, counts, list: ['master'] };
+  }
+
+  let rem = pts;
+  counts.m500 = Math.floor(rem / 500); rem %= 500;
+  counts.m200 = Math.floor(rem / 200); rem %= 200;
+  counts.m100 = Math.floor(rem / 100); rem %= 100;
+  counts.m50  = Math.floor(rem / 50);  rem %= 50;
+  counts.m10  = Math.floor(rem / 10);  rem %= 10;
+  counts.m1   = rem;
+
+  const list = [];
+  MEDAL_DISPLAY_ORDER.forEach((key) => {
+    for (let i = 0; i < counts[key]; i++) list.push(key);
+  });
+  return { active: true, pts, counts, list };
+}
+
+let sharedMedalHaloTexture = null;
+function getMedalHaloTexture() {
+  if (sharedMedalHaloTexture) return sharedMedalHaloTexture;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.25, 'rgba(255, 255, 255, 0.65)');
+  grad.addColorStop(0.6, 'rgba(255, 255, 255, 0.18)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  sharedMedalHaloTexture = tex;
+  return tex;
+}
+
+function buildQuantumMandalaMedal3D(tierKey, phaseOffset, glow) {
+  const tier = MEDAL_TIER_BY_KEY[tierKey] || MEDAL_TIER_DEFS[0];
+  const tIdx = tier.index;
+  const c1 = tier.hex;
+  const c2 = tier.secHex;
+  const cWhite = 0xffffff;
+
+  const root = new THREE.Group();
+  root.userData = {
+    tierKey,
+    phaseOffset,
+    subSpinners: [],
+    spinY: 1.15 + tIdx * 0.12,
+    wobbleX: 0.24,
+    wobbleZ: 0.14,
+    bobAmp: 0.055,
+    bobFreq: 2.2,
+  };
+
+  const addHalo = (colorHex, baseScale, baseOpacity) => {
+    const mat = new THREE.SpriteMaterial({
+      map: getMedalHaloTexture(),
+      color: new THREE.Color(colorHex),
+      transparent: true,
+      opacity: baseOpacity * glow.haloOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    const s = baseScale * glow.haloScaleMult;
+    sprite.scale.set(s, s, 1);
+    sprite.position.z = -0.35;
+    root.add(sprite);
+  };
+
+  addHalo(c1, 1.45 + tIdx * 0.14, 0.44 + tIdx * 0.05);
+  if (tIdx === 6) {
+    addHalo(c2, 2.35, 0.45);
+  }
+
+  const addPetalMesh = (parent, geometry, colorHex, fillOpacity = 0.26, edgeMult = 1.4, fillMult = 0.65) => {
+    const holder = new THREE.Group();
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colorHex).multiplyScalar(fillMult * glow.hdrScale),
+      transparent: true,
+      opacity: fillOpacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    holder.add(new THREE.Mesh(geometry, fillMat));
+
+    const edges = new THREE.EdgesGeometry(geometry, 12);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(colorHex).multiplyScalar(edgeMult * glow.hdrScale),
+      transparent: true,
+      opacity: 0.96,
+    });
+    holder.add(new THREE.LineSegments(edges, lineMat));
+    parent.add(holder);
+    return holder;
+  };
+
+  const body = new THREE.Group();
+  root.add(body);
+
+  // Pattern 10: クォンタム・マンダラ（多層回転幾何学花弁＋コア）
+  const petals = [3, 6, 8, 6, 8, 12, 12][tIdx];
+  const layers = Math.min(4, 1 + Math.floor(tIdx / 2));
+
+  for (let l = 0; l < layers; l++) {
+    const layerGroup = new THREE.Group();
+    const r = 0.58 - l * 0.11;
+    const pCount = Math.max(3, petals - l * 2);
+    const col = l % 2 === 0 ? c1 : c2;
+
+    for (let p = 0; p < pCount; p++) {
+      const a = (p / pCount) * Math.PI * 2;
+      const petal = addPetalMesh(layerGroup, new THREE.OctahedronGeometry(r * 0.42), col, 0.26, 1.4, 0.65);
+      petal.scale.set(0.55, 1.15, 0.35);
+      petal.position.set(Math.cos(a) * r, Math.sin(a) * r, (l - layers * 0.5) * 0.08);
+      petal.rotation.z = a - Math.PI / 2;
+    }
+    body.add(layerGroup);
+    root.userData.subSpinners.push({
+      obj: layerGroup,
+      rx: 0,
+      ry: 0,
+      rz: (l % 2 === 0 ? 1 : -1) * (1.2 + l * 0.55),
+    });
+  }
+
+  const centerCore = addPetalMesh(
+    body,
+    new THREE.OctahedronGeometry(0.20),
+    tIdx === 6 ? cWhite : c2,
+    0.6,
+    1.65,
+    0.85
+  );
+  root.userData.subSpinners.push({ obj: centerCore, rx: 1.8, ry: 2.2, rz: 1.4 });
+
+  return root;
+}
+
+const headerMedalRuntime = {
+  initialized: false,
+  running: false,
+  rafId: null,
+  canvas: null,
+  scene: null,
+  camera: null,
+  renderer: null,
+  composer: null,
+  renderPass: null,
+  bloomPass: null,
+  outputPass: null,
+  medals: [],
+  signature: '',
+  lastW: 0,
+  lastH: 0,
+  startTime: 0,
+  prevTime: 0,
+};
+
+function initHeaderMedalViewport() {
+  if (headerMedalRuntime.initialized) return true;
+  const canvas = $('header-medal-canvas');
+  if (!canvas) return false;
+
+  const scene = new THREE.Scene();
+  scene.background = null;
+
+  const camera = new THREE.OrthographicCamera(-2, 2, 1, -1, 0.1, 30);
+  camera.position.set(0, 0, 10);
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.02;
+
+  const glow = computeMedalGlowParams(MEDAL_GLOW_INTENSITY, !globeRuntime.lowQuality);
+  const composer = new EffectComposer(renderer);
+  const renderPass = new RenderPass(scene, camera);
+  renderPass.clearAlpha = 0;
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight)),
+    glow.bloomStrength,
+    glow.bloomRadius,
+    glow.bloomThreshold
+  );
+  const outputPass = new OutputPass();
+
+  composer.addPass(renderPass);
+  composer.addPass(bloomPass);
+  composer.addPass(outputPass);
+
+  Object.assign(headerMedalRuntime, {
+    initialized: true,
+    canvas,
+    scene,
+    camera,
+    renderer,
+    composer,
+    renderPass,
+    bloomPass,
+    outputPass,
+  });
+  return true;
+}
+
+function clearHeaderMedals() {
+  if (!headerMedalRuntime.scene) return;
+  headerMedalRuntime.medals.forEach((m) => {
+    headerMedalRuntime.scene.remove(m);
+    m.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+  });
+  headerMedalRuntime.medals = [];
+}
+
+function layoutHeaderMedals() {
+  const count = headerMedalRuntime.medals.length;
+  if (count === 0 || !headerMedalRuntime.camera) return;
+
+  const spacing = count > 14 ? 1.42 : count > 9 ? 1.56 : 1.72;
+  const scale = count > 14 ? 0.74 : count > 9 ? 0.84 : 0.94;
+  const totalSpan = (count - 1) * spacing;
+
+  headerMedalRuntime.medals.forEach((m, i) => {
+    m.position.set(-totalSpan * 0.5 + i * spacing, 0, 0);
+    m.scale.setScalar(scale);
+  });
+
+  const halfH = 1.15;
+  const aspect = Math.max(0.1, (headerMedalRuntime.lastW || 240) / Math.max(1, headerMedalRuntime.lastH || 50));
+  const minHalfW = totalSpan * 0.5 + 1.15;
+  const halfW = Math.max(halfH * aspect, minHalfW);
+
+  headerMedalRuntime.camera.left = -halfW;
+  headerMedalRuntime.camera.right = halfW;
+  headerMedalRuntime.camera.top = halfH;
+  headerMedalRuntime.camera.bottom = -halfH;
+  headerMedalRuntime.camera.updateProjectionMatrix();
+}
+
+function resizeHeaderMedalIfNeeded() {
+  const canvas = headerMedalRuntime.canvas;
+  const parent = canvas?.parentElement;
+  if (!parent || !headerMedalRuntime.renderer) return;
+  const w = Math.max(1, Math.floor(parent.clientWidth));
+  const h = Math.max(1, Math.floor(parent.clientHeight));
+  if (w !== headerMedalRuntime.lastW || h !== headerMedalRuntime.lastH) {
+    headerMedalRuntime.lastW = w;
+    headerMedalRuntime.lastH = h;
+    headerMedalRuntime.renderer.setSize(w, h, false);
+    headerMedalRuntime.composer.setSize(w, h);
+    headerMedalRuntime.bloomPass.setSize(w, h);
+    layoutHeaderMedals();
+  }
+}
+
+function renderHeaderMedalFrame(now) {
+  if (!headerMedalRuntime.running) return;
+  resizeHeaderMedalIfNeeded();
+
+  const dt = Math.min(0.05, Math.max(0.001, (now - (headerMedalRuntime.prevTime || now)) / 1000));
+  const elapsed = (now - headerMedalRuntime.startTime) / 1000;
+  headerMedalRuntime.prevTime = now;
+
+  headerMedalRuntime.medals.forEach((m) => {
+    const ud = m.userData;
+    const t = elapsed + ud.phaseOffset;
+    const body = m.children[m.children.length - 1];
+    if (body) {
+      body.rotation.y += dt * ud.spinY;
+      body.rotation.x = Math.sin(t * 1.4) * ud.wobbleX;
+      body.rotation.z = Math.cos(t * 1.1) * ud.wobbleZ;
+      body.position.y = Math.sin(t * ud.bobFreq) * ud.bobAmp;
+    }
+    ud.subSpinners.forEach((sub) => {
+      sub.obj.rotation.x += dt * sub.rx;
+      sub.obj.rotation.y += dt * sub.ry;
+      sub.obj.rotation.z += dt * sub.rz;
+    });
+  });
+
+  // 背景を完全透過にしてヘッダー上へ直接浮かせるため alpha 対応の直接描画を使用
+  headerMedalRuntime.renderer.render(headerMedalRuntime.scene, headerMedalRuntime.camera);
+
+  headerMedalRuntime.rafId = requestAnimationFrame(renderHeaderMedalFrame);
+}
+
+function stopHeaderMedalLoop() {
+  headerMedalRuntime.running = false;
+  if (headerMedalRuntime.rafId !== null) {
+    cancelAnimationFrame(headerMedalRuntime.rafId);
+    headerMedalRuntime.rafId = null;
+  }
+  const tip = $('medal-tooltip');
+  if (tip) tip.classList.remove('visible');
+}
+
+function startHeaderMedalLoop() {
+  if (headerMedalRuntime.running) return;
+  headerMedalRuntime.running = true;
+  headerMedalRuntime.startTime = performance.now();
+  headerMedalRuntime.prevTime = headerMedalRuntime.startTime;
+  headerMedalRuntime.rafId = requestAnimationFrame(renderHeaderMedalFrame);
+}
+
+function syncHeaderRankMedal(rank) {
+  const trayEl = $('home-rank-medal');
+  const tipEl = $('medal-tooltip');
+  if (!trayEl) return;
+
+  const info = decomposeMedalRank(rank);
+  if (!info.active || info.list.length === 0) {
+    trayEl.style.display = 'none';
+    if (tipEl) tipEl.classList.remove('visible');
+    stopHeaderMedalLoop();
+    return;
+  }
+
+  trayEl.style.display = 'flex';
+  const wrapEl = $('header-medal-canvas-wrap');
+  if (wrapEl) {
+    const targetW = info.list.length === 1
+      ? 48
+      : Math.min(780, Math.max(54, info.list.length * 34 + 12));
+    wrapEl.style.width = targetW + 'px';
+  }
+
+  // 個別勲章ホバー判定用に現在の勲章キー配列を保持
+  headerMedalRuntime.currentList = [...info.list];
+
+  if (!initHeaderMedalViewport()) return;
+
+  const bloomEnabled = !globeRuntime.lowQuality;
+  const glow = computeMedalGlowParams(MEDAL_GLOW_INTENSITY, bloomEnabled);
+  headerMedalRuntime.bloomPass.strength = glow.bloomStrength;
+  headerMedalRuntime.bloomPass.radius = glow.bloomRadius;
+  headerMedalRuntime.bloomPass.threshold = glow.bloomThreshold;
+
+  const nextSig = rank + ':' + (bloomEnabled ? 'std' : 'lite') + ':' + info.list.join(',');
+  if (headerMedalRuntime.signature !== nextSig) {
+    headerMedalRuntime.signature = nextSig;
+    clearHeaderMedals();
+    info.list.forEach((key, idx) => {
+      const mesh = buildQuantumMandalaMedal3D(key, idx * 0.65, glow);
+      headerMedalRuntime.scene.add(mesh);
+      headerMedalRuntime.medals.push(mesh);
+    });
+    headerMedalRuntime.lastW = 0;
+    headerMedalRuntime.lastH = 0;
+  }
+
+  resizeHeaderMedalIfNeeded();
+  startHeaderMedalLoop();
+}
+
 export function closeMetaScreens() {
   hideKwTooltip();
   setScreenDisplay('home-screen', 'none');
   setScreenDisplay('home-system-modal', 'none');
+  setScreenDisplay('confirm-sim-start-modal', 'none');
   setScreenDisplay('contract-select-screen', 'none');
   setScreenDisplay('briefing-screen', 'none');
   setScreenDisplay('codex-screen', 'none');
@@ -678,6 +1241,7 @@ export function closeMetaScreens() {
   setScreenDisplay('run-result-screen', 'none');
   setScreenDisplay('run-reward-screen', 'none');
   setMetaHubBgVisible(false);
+  stopHeaderMedalLoop();
 }
 
 /**
@@ -702,6 +1266,7 @@ export function openHomeScreen() {
   playBgm('home');
   setScreenDisplay('title-screen', 'none');
   setScreenDisplay('home-system-modal', 'none');
+  setScreenDisplay('confirm-sim-start-modal', 'none');
   setScreenDisplay('contract-select-screen', 'none');
   setScreenDisplay('briefing-screen', 'none');
   setScreenDisplay('codex-screen', 'none');
@@ -786,6 +1351,7 @@ export function openBriefingScreen() {
   setScreenDisplay('briefing-screen', 'flex');
   const activeCand = contractCandidates[selectedContractIdx] || contractCandidates[0];
   const briefRankInfo = getProfileRankInfo(profile);
+  triggerPlayGuideEvents('on_first_support_briefing');
   showEuclidMessage(
     'briefing_support',
     {
@@ -835,18 +1401,15 @@ function renderHomeScreen() {
   }
 
   const savedRun = loadRunFromStorage();
+  const runSummary = summarizeRunSave(savedRun);
   const btnContinue = $('btn-continue');
   const continuePill = $('home-continue-pill');
   let resumeDesc = '中断中の作戦データをただちに再開します。';
   if (btnContinue) {
-    btnContinue.style.display = savedRun ? 'block' : 'none';
-    if (savedRun) {
-      const diffNum = savedRun.state?.runDifficulty ?? 1;
-      const diffCfg = getDifficultyConfig(diffNum);
-      const floor = savedRun.state?.currentMapFloor || 1;
-      const resumeCode = `${diffCfg?.code || 'SEC-01'} / ${floor}F`;
-      if (continuePill) continuePill.textContent = resumeCode;
-      resumeDesc = `中断中の作戦データ（${resumeCode}）を検出しました。クリックすると、ただちに作戦を再開します。`;
+    btnContinue.style.display = runSummary ? 'block' : 'none';
+    if (runSummary) {
+      if (continuePill) continuePill.textContent = runSummary.label;
+      resumeDesc = `中断中の作戦データ（${runSummary.label}）を検出しました。クリックすると、ただちに作戦を再開します。`;
     }
   }
 
@@ -902,7 +1465,7 @@ function renderHomeScreen() {
       statusTag: 'ACHIEVEMENT',
     },
     'home-system-btn': {
-      text: 'BGM・SE音量の調整、セーブデータの書き出し／読み込み（JSON）、軽量描画（Lite）モードの設定を行います。',
+      text: 'BGM・SE音量の調整、セーブデータ（プロフィール・中断データ）のJSON書き出し／読み込み、軽量描画（Lite）モードの設定を行います。',
       expression: 'NORMAL',
       statusTag: 'CONFIG',
     },
@@ -933,6 +1496,8 @@ function renderHomeScreen() {
 
   const chkLite = $('chk-home-lite-mode');
   if (chkLite) chkLite.checked = profile.renderQuality === 'lite';
+  syncPlayGuideControlsUI();
+  syncHeaderRankMedal(rankInfo.rank);
 }
 
 function getRankTableEntry(rankNum) {
@@ -1005,7 +1570,7 @@ function generateContractCandidates() {
     [cityPool[i], cityPool[j]] = [cityPool[j], cityPool[i]];
   }
 
-contractCandidates = slots.map((slot, idx) => {
+  contractCandidates = slots.map((slot, idx) => {
     const mapSeed = Math.max(1, Math.floor(localRng() * 2147483645));
     const slotRng = createLocalRng(mapSeed ^ (idx * 7919));
 
@@ -1115,38 +1680,6 @@ function pickBossRulesDeterministic(diffCfg, rng) {
   return picked;
 }
 
-function renderBossRuleChipsHtml(bossRules) {
-  if (!bossRules || bossRules.length === 0) {
-    return '<span class="briefing-mini-badge">ボス特殊条件なし</span>';
-  }
-  return bossRules.map((r) => {
-    const rankStr = r['危険度ランク'] || '低';
-    const dc = DANGER_RANK_CONFIG.find((d) => d.rank === rankStr);
-    const hex = dc?.badgeHex || '#fbbf24';
-    const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
-    const tipTitle = `${r['ルール名']}（危険度：${rankStr}）`;
-    const tipDesc = `${r['説明文']}${multText ? `\n[${multText}]` : ''}`;
-    return `<span class="briefing-mini-badge boss-rule-chip" tabindex="0" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}">${r['ルール名']} (${rankStr})</span>`;
-  }).join('');
-}
-
-
-      const getStars = (diff, color) => {
-        const starChar = '★';
-        const emptyStarChar = '☆';
-        const totalStars = 10;
-        const filled = starChar.repeat(Math.min(10, diff));
-        const empty = emptyStarChar.repeat(Math.max(0, totalStars - diff));
-        return `<span style="color:${color}; letter-spacing:-2px; margin-right:4px;">${filled}</span><span style="color:rgba(255,255,255,0.2); letter-spacing:-2px; margin-right:4px;">${empty}</span>`;
-      };
-    
-function getDifficultyStarsHtml(diff, color) {
-  const count = Math.max(1, Math.min(10, Number(diff) || 1));
-  const filled = '★'.repeat(count);
-  const empty = '☆'.repeat(10 - count);
-  return `<span style="color:${color};letter-spacing:-2px;margin-right:4px;">${filled}</span><span style="color:rgba(255,255,255,0.22);letter-spacing:-2px;margin-right:5px;">${empty}</span>`;
-}
-
 function renderContractSelectScreen() {
   if (!contractCandidates.length) generateContractCandidates();
   const dock = $('contract-mission-dock');
@@ -1184,37 +1717,9 @@ function renderContractSelectScreen() {
   const hud = $('contract-target-hud');
   if (active && hud) {
     hud.style.borderColor = active.pinColor;
-    const tagEl = $('contract-target-tag');
-    if (tagEl) {
-      tagEl.textContent = `TARGET LOCKED // ${active.diffCfg?.code || 'SEC-01'} (${active.categoryLabel})`;
-      tagEl.style.color = active.pinColor;
-    }
-    const titleEl = $('contract-target-title');
-    if (titleEl) titleEl.textContent = active.contract.title;
-
-    const metaEl = $('contract-target-meta');
-    if (metaEl) {
-      metaEl.innerHTML = `
-        <div class="t-line"><strong>依頼主:</strong> ${active.contract.client} // ${active.city}</div>
-        <div class="t-line"><strong>環境ルール:</strong> <span style="color:#fde047">${active.totalFloors}</span>F / ボスHP <span style="color:#fde047">${active.diffCfg?.bossBaseHp || 7}</span></div>
-        <div class="t-line"><strong>想定報酬:</strong> <span style="color:#fde047">+${active.expectedXp} XP</span>${active.bonusCr > 0 ? ` / 契約資金 +${active.bonusCr} CR` : ''}</div>
-        <div class="t-desc">${active.contract.desc}</div>
-      `;
-    }
-
-    const rulesEl = $('contract-target-rules');
-    if (rulesEl) {
-      rulesEl.innerHTML = `
-        <div class="t-rules-label">ボス特殊条件（タップ／ホバーで詳細表示）</div>
-        <div class="briefing-badge-row">${renderBossRuleChipsHtml(active.bossRules)}</div>
-      `;
-    }
-
-    const coordEl = $('contract-target-coord');
-    if (coordEl) {
-      const ns = active.lat >= 0 ? 'N' : 'S';
-      const ew = active.lon >= 0 ? 'E' : 'W';
-      coordEl.textContent = `SECTOR: ${active.city} (${Math.abs(active.lat).toFixed(1)}°${ns}, ${Math.abs(active.lon).toFixed(1)}°${ew}) // SEED ${active.mapSeed}`;
+    const detailBody = $('contract-target-detail-body');
+    if (detailBody) {
+      detailBody.innerHTML = renderContractDetailHtml(active, { mode: 'briefing' });
     }
   }
 }
@@ -1322,7 +1827,7 @@ function renderBriefingScreen() {
       `;
       if (!disabled) {
         card.onclick = () => {
-          playClickSound();
+          playSupportUpgradeToggleSound();
           if (isSelected) {
             selectedUpgradeIds = selectedUpgradeIds.filter((id) => id !== up.id);
           } else {
@@ -1371,6 +1876,54 @@ function renderBriefingScreen() {
   }
 }
 
+/**
+ * JSONテキストを解析・検証し、確認モーダル（#confirm-import-modal）を表示する共通エントリーポイント
+ */
+export function requestSaveImportWithConfirm(rawText, { source = 'home', onImported = null } = {}) {
+  const res = parseAndValidateSaveJson(rawText);
+  if (!res.valid) {
+    playErrorSound();
+    showToast(`セーブ読み込み失敗: ${res.error}`);
+    return false;
+  }
+
+  pendingImportContext = {
+    bundleData: res.data,
+    runWarning: res.runWarning || null,
+    source,
+    onImported,
+  };
+
+  const descEl = $('confirm-import-desc');
+  if (descEl) {
+    const rankInfo = getProfileRankInfo(res.data.profile);
+    const importRunInfo = summarizeRunSave(res.data.run);
+    const existingRunInfo = summarizeRunSave(loadRunFromStorage());
+    const lines = [];
+
+    if (importRunInfo) {
+      lines.push(`読込データ: RANK ${rankInfo.rank}（XP ${rankInfo.currentXp}）＋ 中断データ（${importRunInfo.label}）`);
+    } else {
+      lines.push(`読込データ: RANK ${rankInfo.rank}（XP ${rankInfo.currentXp}）（中断データなし）`);
+    }
+
+    if (res.runWarning) {
+      lines.push(`※同梱されていた中断データは非互換または破損のため除外し、プロフィールのみ復元します（${res.runWarning}）`);
+    }
+
+    if (existingRunInfo) {
+      lines.push(`※現在ブラウザに保存されている中断データ（${existingRunInfo.label}）は上書きされます。`);
+    } else {
+      lines.push('現在のブラウザ内のセーブデータは読み込んだJSONデータで上書きされます。');
+    }
+
+    descEl.innerHTML = lines.map((l) => escapeHtmlSimple(l)).join('<br>');
+  }
+
+  setScreenDisplay('confirm-import-modal', 'flex');
+  return true;
+}
+
 function bindHomeListeners() {
   const homeTitleModal = $('confirm-home-title-modal');
   $('home-back-title-btn')?.addEventListener('click', () => {
@@ -1410,7 +1963,8 @@ function bindHomeListeners() {
     openContractSelectScreen({ regenerate: contractCandidates.length === 0 });
   });
 
-  $('home-sim-test-btn')?.addEventListener('click', () => {
+  const simStartModal = $('confirm-sim-start-modal');
+  const launchSimTest = () => {
     unlockAudio();
     playSelectSound();
     const mapSeed = (Date.now() ^ Math.floor(Math.random() * 1e9)) % 2147483645 || 77777;
@@ -1426,6 +1980,28 @@ function bindHomeListeners() {
       contractXpMult: 1,
       freeplay: false,
     });
+  };
+  $('home-sim-test-btn')?.addEventListener('click', () => {
+    playSelectSound();
+    if (simStartModal) {
+      simStartModal.style.display = 'flex';
+    } else {
+      launchSimTest();
+    }
+  });
+  $('confirm-sim-start-cancel')?.addEventListener('click', () => {
+    playClickSound();
+    if (simStartModal) simStartModal.style.display = 'none';
+  });
+  simStartModal?.addEventListener('click', (e) => {
+    if (e.target === simStartModal) {
+      playClickSound();
+      simStartModal.style.display = 'none';
+    }
+  });
+  $('confirm-sim-start-ok')?.addEventListener('click', () => {
+    if (simStartModal) simStartModal.style.display = 'none';
+    launchSimTest();
   });
 
   $('btn-codex')?.addEventListener('click', () => {
@@ -1481,7 +2057,14 @@ function bindHomeListeners() {
     const chkLite = $('chk-home-lite-mode');
     if (chkLite) chkLite.checked = cur.renderQuality === 'lite';
     syncHomeAudioControls(cur);
+    syncPlayGuideControlsUI();
     setScreenDisplay('home-system-modal', 'flex');
+  });
+
+  $('btn-home-play-guide')?.addEventListener('click', () => {
+    playSelectSound();
+    setScreenDisplay('home-system-modal', 'none');
+    openPlayGuideModal();
   });
 
   $('home-bgm-volume')?.addEventListener('input', (e) => {
@@ -1532,6 +2115,69 @@ function bindHomeListeners() {
     }
   });
 
+  // ヘッダー外側下部右側 3Dネオン勲章の個別ホバー・タップツールチップ（rank1 / rank10 / ...）
+  const medalTray = $('home-rank-medal');
+  const medalWrap = $('header-medal-canvas-wrap');
+  const medalTip = $('medal-tooltip');
+  if (medalTray && medalTip) {
+    const resolveHoveredMedalTier = (clientX) => {
+      const list = headerMedalRuntime.currentList || [];
+      if (!list.length || !medalWrap) return null;
+      const rect = medalWrap.getBoundingClientRect();
+      if (rect.width <= 0) return null;
+      if (clientX < rect.left - 4 || clientX > rect.right + 4) return null;
+      const relX = Math.max(0, Math.min(rect.width - 0.001, clientX - rect.left));
+      const idx = Math.min(list.length - 1, Math.floor((relX / rect.width) * list.length));
+      return MEDAL_TIER_BY_KEY[list[idx]] || null;
+    };
+
+    const showMedalRankTip = (tierDef, clientX, clientY) => {
+      if (!tierDef) {
+        medalTip.classList.remove('visible');
+        return;
+      }
+      const ptBadge = $('medal-tooltip-pt-badge');
+      const tipBody = $('medal-tooltip-body');
+      if (ptBadge) {
+        ptBadge.textContent = tierDef.rankLabel;
+        ptBadge.style.color = tierDef.accent;
+        ptBadge.style.borderColor = tierDef.accent;
+      }
+      if (tipBody) {
+        tipBody.innerHTML = '';
+      }
+      const tipW = medalTip.offsetWidth || 104;
+      const tipH = medalTip.offsetHeight || 36;
+      const x = Math.min(window.innerWidth - tipW - 10, clientX + 12);
+      const y = Math.min(window.innerHeight - tipH - 10, clientY + 16);
+      medalTip.style.left = Math.max(10, x) + 'px';
+      medalTip.style.top = Math.max(10, y) + 'px';
+      medalTip.classList.add('visible');
+    };
+
+    medalTray.addEventListener('mousemove', (e) => {
+      const tierDef = resolveHoveredMedalTier(e.clientX);
+      showMedalRankTip(tierDef, e.clientX, e.clientY);
+    });
+    medalTray.addEventListener('mouseleave', () => medalTip.classList.remove('visible'));
+    medalTray.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = medalWrap ? medalWrap.getBoundingClientRect() : medalTray.getBoundingClientRect();
+      const tierDef = resolveHoveredMedalTier(e.clientX) || MEDAL_TIER_BY_KEY[(headerMedalRuntime.currentList || [])[0]] || null;
+      if (!tierDef) return;
+      if (medalTip.classList.contains('visible') && $('medal-tooltip-pt-badge')?.textContent === tierDef.rankLabel) {
+        medalTip.classList.remove('visible');
+      } else {
+        showMedalRankTip(tierDef, e.clientX || (rect.left + rect.width * 0.5), rect.bottom);
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!medalTray.contains(e.target)) {
+        medalTip.classList.remove('visible');
+      }
+    });
+  }
+
   $('home-theme-select')?.addEventListener('change', (e) => {
     const themeId = e.target.value;
     playClickSound();
@@ -1550,13 +2196,16 @@ function bindHomeListeners() {
     metaHooks.setProfile(updated);
     metaHooks.setRenderQuality(mode);
     applyProfileUiTheme(updated);
+    syncHeaderRankMedal(getProfileRankInfo(updated).rank);
     showToast(mode === 'lite' ? '軽量描画モード（Lite）を有効化しました' : '通常描画モード（High）に切り替えました');
   });
 
   $('btn-export-json')?.addEventListener('click', () => {
     playSelectSound();
     const profile = metaHooks.getProfile() || loadProfileFromStorage();
-    const jsonText = exportSaveToJsonString({ profile });
+    const currentRun = loadRunFromStorage();
+    const runSummary = summarizeRunSave(currentRun);
+    const jsonText = exportSaveToJsonString({ profile, runSave: currentRun });
     const blob = new Blob([jsonText], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1564,7 +2213,11 @@ function bindHomeListeners() {
     a.download = `polygolf-save-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('セーブデータを JSON ファイルとして書き出しました');
+    if (runSummary) {
+      showToast(`セーブデータを書き出しました（中断データ: ${runSummary.label} を含む）`);
+    } else {
+      showToast('セーブデータを書き出しました（プロフィールのみ・中断データなし）');
+    }
   });
 
   const fileInput = $('import-json-file-input');
@@ -1580,37 +2233,45 @@ function bindHomeListeners() {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    const res = parseAndValidateSaveJson(text);
-    if (!res.valid) {
-      playErrorSound();
-      showToast(`セーブ読み込み失敗: ${res.error}`);
-      return;
-    }
-    pendingImportBundle = res.data;
-    const descEl = $('confirm-import-desc');
-    if (descEl) {
-      const rankInfo = getProfileRankInfo(res.data.profile);
-      descEl.textContent = `RANK ${rankInfo.rank}（XP ${rankInfo.currentXp}）${res.data.run ? '＋中断ランデータ' : ''}で現在のブラウザ内データを上書きします。`;
-    }
-    setScreenDisplay('confirm-import-modal', 'flex');
+    requestSaveImportWithConfirm(text, { source: 'home' });
   });
 
   $('confirm-import-cancel')?.addEventListener('click', () => {
     playClickSound();
-    pendingImportBundle = null;
+    pendingImportContext = null;
     setScreenDisplay('confirm-import-modal', 'none');
+  });
+
+  $('confirm-import-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('confirm-import-modal')) {
+      playClickSound();
+      pendingImportContext = null;
+      setScreenDisplay('confirm-import-modal', 'none');
+    }
   });
 
   $('confirm-import-ok')?.addEventListener('click', () => {
     playSelectSound();
     setScreenDisplay('confirm-import-modal', 'none');
-    if (!pendingImportBundle) return;
-    const imported = importValidatedSaveBundle(pendingImportBundle);
-    pendingImportBundle = null;
+    if (!pendingImportContext) return;
+    const ctx = pendingImportContext;
+    pendingImportContext = null;
+    const imported = importValidatedSaveBundle(ctx.bundleData);
     contractCandidates = [];
     metaHooks.setProfile(imported.profile);
-    renderHomeScreen();
-    showToast('セーブデータを復元しました');
+    applyProfileUiTheme(imported.profile);
+    if (typeof ctx.onImported === 'function') {
+      ctx.onImported(imported, ctx);
+    } else {
+      renderHomeScreen();
+    }
+    if (imported.runSummary) {
+      showToast(`セーブデータを復元しました（中断データ: ${imported.runSummary.label} を読み込みました）`);
+    } else if (ctx.runWarning) {
+      showToast('プロフィールを復元しました（破損・非互換の中断データは除外されました）');
+    } else {
+      showToast('セーブデータを復元しました（中断データなし）');
+    }
   });
 }
 
@@ -1819,6 +2480,8 @@ function bindContractAndBriefingListeners() {
       mapSeed: active.mapSeed,
       bossRules: active.bossRules,
       contractId: active.contract?.id || null,
+      contractCity: active.city || '',
+      contractCategoryLabel: active.categoryLabel || '',
       bonusCr: active.bonusCr || 0,
       contractXpMult: active.contractXpMult || 1,
       freeplay: false,

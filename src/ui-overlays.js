@@ -5,10 +5,18 @@ import {
   KEYWORD_MASTER,
   STAGE_DATA,
   EUCLID_DIALOGUE_MASTER,
+  PLAY_GUIDE_CATEGORIES,
+  PLAY_GUIDE_ARTICLES,
+  GUIDE_SVGS,
+  DANGER_RANK_CONFIG,
   getDifficultyConfig,
+  getContractFlavorById,
+  getSupportUpgradeById,
+  getSupportCostPt,
 } from './masters.js';
 import {
   loadProfileFromStorage,
+  saveProfileToStorage,
   getProfileRankInfo,
 } from './save-profile.js';
 import {
@@ -26,6 +34,7 @@ import {
   playDamageSound,
   playDestroySound,
   playRewardModalOpenSound,
+  playClickSound,
 } from './audio.js';
 import {
   getSkillCount,
@@ -64,12 +73,18 @@ const overlayHooks = {
   getCardPool: () => CARD_MASTER.filter(c => c['種類'] !== '状態異常'),
   getSkillPool: () => SKILL_MASTER,
   createCyberCardTexture: null,
+  startSupplyCapsuleGuidePreview: null,
+  stopSupplyCapsuleGuidePreview: null,
   getCardDimensions: () => ({ width: 4.32, height: 6.48, depth: 0.18 }),
   getUiCamera: () => null,
   spawnHpHealParticles: null,
   spawnEnergyGainParticles: null,
   spawnRewardCardToDeckOrb: null,
   onEncounter: () => {},
+  onToggleMapPeek: null,
+  onCloseMapPeek: null,
+  getProfile: null,
+  setProfile: null,
 };
 
 let hudSyncDepth = 0;
@@ -85,6 +100,31 @@ function notifyHudSync(channel) {
 
 export function bindUiOverlayHooks(hooks) {
   Object.assign(overlayHooks, hooks);
+}
+
+export function getIconSVG(type, wrapperClass = 'modal-title-icon') {
+  const inlineStyle = wrapperClass === 'modal-title-icon'
+    ? ''
+    : ' style="display:inline-flex;align-items:center;justify-content:center;width:1.05em;height:1.05em;vertical-align:-0.16em;margin-right:5px;flex-shrink:0"';
+  const svgAttrs = 'width="18" height="18" style="width:100%;height:100%;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+  const svgs = {
+    heal: `<svg ${svgAttrs}><path d="M12 21s-6.8-4.35-9.2-8.4C.9 9.4 2.2 5.2 5.9 4.3A5.2 5.2 0 0 1 12 6.7a5.2 5.2 0 0 1 6.1-2.4c3.7.9 5 5.1 3.1 8.3C18.8 16.65 12 21 12 21Z"/><path d="M12 9.5v5M9.5 12h5"/></svg>`,
+    credit: `<svg ${svgAttrs}><circle cx="12" cy="12" r="9"/><path d="M14.5 9a3.5 3.5 0 0 0-5 0c-1 1-.5 2.5 1.5 3s2.5 2 1.5 3a3.5 3.5 0 0 1-5 0"/><line x1="12" y1="6" x2="12" y2="18"/></svg>`,
+    skill: `<svg ${svgAttrs}><path d="M12 2.5l2.35 6.15L20.5 11l-6.15 2.35L12 19.5l-2.35-6.15L3.5 11l6.15-2.35L12 2.5Z"/><path d="M19 3v3M17.5 4.5h3"/><path d="M5 17.5v2.5M3.75 18.75h2.5"/></svg>`,
+    card: `<svg ${svgAttrs}><rect x="7" y="4" width="12" height="16" rx="2"/><path d="M7 7H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1"/><path d="M13 9.5l1.5 2.5-1.5 2.5-1.5-2.5 1.5-2.5Z"/></svg>`,
+    remove: `<svg ${svgAttrs}><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>`,
+    replace: `<svg ${svgAttrs}><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+    retry: `<svg ${svgAttrs}><path d="M3 12a9 9 0 1 0 2.64-6.36"/><polyline points="3 3 3 9 9 9"/></svg>`,
+    retire: `<svg ${svgAttrs}><path d="M4 21V4"/><path d="M4 4h12l-2 4 2 4H4"/></svg>`,
+    save: `<svg ${svgAttrs}><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`,
+    warning: `<svg ${svgAttrs}><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+    turn: `<svg ${svgAttrs}><path d="M6 2h12"/><path d="M6 22h12"/><path d="M8 2v4.5a4 4 0 0 0 1.17 2.83L12 12l2.83-2.67A4 4 0 0 0 16 6.5V2"/><path d="M8 22v-4.5a4 4 0 0 1 1.17-2.83L12 12l2.83 2.67A4 4 0 0 1 16 17.5V22"/></svg>`,
+    tutorial: `<svg ${svgAttrs}><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h6M9 11h4"/></svg>`,
+    deck: `<svg ${svgAttrs}><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`,
+    search: `<svg ${svgAttrs}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+    duplicate: `<svg ${svgAttrs}><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  };
+  return svgs[type] ? `<span class="${wrapperClass}" aria-hidden="true"${inlineStyle}>${svgs[type]}</span>` : '';
 }
 
 export function getRarityLabel(rar) {
@@ -290,18 +330,24 @@ export function updateHPUI(flashType = null) {
   }
 }
 
-export function healHP(amount, silent = false) {
-  if (amount <= 0) {
+export function healHP(amount, silent = false, options = {}) {
+  const allowZeroWithBoost = Boolean(options?.applyBoostOnZero);
+  const boost = getSkillCount(12);
+  const totalHeal = (amount > 0 || (allowZeroWithBoost && amount === 0 && boost > 0))
+    ? (max(0, amount) + boost)
+    : 0;
+  if (totalHeal <= 0) {
     updateHPUI();
     return 0;
   }
-  const boost = getSkillCount(12);
   if (boost > 0) flashSkillHUD(12);
-  const totalHeal = amount + boost;
   const prev = gameState.currentHP;
   gameState.currentHP = min(gameState.maxHP, gameState.currentHP + totalHeal);
   const actual = gameState.currentHP - prev;
   if (actual > 0) {
+    if (!gameState.isTutorialMode && Number(gameState.runDifficulty ?? 1) >= 1) {
+      gameState.runTotalHpHealed = (gameState.runTotalHpHealed || 0) + actual;
+    }
     updateHPUI('heal');
     if (!silent) playHealSound();
   } else {
@@ -540,7 +586,347 @@ export function closeSystemMenu() {
   menuToggleBtn?.setAttribute('aria-expanded', 'false');
 }
 
+export function canShowHeaderMapPeek() {
+  if (gameState.isTutorialMode) return false;
+  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return false;
+  const isNormalMapScreen =
+    Boolean(gameState.isMapMode) &&
+    !gameState.activeShopState &&
+    !gameState.activeRestState &&
+    !gameState.activeEventState;
+  return !isNormalMapScreen;
+}
+
+export function getDifficultyAccentColor(diff) {
+  const lv = Math.max(1, Math.min(10, Math.floor(Number(diff) || 1)));
+  if (lv <= 2) return '#38bdf8';
+  if (lv <= 4) return '#22d3ee';
+  if (lv <= 6) return '#fbbf24';
+  if (lv <= 8) return '#fb923c';
+  return '#f43f5e';
+}
+
+export function getDifficultyStarsHtml(diff, color) {
+  const count = Math.max(1, Math.min(10, Math.floor(Number(diff) || 1)));
+  const resolvedColor = color || getDifficultyAccentColor(count);
+  const filled = '★'.repeat(count);
+  const empty = '☆'.repeat(10 - count);
+  return `<span style="color:${resolvedColor};letter-spacing:-2px;margin-right:4px;">${filled}</span><span style="color:rgba(255,255,255,0.22);letter-spacing:-2px;margin-right:5px;">${empty}</span>`;
+}
+
+export function renderBossRuleChipsHtml(bossRules) {
+  if (!bossRules || bossRules.length === 0) {
+    return '<span class="briefing-mini-badge">ボス特殊条件なし</span>';
+  }
+  return bossRules.map((r) => {
+    const rankStr = r['危険度ランク'] || '低';
+    const dc = DANGER_RANK_CONFIG.find((d) => d.rank === rankStr);
+    const hex = dc?.badgeHex || '#fbbf24';
+    const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+    const ruleName = r['ルール名'] || r.name || r.id || '特殊条件';
+    const ruleDesc = r['説明文'] || r.desc || '';
+    const tipTitle = `${ruleName}（危険度：${rankStr}）`;
+    const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
+    return `<span class="briefing-mini-badge boss-rule-chip" tabindex="0" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}">${ruleName} (${rankStr})</span>`;
+  }).join('');
+}
+
+/**
+ * 依頼詳細パネルの共通HTMLを生成する（ブリーフィング Step 1 右パネル / ラン中ヘッダーポップアップ共用）
+ * @param {object} data
+ * @param {{ mode?: 'briefing' | 'in_run' }} [options]
+ */
+export function renderContractDetailHtml(data, { mode = 'briefing' } = {}) {
+  const isInRun = mode === 'in_run';
+  const diff = Math.max(1, Math.min(10, Math.floor(Number(data?.difficulty) || 1)));
+  const diffCfg = data?.diffCfg || getDifficultyConfig(diff);
+  const code = diffCfg?.code || `SEC-${String(diff).padStart(2, '0')}`;
+  const pinColor = data?.pinColor || getDifficultyAccentColor(diff);
+  const categoryLabel = data?.categoryLabel || '';
+  const contract = data?.contract || null;
+  const title = contract?.title || diffCfg?.envRuleName || `標準依頼 (${code})`;
+  const client = contract?.client || '総合セキュリティ管制局';
+  const city = data?.city || '';
+  const desc = contract?.desc || diffCfg?.envRuleDesc || '';
+  const totalFloors = Math.max(1, Math.floor(Number(data?.totalFloors || diffCfg?.totalFloors) || 12));
+  const currentFloor = Math.max(1, Math.floor(Number(data?.currentFloor) || 1));
+  const bossBaseHp = Math.max(1, Math.floor(Number(diffCfg?.bossBaseHp) || 7));
+  const bossRules = Array.isArray(data?.bossRules) ? data.bossRules : [];
+  const bonusCr = Math.max(0, Math.floor(Number(data?.bonusCr) || 0));
+  const contractXpMult = Number.isFinite(Number(data?.contractXpMult)) && Number(data?.contractXpMult) > 0
+    ? Number(data.contractXpMult)
+    : 1;
+  const baseClearXp = Math.max(0, Math.floor(Number(diffCfg?.baseClearXp) || 0));
+
+  if (!isInRun) {
+    const expectedXp = Math.max(0, Math.floor(Number(data?.expectedXp) || 0));
+    const lat = Number(data?.lat);
+    const lon = Number(data?.lon);
+    const hasCoord = Number.isFinite(lat) && Number.isFinite(lon);
+    const coordText = hasCoord
+      ? `SECTOR: ${city || 'UNKNOWN'} (${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}) // SEED ${data?.mapSeed ?? '--'}`
+      : `SEED ${data?.mapSeed ?? '--'}`;
+    return `
+      <div class="contract-target-tag" id="contract-target-tag" style="color:${pinColor}">TARGET LOCKED // ${code}${categoryLabel ? ` (${categoryLabel})` : ''}</div>
+      <h3 class="contract-target-title" id="contract-target-title">${title}</h3>
+      <div class="contract-target-meta" id="contract-target-meta">
+        <div class="t-line"><strong>依頼主:</strong> ${client}${city ? ` // ${city}` : ''}</div>
+        <div class="t-line"><strong>環境ルール:</strong> <span style="color:#fde047">${totalFloors}</span>F / ボスHP <span style="color:#fde047">${bossBaseHp}</span></div>
+        <div class="t-line"><strong>想定報酬:</strong> <span style="color:#fde047">+${expectedXp} XP</span>${bonusCr > 0 ? ` / 契約資金 +${bonusCr} CR` : ''}</div>
+        ${desc ? `<div class="t-desc">${desc}</div>` : ''}
+      </div>
+      <div class="contract-target-rules" id="contract-target-rules">
+        <div class="t-rules-label">ボス特殊条件（タップ／ホバーで詳細表示）</div>
+        <div class="briefing-badge-row">${renderBossRuleChipsHtml(bossRules)}</div>
+      </div>
+      <div class="contract-target-coord" id="contract-target-coord">${coordText}</div>
+    `;
+  }
+
+  const activeUpgradeIds = Array.isArray(data?.activeUpgradeIds) ? data.activeUpgradeIds : [];
+  const equippedUpgrades = activeUpgradeIds
+    .map((id) => getSupportUpgradeById(id))
+    .filter(Boolean);
+  const supportHtml = equippedUpgrades.length > 0
+    ? `
+      <div class="contract-peek-section">
+        <div class="t-rules-label">装備中の支援アップグレード（${equippedUpgrades.length}件）</div>
+        <div class="contract-peek-support-list">
+          ${equippedUpgrades.map((up) => {
+            const pt = getSupportCostPt(up);
+            const tipTitle = `${up['アップグレード名']}（${pt} pt）`;
+            const tipDesc = up['説明文'] || '';
+            return `<span class="briefing-mini-badge contract-peek-support-chip" tabindex="0" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}">${up['アップグレード名']} <small>(${pt}pt)</small></span>`;
+          }).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const envSummary = diffCfg?.envRuleName ? `（${diffCfg.envRuleName}）` : '';
+  const rewardLine = [
+    `基礎XP <span style="color:#fde047">+${baseClearXp}</span>`,
+    `依頼倍率 <span style="color:#7ef9ff">×${contractXpMult.toFixed(2)}</span>`,
+    ...(bonusCr > 0 ? [`契約資金 <span style="color:#fde047">+${bonusCr} CR</span>`] : []),
+  ].join(' / ');
+
+  return `
+    <div class="contract-target-tag" style="color:${pinColor}">ACTIVE CONTRACT // ${code}${categoryLabel ? ` (${categoryLabel})` : ''}</div>
+    <div class="contract-peek-stars">${getDifficultyStarsHtml(diff, pinColor)}<span style="color:${pinColor};font-weight:800">LV.${diff}</span></div>
+    <h3 class="contract-target-title">${title}</h3>
+    <div class="contract-target-meta">
+      <div class="t-line"><strong>依頼主:</strong> ${client}${city ? ` // ${city}` : ''}</div>
+      <div class="t-line"><strong>環境:</strong> <span style="color:#fde047">${currentFloor} / ${totalFloors}F</span> ・ ボスHP <span style="color:#fde047">${bossBaseHp}</span>${envSummary}</div>
+      <div class="t-line"><strong>報酬設定:</strong> ${rewardLine}</div>
+      ${desc ? `<div class="t-desc">${desc}</div>` : ''}
+    </div>
+    <div class="contract-target-rules">
+      <div class="t-rules-label">適用中のボス特殊条件（ホバー／タップで詳細）</div>
+      <div class="briefing-badge-row">${renderBossRuleChipsHtml(bossRules)}</div>
+    </div>
+    ${supportHtml}
+  `;
+}
+
+/**
+ * 現在の gameState からラン中ポップアップ用の依頼詳細データを構築する（旧セーブ互換フォールバック込み）
+ */
+export function buildActiveRunContractDetailData() {
+  const diff = Math.max(1, Math.min(10, Math.floor(Number(gameState.runDifficulty) || 1)));
+  const diffCfg = getDifficultyConfig(diff);
+  const contract = gameState.runContractId ? getContractFlavorById(gameState.runContractId) : null;
+  const bossRules = (Array.isArray(gameState.runBossRules) && gameState.runBossRules.length > 0)
+    ? gameState.runBossRules
+    : ((Array.isArray(gameState.stageStartBossRules) && gameState.stageStartBossRules.length > 0)
+      ? gameState.stageStartBossRules
+      : (Array.isArray(gameState.bossActiveRules) ? gameState.bossActiveRules : []));
+  const rawBonusCr = Number(gameState.runBonusCr);
+  const bonusCr = Number.isFinite(rawBonusCr) && rawBonusCr >= 0
+    ? Math.floor(rawBonusCr)
+    : Math.max(0, Math.floor(Number(contract?.rewardMod?.bonusCr) || 0));
+  const rawXpMult = Number(gameState.runContractXpMult);
+  const contractXpMult = Number.isFinite(rawXpMult) && rawXpMult > 0
+    ? rawXpMult
+    : (Number(contract?.rewardMod?.xpMult) || 1);
+
+  return {
+    difficulty: diff,
+    diffCfg,
+    pinColor: getDifficultyAccentColor(diff),
+    categoryLabel: gameState.runContractCategoryLabel || '',
+    contract,
+    city: gameState.runContractCity || '',
+    totalFloors: Math.max(1, Math.floor(Number(gameState.runTotalFloors || diffCfg?.totalFloors) || 12)),
+    currentFloor: Math.max(1, Math.floor(Number(gameState.currentMapFloor) || 1)),
+    bossRules,
+    bonusCr,
+    contractXpMult,
+    activeUpgradeIds: Array.isArray(gameState.activeUpgradeIds) ? [...gameState.activeUpgradeIds] : [],
+  };
+}
+
+export function canShowHeaderContractPeek() {
+  if (gameState.isTutorialMode) return false;
+  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return false;
+  if (Number(gameState.runDifficulty ?? 1) === 0) return false;
+  return true;
+}
+
+let contractPeekCloseTimer = null;
+let contractPeekPinned = false;
+
+function clearContractPeekCloseTimer() {
+  if (contractPeekCloseTimer !== null) {
+    clearTimeout(contractPeekCloseTimer);
+    contractPeekCloseTimer = null;
+  }
+}
+
+function scheduleContractPeekClose(delayMs = 180) {
+  clearContractPeekCloseTimer();
+  if (contractPeekPinned) return;
+  contractPeekCloseTimer = setTimeout(() => {
+    contractPeekCloseTimer = null;
+    closeContractPeekPopover();
+  }, delayMs);
+}
+
+export function closeContractPeekPopover() {
+  clearContractPeekCloseTimer();
+  contractPeekPinned = false;
+  const pop = $('contract-peek-popover');
+  const btn = $('btn-header-contract-peek');
+  if (pop) {
+    pop.classList.remove('is-open');
+    pop.setAttribute('aria-hidden', 'true');
+  }
+  if (btn) {
+    btn.classList.remove('is-active');
+    btn.setAttribute('aria-expanded', 'false');
+  }
+}
+
+export function openContractPeekPopover({ pin = false } = {}) {
+  if (!canShowHeaderContractPeek()) {
+    closeContractPeekPopover();
+    return false;
+  }
+  clearContractPeekCloseTimer();
+  if (pin) contractPeekPinned = true;
+  const pop = $('contract-peek-popover');
+  const btn = $('btn-header-contract-peek');
+  if (!pop || !btn) return false;
+  const data = buildActiveRunContractDetailData();
+  pop.style.borderColor = data.pinColor;
+  pop.innerHTML = renderContractDetailHtml(data, { mode: 'in_run' });
+  pop.classList.add('is-open');
+  pop.setAttribute('aria-hidden', 'false');
+  btn.classList.add('is-active');
+  btn.setAttribute('aria-expanded', 'true');
+  return true;
+}
+
+export function syncHeaderContractPeekButton() {
+  const btn = $('btn-header-contract-peek');
+  if (!btn) return;
+  const visible = canShowHeaderContractPeek();
+  btn.style.display = visible ? 'inline-flex' : 'none';
+  if (!visible) {
+    closeContractPeekPopover();
+  }
+}
+
+export function syncHeaderMapPeekButton() {
+  const btn = $('btn-header-map-peek');
+  if (btn) {
+    const visible = canShowHeaderMapPeek();
+    btn.style.display = visible ? 'inline-flex' : 'none';
+    const isActive = visible && Boolean(gameState.isMapPeekOpen);
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    if (isActive) {
+      closeContractPeekPopover();
+    }
+  }
+  syncHeaderContractPeekButton();
+}
+
+const headerMapPeekBtn = $('btn-header-map-peek');
+if (headerMapPeekBtn && headerMapPeekBtn.dataset && !headerMapPeekBtn.dataset.peekBound) {
+  headerMapPeekBtn.dataset.peekBound = '1';
+  headerMapPeekBtn.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+  });
+  headerMapPeekBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (!canShowHeaderMapPeek()) return;
+    playSE('normal_10');
+    closeSystemMenu();
+    closeContractPeekPopover();
+    hideKwTooltip();
+    overlayHooks.onToggleMapPeek?.();
+  });
+}
+
+const headerContractPeekBtn = $('btn-header-contract-peek');
+const contractPeekPopover = $('contract-peek-popover');
+if (headerContractPeekBtn && headerContractPeekBtn.dataset && !headerContractPeekBtn.dataset.contractPeekBound) {
+  headerContractPeekBtn.dataset.contractPeekBound = '1';
+  headerContractPeekBtn.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+  });
+  headerContractPeekBtn.addEventListener('mouseenter', () => {
+    if (!canShowHeaderContractPeek()) return;
+    closeSystemMenu();
+    openContractPeekPopover({ pin: false });
+  });
+  headerContractPeekBtn.addEventListener('mouseleave', () => {
+    scheduleContractPeekClose(180);
+  });
+  headerContractPeekBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (!canShowHeaderContractPeek()) return;
+    playSE('normal_10');
+    closeSystemMenu();
+    hideKwTooltip();
+    const isOpen = Boolean(contractPeekPopover?.classList.contains('is-open'));
+    if (isOpen && contractPeekPinned) {
+      closeContractPeekPopover();
+    } else {
+      openContractPeekPopover({ pin: true });
+    }
+  });
+}
+if (contractPeekPopover && contractPeekPopover.dataset && !contractPeekPopover.dataset.contractPeekBound) {
+  contractPeekPopover.dataset.contractPeekBound = '1';
+  contractPeekPopover.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+  });
+  contractPeekPopover.addEventListener('mouseenter', () => {
+    clearContractPeekCloseTimer();
+  });
+  contractPeekPopover.addEventListener('mouseleave', () => {
+    scheduleContractPeekClose(180);
+  });
+}
+if (typeof document !== 'undefined' && !document.documentElement?.dataset?.contractPeekDocBound) {
+  if (document.documentElement?.dataset) {
+    document.documentElement.dataset.contractPeekDocBound = '1';
+  }
+  document.addEventListener('pointerdown', e => {
+    const pop = $('contract-peek-popover');
+    if (!pop || !pop.classList.contains('is-open')) return;
+    const target = e.target;
+    if (target?.closest?.('#contract-peek-popover') || target?.closest?.('#btn-header-contract-peek') || target?.closest?.('#kw-tooltip')) {
+      return;
+    }
+    closeContractPeekPopover();
+  });
+}
+
 export function closeAllOverlays() {
+  overlayHooks.onCloseMapPeek?.({ silent: true });
+  closeContractPeekPopover();
   dismissCenterAcquireOverlays();
   hideKwTooltip();
   closeSystemMenu();
@@ -548,8 +934,12 @@ export function closeAllOverlays() {
   closeCardSelectModal();
   closeSkillSelectModal();
   setDisp('pile-modal', 'none');
+  setDisp('play-guide-modal', 'none');
+  setDisp('confirm-guide-reset-modal', 'none');
   setDisp('confirm-quit-modal', 'none');
   setDisp('confirm-retire-modal', 'none');
+  setDisp('confirm-sim-start-modal', 'none');
+  setDisp('confirm-sim-abort-modal', 'none');
   setDisp('confirm-retry-modal', 'none');
   setDisp('title-single-modal', 'none');
   setDisp('system-screen', 'none');
@@ -567,23 +957,29 @@ if (menuToggleBtn && systemMenuDropdown) {
     playSE('normal_10');
     const willOpen = !systemMenuDropdown.classList.contains('open');
     if (willOpen) {
+      closeContractPeekPopover();
+      const isSimMode = !gameState.isTutorialMode && Number(gameState.runDifficulty) === 0;
       const suspendBtn = $('btn-sys-suspend');
       if (suspendBtn) {
-        suspendBtn.style.display = gameState.isTutorialMode ? 'none' : 'flex';
+        suspendBtn.style.display = (gameState.isTutorialMode || isSimMode) ? 'none' : 'flex';
       }
       const retireBtn = $('btn-sys-retire');
       if (retireBtn) {
-        retireBtn.textContent = gameState.isTutorialMode ? 'タイトルに戻る' : '🏳️ リタイアしてホームに戻る';
+        retireBtn.innerHTML = gameState.isTutorialMode
+          ? `${getIconSVG('retire', 'inline-ui-icon')}タイトルに戻る`
+          : (isSimMode ? `${getIconSVG('retire', 'inline-ui-icon')}テスト中断` : `${getIconSVG('retire', 'inline-ui-icon')}リタイアしてホームに戻る`);
       }
       const retryBtn = $('btn-sys-retry');
       if (retryBtn) {
         const canShowRetry = !gameState.isMapMode;
         retryBtn.style.display = canShowRetry ? 'flex' : 'none';
-        if (gameState.isTutorialMode) {
-          retryBtn.textContent = '🔄 リトライ';
+        if (gameState.isTutorialMode || isSimMode) {
+          retryBtn.innerHTML = `${getIconSVG('retry', 'inline-ui-icon')}リトライ`;
         } else {
           const rc = Number(gameState.retryCount) || 0;
-          retryBtn.textContent = rc >= 4 ? '🔄 リトライ（XP報酬 0）' : '🔄 リトライ（XP -30%）';
+          retryBtn.innerHTML = rc >= 4
+            ? `${getIconSVG('retry', 'inline-ui-icon')}リトライ（XP報酬 0）`
+            : `${getIconSVG('retry', 'inline-ui-icon')}リトライ（XP -30%）`;
         }
       }
       systemMenuDropdown.classList.add('open');
@@ -784,7 +1180,7 @@ export const KIND_SYMBOLS = {
   '平行移動': '⇄',
   '回転移動': '↻',
   '対称移動': '⧎',
-  '状態異常': '⚠',
+  '状態異常': '!',
   '特殊': '✦'
 };
 
@@ -1072,7 +1468,7 @@ export function closeSkillSelectModal() {
 }
 
 export function openSkillDraftModal({
-  title = '✨ スキルを選択',
+  title = null,
   sub = '獲得するスキルを1つ選んでください（スキップ可）',
   onComplete = null,
   choices: presetChoices = null,
@@ -1096,7 +1492,8 @@ export function openSkillDraftModal({
     rateCommitted = true;
     advanceRarityRate('skill', choices, 'レアリティ');
   };
-  skillSelectTitle.innerText = title;
+  const actualTitle = title || `${getIconSVG('skill')}スキルを選択`;
+  skillSelectTitle.innerHTML = actualTitle;
   skillSelectSub.innerText = sub;
   skillSelectGrid.innerHTML = '';
   skillSelectSkip.style.display = isSkippable ? 'inline-block' : 'none';
@@ -1119,7 +1516,7 @@ export function openSkillDraftModal({
 export function openSkillReplaceModal(newSkill, onDone = null) {
   hideKwTooltip();
   closeSystemMenu();
-  skillSelectTitle.innerText = `🔄 スキル入れ替え（最大${MAX_SKILLS}個まで）`;
+  skillSelectTitle.innerHTML = `${getIconSVG('replace')}スキル入れ替え（最大${MAX_SKILLS}個まで）`;
   skillSelectSub.innerText = `新規獲得『${newSkill['スキル名']}』と入れ替えて破棄するスキルを選んでください`;
   skillSelectGrid.innerHTML = '';
   skillSelectSkip.style.display = 'inline-block';
@@ -1137,12 +1534,12 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
       overlayHooks.applySkillImmediateOnGain(newSkill);
       overlayHooks.showMessage(`スキル『${oldSk['スキル名']}』を『${newSkill['スキル名']}』に入れ替えました`);
       playCenterDestroySkillEffect(oldSk, {
-        title: '🗑️ スキル破棄',
+        title: `${getIconSVG('remove')}スキル破棄`,
         holdMs: 280,
         durationMs: 650,
         onDone: () => {
           void playCenterAcquireSkillEffect(newSkill, {
-            title: '✨ スキル獲得',
+            title: `${getIconSVG('skill')}スキル獲得`,
             holdMs: 620,
             onDone: () => {
               flashSkillHUD(newSkill.id);
@@ -1164,7 +1561,7 @@ export function openSkillRemoveModal(onDone = null, isCancellable = true) {
   }
   hideKwTooltip();
   closeSystemMenu();
-  skillSelectTitle.innerText = '🗑️ スキルを1つ削除';
+  skillSelectTitle.innerHTML = `${getIconSVG('remove')}スキルを1つ削除`;
   skillSelectSub.innerText = '破棄するスキルを選択してください';
   skillSelectGrid.innerHTML = '';
   skillSelectSkip.style.display = isCancellable ? 'inline-block' : 'none';
@@ -1219,7 +1616,7 @@ export function createModalCardElement(card, selectable = false, onSelect = null
                         </div>
                         <div class="pile-card-emblem">
                             ${buildRingEmblemSvg(rar, themeColor, false)}
-                            <span style="position:relative;z-index:2;">${symbol}</span>
+                            <span style="position:relative;z-index:2;display:inline-flex;align-items:center;justify-content:center;">${isStatus ? '<svg width="20" height="20" style="width:1.1em;height:1.1em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' : symbol}</span>
                         </div>
                     </div>
                     <div class="pile-card-eff"><div>${formatEffectHtml(card['効果'])}</div></div>
@@ -1237,13 +1634,14 @@ export function createModalCardElement(card, selectable = false, onSelect = null
 const pileModal = $('pile-modal'), pileModalTitle = $('pile-modal-title'), pileModalSub = $('pile-modal-sub'), pileModalGrid = $('pile-modal-grid');
 
 export function openPileModal(type) {
+  overlayHooks.onCloseMapPeek?.({ silent: true });
   playSE('normal_10');
   hideKwTooltip();
   closeSystemMenu();
   pileModalGrid.innerHTML = '';
   const isDraw = type === 'draw';
   const list = isDraw ? (gameState.isMapMode ? normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) => createCardInstance(entry.cardId, idx + 1, entry)).sort((a, b) => a.id - b.id) : [...gameState.drawPile].sort((a, b) => a.id - b.id || (a.uid || '').localeCompare(b.uid || ''))) : [...gameState.discardPile].reverse();
-  pileModalTitle.innerText = isDraw ? (gameState.isMapMode ? `📚 現在のデッキ一覧（全 ${gameState.persistentDeck.length}枚）` : `📚 山札の内容（残り ${gameState.drawPile.length}枚）`) : `🗑️ 捨て札の内容（${gameState.discardPile.length}枚）`;
+  pileModalTitle.innerHTML = isDraw ? (gameState.isMapMode ? `${getIconSVG('deck')} 現在のデッキ一覧（全 ${gameState.persistentDeck.length}枚）` : `${getIconSVG('deck')} 山札の内容（残り ${gameState.drawPile.length}枚）`) : `${getIconSVG('remove')} 捨て札の内容（${gameState.discardPile.length}枚）`;
   pileModalTitle.style.color = isDraw ? '#00ffff' : '#ff9ff3';
   pileModalSub.innerText = isDraw ? (gameState.isMapMode ? '※現在の所持デッキをカードNo順で表示しています' : '※ドロー順が分からないようカードNo順で表示しています（実際の山札はシャッフルされています）') : '※最近捨てられたカードから順に表示しています（山札が尽きるとシャッフルして山札に戻ります）';
   if (list.length === 0) {
@@ -1274,10 +1672,38 @@ pileModal.onclick = e => {
 const cardSelectModal = $('card-select-modal'), cardSelectTitle = $('card-select-title'), cardSelectSub = $('card-select-sub'), cardSelectGrid = $('card-select-grid');
 let isRewardCardOrbFlying = false;
 
+function ensureCardSelectConfirmBtn() {
+  let btn = $('card-select-confirm');
+  if (btn) return btn;
+  const cancelBtn = $('card-select-cancel');
+  if (!cancelBtn || !cancelBtn.parentElement) return null;
+  btn = document.createElement('button');
+  btn.id = 'card-select-confirm';
+  btn.type = 'button';
+  btn.className = cancelBtn.className || 'btn';
+  Object.assign(btn.style, {
+    display: 'none',
+    marginRight: '10px',
+    background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(6, 182, 212, 0.92))',
+    borderColor: '#38bdf8',
+    color: '#ffffff',
+    fontWeight: '900',
+    boxShadow: '0 0 14px rgba(56, 189, 248, 0.45)',
+  });
+  cancelBtn.parentElement.insertBefore(btn, cancelBtn);
+  return btn;
+}
+
 export function closeCardSelectModal() {
   hideKwTooltip();
   isRewardCardOrbFlying = false;
   cardSelectGrid.classList?.remove('is-orb-locked');
+  const confirmBtn = $('card-select-confirm');
+  if (confirmBtn) {
+    confirmBtn.style.display = 'none';
+    confirmBtn.disabled = true;
+    confirmBtn.onclick = null;
+  }
   const cancelBtn = $('card-select-cancel');
   if (cancelBtn) {
     cancelBtn.style.display = '';
@@ -1403,28 +1829,125 @@ export function openCardSelectModal({
   sub,
   items,
   onSelect,
+  onMultiSelect = null,
   onCancel,
+  selectCount = 1,
   isRewardMode = false,
   selectable = true,
   isCancellable = true
 }) {
   hideKwTooltip();
   closeSystemMenu();
+  const targetCount = max(1, Math.floor(Number(selectCount) || 1));
+  const isMultiMode = !isRewardMode && selectable && targetCount > 1 && typeof onMultiSelect === 'function';
+  const confirmBtn = ensureCardSelectConfirmBtn();
+  if (confirmBtn) {
+    confirmBtn.style.display = isMultiMode ? '' : 'none';
+    confirmBtn.disabled = true;
+    confirmBtn.onclick = null;
+  }
   // キャンセル不可の場合はキャンセルボタンを隠す（選択不能で詰まないよう、selectable=false 時は常に表示）
   $('card-select-cancel').style.display = (isCancellable || !selectable) ? '' : 'none';
-  cardSelectTitle.innerText = title;
+  cardSelectTitle.innerHTML = title;
   cardSelectSub.innerText = sub;
   cardSelectGrid.innerHTML = '';
   cardSelectGrid.className = isRewardMode ? 'reward-choice-grid' : 'pile-grid';
   gameState.cardSelectCancelHandler = onCancel;
-  items.forEach(({ cardData, ref }) => {
-    const handleChoose = () => {
-      const cb = onSelect;
-      closeCardSelectModal();
-      cb(ref, cardData);
+
+  if (isMultiMode) {
+    const selectedEntries = [];
+    const syncMultiSelectUI = () => {
+      selectedEntries.forEach((entry, orderIdx) => {
+        entry.el.style.position = 'relative';
+        entry.el.style.outline = '3px solid #38bdf8';
+        entry.el.style.boxShadow = '0 0 0 2px rgba(56, 189, 248, 0.9), 0 0 22px rgba(56, 189, 248, 0.7)';
+        entry.el.style.transform = 'translateY(-6px)';
+        let badge = entry.el.querySelector('.multi-select-order-badge');
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'multi-select-order-badge';
+          Object.assign(badge.style, {
+            position: 'absolute',
+            top: '-10px',
+            left: '-10px',
+            width: '28px',
+            height: '28px',
+            borderRadius: '999px',
+            background: '#0ea5e9',
+            border: '2px solid #e0f2fe',
+            color: '#ffffff',
+            fontWeight: '900',
+            fontSize: '0.9rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 12px rgba(56, 189, 248, 0.9)',
+            pointerEvents: 'none',
+            zIndex: '20',
+          });
+          entry.el.appendChild(badge);
+        }
+        badge.textContent = String(orderIdx + 1);
+      });
+      if (confirmBtn) {
+        const ready = selectedEntries.length === targetCount;
+        confirmBtn.disabled = !ready;
+        confirmBtn.style.opacity = ready ? '1' : '0.45';
+        confirmBtn.style.cursor = ready ? 'pointer' : 'not-allowed';
+        confirmBtn.textContent = `選択確定 (${selectedEntries.length} / ${targetCount})`;
+      }
     };
-    cardSelectGrid.appendChild(isRewardMode ? createRewardCanvasCardElement(cardData, handleChoose) : createModalCardElement(cardData, selectable, handleChoose));
-  });
+    const clearEntryStyle = (el) => {
+      el.style.outline = '';
+      el.style.boxShadow = '';
+      el.style.transform = '';
+      el.querySelector('.multi-select-order-badge')?.remove();
+    };
+
+    items.forEach(({ cardData, ref }) => {
+      const cardEl = createModalCardElement(cardData, true, null);
+      cardEl.onclick = () => {
+        const existingIdx = selectedEntries.findIndex(e => e.el === cardEl);
+        if (existingIdx >= 0) {
+          playClickSound();
+          selectedEntries.splice(existingIdx, 1);
+          clearEntryStyle(cardEl);
+          syncMultiSelectUI();
+          return;
+        }
+        if (selectedEntries.length >= targetCount) {
+          playSE('error');
+          return;
+        }
+        playSelectSound();
+        selectedEntries.push({ ref, cardData, el: cardEl });
+        syncMultiSelectUI();
+      };
+      cardSelectGrid.appendChild(cardEl);
+    });
+
+    if (confirmBtn) {
+      confirmBtn.onclick = () => {
+        if (selectedEntries.length !== targetCount) return;
+        playSelectSound();
+        const refs = selectedEntries.map(e => e.ref);
+        const datas = selectedEntries.map(e => e.cardData);
+        const cb = onMultiSelect;
+        closeCardSelectModal();
+        cb(refs, datas);
+      };
+    }
+    syncMultiSelectUI();
+  } else {
+    items.forEach(({ cardData, ref }) => {
+      const handleChoose = () => {
+        const cb = onSelect;
+        closeCardSelectModal();
+        cb(ref, cardData);
+      };
+      cardSelectGrid.appendChild(isRewardMode ? createRewardCanvasCardElement(cardData, handleChoose) : createModalCardElement(cardData, selectable, handleChoose));
+    });
+  }
   if (isRewardMode && Array.isArray(items) && items.length > 0) {
     overlayHooks.onEncounter?.({ cardIds: items.map(it => it.cardData?.id).filter(id => id !== undefined && id !== null) });
   }
@@ -1455,7 +1978,7 @@ export function openCardRewardSequence(remainingRewards, onAllDone, options = {}
   };
   const isDouble = getSkillCount(57);
   openCardSelectModal({
-    title: isDouble ? `🃏 カード報酬（残り${remainingRewards}回）` : '🃏 カード報酬 - デッキに1枚追加',
+    title: isDouble ? `${getIconSVG('card')}カード報酬（残り${remainingRewards}回）` : `${getIconSVG('card')}カード報酬 - デッキに1枚追加`,
     sub: 'デッキに加えるカードを1枚選んでください（スキップ可）',
     items: choices.map((c, idx) => ({ cardData: c, ref: idx })),
     isRewardMode: true,
@@ -1473,7 +1996,7 @@ export function openCardRewardSequence(remainingRewards, onAllDone, options = {}
 }
 
 export function openDeckCardRemoveModal({
-  title = '🧹 メモリリリース - デッキからカードを1枚削除',
+  title = null,
   sub = 'デッキから永続的に削除するカードを1枚選んでください（スキップ可）',
   onRemoved = null,
   onCancel = null,
@@ -1501,9 +2024,10 @@ export function openDeckCardRemoveModal({
       onCancel?.();
     }
   };
+  const actualTitle = title || `${getIconSVG('remove')}メモリリリース - デッキからカードを1枚削除`;
   openCardSelectModal({
-    title,
-    sub: canRemove ? sub : '⚠ デッキが1枚以下のため、カードを削除できません（規約R6）',
+    title: actualTitle,
+    sub: canRemove ? sub : '【注意】デッキが1枚以下のため、カードを削除できません（規約R6）',
     items: deckItems,
     isRewardMode: false,
     selectable: canRemove,
@@ -1593,28 +2117,17 @@ const REWARD_VECTOR_SVGS = {
   `,
 };
 
-const REWARD_EMOJI_TO_KEY = {
-  '❤️': 'heal',
-  '🪙': 'credit',
-  '✨': 'skill',
-  '🃏': 'card',
-  '🧹': 'remove',
-  '🔀': 'reload',
-};
-
 function renderRewardVectorIcon(iconOrType) {
-  const key = REWARD_VECTOR_SVGS[iconOrType] ? iconOrType : REWARD_EMOJI_TO_KEY[iconOrType];
-  if (key && REWARD_VECTOR_SVGS[key]) {
-    return REWARD_VECTOR_SVGS[key];
+  if (iconOrType && REWARD_VECTOR_SVGS[iconOrType]) {
+    return REWARD_VECTOR_SVGS[iconOrType];
   }
   return `<span>${iconOrType || ''}</span>`;
 }
 
 function formatRewardBonusLogHtml(text) {
   const raw = String(text ?? '');
-  if (raw.startsWith('🔀')) {
-    const rest = raw.replace(/^🔀\s*/, '');
-    return `<div class="reward-bonus-line"><span class="reward-bonus-icon" aria-hidden="true">${REWARD_VECTOR_SVGS.reload}</span><span>${rest}</span></div>`;
+  if (raw.includes('引き直し')) {
+    return `<div class="reward-bonus-line"><span class="reward-bonus-icon" aria-hidden="true">${REWARD_VECTOR_SVGS.reload}</span><span>${raw}</span></div>`;
   }
   return `<div>${raw}</div>`;
 }
@@ -1702,7 +2215,7 @@ clearRewardProceedBtn.onclick = () => {
 export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
   hideKwTooltip();
   closeSystemMenu();
-  skillSelectTitle.innerText = '✨ ステージクリア報酬 - スキル報酬選択';
+  skillSelectTitle.innerHTML = `${getIconSVG('skill')}ステージクリア報酬 - スキル報酬選択`;
   skillSelectSub.innerText = 'スキル報酬選択から獲得するスキルを1つ選んでください（スキップでリストへ戻ります）';
   skillSelectGrid.innerHTML = '';
   skillSelectSkip.style.display = 'inline-block';
@@ -1741,6 +2254,18 @@ export function handleEscapeOverlayClose() {
   if (confirmRetireEl && confirmRetireEl.style.display === 'flex') {
     playSE('normal_10');
     confirmRetireEl.style.display = 'none';
+    return true;
+  }
+  const confirmSimAbortEl = $('confirm-sim-abort-modal');
+  if (confirmSimAbortEl && confirmSimAbortEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmSimAbortEl.style.display = 'none';
+    return true;
+  }
+  const confirmSimStartEl = $('confirm-sim-start-modal');
+  if (confirmSimStartEl && confirmSimStartEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmSimStartEl.style.display = 'none';
     return true;
   }
   const confirmHomeTitleEl = $('confirm-home-title-modal');
@@ -1783,10 +2308,27 @@ export function handleEscapeOverlayClose() {
     cancelCb?.();
     return true;
   }
+  const confirmGuideResetEl = $('confirm-guide-reset-modal');
+  if (confirmGuideResetEl && confirmGuideResetEl.style.display === 'flex') {
+    playSE('normal_10');
+    confirmGuideResetEl.style.display = 'none';
+    return true;
+  }
+  const playGuideEl = $('play-guide-modal');
+  if (playGuideEl && playGuideEl.style.display === 'flex') {
+    playSE('normal_10');
+    closePlayGuideModal();
+    return true;
+  }
   if (pileModal.style.display === 'flex') {
     playSE('normal_10');
     hideKwTooltip();
     pileModal.style.display = 'none';
+    return true;
+  }
+  if (gameState.isMapPeekOpen) {
+    playSE('normal_10');
+    overlayHooks.onCloseMapPeek?.();
     return true;
   }
   return false;
@@ -1808,16 +2350,16 @@ function ensureEuclidMetaGhostBehavior() {
   if (!box) return;
   euclidMetaGhostBound = true;
 
-  box.addEventListener('pointerenter', (e) => {
+ box.addEventListener('pointerenter', (e) => {
     if (e.pointerType === 'touch') return;
-    if (box.classList.contains('layout-meta') && box.classList.contains('is-visible')) {
+    if (box.classList.contains('is-visible')) {
       box.classList.add('is-meta-ghost');
     }
   });
 
   document.addEventListener('pointermove', (e) => {
     if (!box.classList.contains('is-meta-ghost')) return;
-    if (!box.classList.contains('layout-meta') || !box.classList.contains('is-visible') || box.style.display === 'none') {
+    if (!box.classList.contains('is-visible') || box.style.display === 'none') {
       box.classList.remove('is-meta-ghost');
       return;
     }
@@ -1961,12 +2503,22 @@ function renderEuclidMessageInternal(text, options = {}) {
 
   box.classList.remove('layout-battle', 'layout-meta', 'is-fading-out', 'is-meta-ghost');
   box.classList.add(layout === 'battle' ? 'layout-battle' : 'layout-meta');
-  box.style.display = 'flex';
-  void box.offsetWidth;
-  box.classList.add('is-visible');
+
+  const isPeekHidden = Boolean(gameState.isMapPeekOpen);
+  if (isPeekHidden) {
+    gameState.mapPeekSavedEuclidVisible = true;
+    box.style.display = 'none';
+    box.classList.remove('is-visible');
+  } else {
+    box.style.display = 'flex';
+    void box.offsetWidth;
+    box.classList.add('is-visible');
+  }
 
   const forceFear = layout === 'battle' && gameState.currentPhase !== PHASE.CLEARED && isBattleTurnOvertime();
-  startEuclidAvatarLoop();
+  if (!isPeekHidden) {
+    startEuclidAvatarLoop();
+  }
   applyEuclidBoxExpression(forceFear ? 'FEAR' : expression, {
     isError: forceFear ? false : isError,
     isGood: forceFear ? false : isGood,
@@ -2081,12 +2633,50 @@ export function showEuclidDirectMessage(text, options = {}) {
  * ユークリッド通信ウィンドウを非表示にし、アニメーションを停止する
  */
 export function hideEuclidCommBox() {
+  gameState.mapPeekSavedEuclidVisible = false;
   clearEuclidTimers();
   stopEuclidAvatarLoop();
   const box = $('euclid-comm-box');
   if (!box) return;
   box.classList.remove('is-visible', 'is-fading-out', 'is-meta-ghost');
   box.style.display = 'none';
+}
+
+export function suspendEuclidForMapPeek() {
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.add('is-map-peek-open');
+  }
+  const box = $('euclid-comm-box');
+  if (!box) return;
+  const wasVisible = box.style.display !== 'none' && box.style.display !== '';
+  if (wasVisible) {
+    gameState.mapPeekSavedEuclidVisible = true;
+  }
+  clearEuclidTimers();
+  stopEuclidAvatarLoop();
+  box.classList.remove('is-visible', 'is-fading-out', 'is-meta-ghost');
+  box.style.display = 'none';
+}
+
+export function restoreEuclidAfterMapPeek() {
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.remove('is-map-peek-open');
+  }
+  const shouldRestore = Boolean(gameState.mapPeekSavedEuclidVisible);
+  gameState.mapPeekSavedEuclidVisible = false;
+  if (!shouldRestore) return;
+  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+
+  const box = $('euclid-comm-box');
+  if (!box) return;
+  box.classList.remove('is-fading-out', 'is-meta-ghost');
+  box.style.display = 'flex';
+  void box.offsetWidth;
+  box.classList.add('is-visible');
+  if (box.classList.contains('layout-battle') && isBattleTurnOvertime()) {
+    applyEuclidBoxExpression('FEAR');
+  }
+  startEuclidAvatarLoop();
 }
 
 /**
@@ -2154,7 +2744,7 @@ function buildDisplayAcquireCardElement(card) {
  * @returns {Promise<void>}
  */
 export function playCenterAcquireCardsEffect(cards, {
-  title = '🃏 カード獲得',
+  title = `${getIconSVG('card')}カード獲得`,
   holdMs = 520,
   staggerMs = 110,
   onDone = null,
@@ -2172,7 +2762,7 @@ export function playCenterAcquireCardsEffect(cards, {
     panel.className = 'center-acquire-panel';
     const titleEl = document.createElement('div');
     titleEl.className = 'center-acquire-title';
-    titleEl.textContent = title;
+    titleEl.innerHTML = title;
     const grid = document.createElement('div');
     grid.className = 'center-acquire-grid';
 
@@ -2250,7 +2840,7 @@ export function playCenterAcquireCardsEffect(cards, {
  * @returns {Promise<void>}
  */
 export function playCenterAcquireSkillEffect(skill, {
-  title = '✨ スキル獲得',
+  title = `${getIconSVG('skill')}スキル獲得`,
   holdMs = 550,
   onDone = null,
 } = {}) {
@@ -2266,7 +2856,7 @@ export function playCenterAcquireSkillEffect(skill, {
     panel.className = 'center-acquire-panel';
     const titleEl = document.createElement('div');
     titleEl.className = 'center-acquire-title';
-    titleEl.textContent = title;
+    titleEl.innerHTML = title;
     const grid = document.createElement('div');
     grid.className = 'center-acquire-grid';
 
@@ -2475,7 +3065,7 @@ function playCenterDestroyCanvasEffect({
   erodeH = 270,
   displayCssWidth = 'clamp(200px, 24vw, 270px)',
   aspectRatio = '2 / 3',
-  title = '🗑️ カード削除',
+  title = `${getIconSVG('remove')}カード削除`,
   glowColor = 'rgba(248, 113, 113, 0.7)',
   holdMs = 320,
   durationMs = 700,
@@ -2493,7 +3083,7 @@ function playCenterDestroyCanvasEffect({
     panel.className = 'center-destroy-panel';
     const titleEl = document.createElement('div');
     titleEl.className = 'center-destroy-title';
-    titleEl.textContent = title;
+    titleEl.innerHTML = title;
     const stage = document.createElement('div');
     stage.className = 'center-destroy-stage';
 
@@ -2682,7 +3272,7 @@ function playCenterDestroyCanvasEffect({
  * @returns {Promise<void>}
  */
 export function playCenterDestroyCardEffect(cardOrId, {
-  title = '🗑️ カード削除',
+  title = `${getIconSVG('remove')}カード削除`,
   holdMs = 320,
   durationMs = 700,
   onDone = null,
@@ -2720,7 +3310,7 @@ export function playCenterDestroyCardEffect(cardOrId, {
  * @returns {Promise<void>}
  */
 export function playCenterDestroySkillEffect(skill, {
-  title = '🗑️ スキル削除',
+  title = `${getIconSVG('remove')}スキル削除`,
   holdMs = 320,
   durationMs = 700,
   onDone = null,
@@ -2744,4 +3334,465 @@ export function playCenterDestroySkillEffect(skill, {
     durationMs,
     onDone,
   });
+}
+
+// ============================================================================
+// プレイガイドモーダル（#play-guide-modal）＆ 初回自動トリガー制御
+// ============================================================================
+
+const guideCardDataUrlCache = new Map();
+
+function getGuideProfile() {
+  try {
+    return overlayHooks.getProfile?.() || loadProfileFromStorage();
+  } catch {
+    return loadProfileFromStorage();
+  }
+}
+
+function updateGuideProfile(patch) {
+  const cur = getGuideProfile();
+  const next = saveProfileToStorage({ ...cur, ...patch });
+  try {
+    overlayHooks.setProfile?.(next);
+  } catch {
+    // ignore hook errors
+  }
+  syncPlayGuideControlsUI();
+  return next;
+}
+
+export function getAutoGuideArticles() {
+  return PLAY_GUIDE_ARTICLES.filter(a => Boolean(a.triggerId));
+}
+
+export function isPlayGuideArticleSeen(articleId, profile = null) {
+  const prof = profile || getGuideProfile();
+  return Array.isArray(prof?.seenPlayGuideIds) && prof.seenPlayGuideIds.includes(articleId);
+}
+
+export function markPlayGuideArticleSeen(articleId) {
+  if (!articleId) return false;
+  const prof = getGuideProfile();
+  const seen = Array.isArray(prof?.seenPlayGuideIds) ? [...prof.seenPlayGuideIds] : [];
+  if (seen.includes(articleId)) return false;
+  seen.push(articleId);
+  updateGuideProfile({ seenPlayGuideIds: seen });
+  return true;
+}
+
+export function resetAllSeenPlayGuides() {
+  updateGuideProfile({ seenPlayGuideIds: [] });
+}
+
+export function syncPlayGuideControlsUI() {
+  try {
+    const prof = getGuideProfile();
+    const isAuto = prof?.autoPlayGuide !== false;
+    const homeChk = $('chk-home-auto-guide');
+    if (homeChk) homeChk.checked = isAuto;
+    const footerChk = $('guide-footer-auto-toggle');
+    if (footerChk) footerChk.checked = isAuto;
+  } catch (err) {
+    console.warn('[PlayGuide] syncPlayGuideControlsUI error:', err);
+  }
+}
+
+function getRealCardSampleHtml(articleId) {
+  if (typeof overlayHooks.createCyberCardTexture !== 'function') return '';
+  const sampleIdsByArticle = {
+    guide_card_rarity: [9, 28, 36, 51, 106],
+    guide_status_cards: [100, 101, 102, 106],
+  };
+  const ids = sampleIdsByArticle[articleId];
+  if (!ids) return '';
+  const items = ids.map(id => {
+    const raw = CARD_MASTER.find(c => c.id === id);
+    if (!raw) return '';
+    let url = guideCardDataUrlCache.get(id);
+    if (!url) {
+      try {
+        const rendered = overlayHooks.createCyberCardTexture(parseCardAttributes(raw), { useEffectiveCost: false });
+        url = rendered?.tex?.image?.toDataURL?.() || '';
+        if (url) guideCardDataUrlCache.set(id, url);
+        rendered?.tex?.dispose?.();
+      } catch {
+        url = '';
+      }
+    }
+    if (!url) return '';
+    return `<div class="guide-real-card-item"><img src="${url}" alt="${raw['カード名']}" /><span class="guide-real-card-caption">${raw['種類']}</span></div>`;
+  }).filter(Boolean);
+  if (!items.length) return '';
+  return `<div class="guide-real-card-strip" aria-label="実際のカード見本">${items.join('')}</div>`;
+}
+
+function getRealModelSampleHtml(articleId) {
+  if (articleId !== 'guide_supply_capsule') return '';
+  if (typeof overlayHooks.startSupplyCapsuleGuidePreview !== 'function') return '';
+  return `
+    <div class="guide-capsule-model-strip" aria-label="ゲーム中の補給カプセル3Dモデル一覧">
+      <div class="guide-capsule-strip-head">IN-GAME 3D MODELS // ゲーム中の補給カプセル</div>
+      <div class="guide-capsule-canvas-wrap">
+        <canvas id="guide-supply-capsule-canvas" class="guide-capsule-canvas" width="600" height="92"></canvas>
+      </div>
+      <div class="guide-capsule-caption-grid">
+        <div class="guide-capsule-caption-item" style="border-top-color:#10b981">
+          <span class="guide-capsule-caption-title" style="color:#6ee7b7">HP回復</span>
+          <span class="guide-capsule-caption-sub">+1 HP</span>
+        </div>
+        <div class="guide-capsule-caption-item" style="border-top-color:#f59e0b">
+          <span class="guide-capsule-caption-title" style="color:#fde047">エナジー</span>
+          <span class="guide-capsule-caption-sub">+2 EN</span>
+        </div>
+        <div class="guide-capsule-caption-item" style="border-top-color:#38bdf8">
+          <span class="guide-capsule-caption-title" style="color:#7dd3fc">ドロー</span>
+          <span class="guide-capsule-caption-sub">2枚ドロー</span>
+        </div>
+        <div class="guide-capsule-caption-item" style="border-top-color:#d946ef">
+          <span class="guide-capsule-caption-title" style="color:#f0abfc">UNDO</span>
+          <span class="guide-capsule-caption-sub">+1 UNDO</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+let guideEuclidAvatar = null;
+let guideEuclidRafId = null;
+let guideEuclidLastTime = 0;
+
+function stopGuideEuclidAvatarLoop() {
+  if (guideEuclidRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(guideEuclidRafId);
+    guideEuclidRafId = null;
+  }
+}
+
+function startGuideEuclidAvatarLoop() {
+  stopGuideEuclidAvatarLoop();
+  const canvas = $('guide-euclid-avatar-canvas');
+  if (!canvas) return;
+  try {
+    guideEuclidAvatar = new EuclidMeridianAvatar(canvas, 84, 'NORMAL');
+    guideEuclidAvatar.resize?.();
+    guideEuclidAvatar.triggerFlash?.();
+  } catch (err) {
+    console.warn('[PlayGuide] EuclidMeridianAvatar init error:', err);
+    return;
+  }
+  if (typeof requestAnimationFrame !== 'function') return;
+  guideEuclidLastTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const step = (now) => {
+    const modal = $('play-guide-modal');
+    const activeCanvas = $('guide-euclid-avatar-canvas');
+    if (!modal || modal.style.display === 'none' || !activeCanvas || activeCanvas !== canvas) {
+      guideEuclidRafId = null;
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0.001, (now - guideEuclidLastTime) / 1000));
+    guideEuclidLastTime = now;
+    guideEuclidAvatar?.update?.(dt, now / 1000);
+    guideEuclidAvatar?.render?.(now / 1000, Boolean(euclidAvatarLiteMode));
+    guideEuclidRafId = requestAnimationFrame(step);
+  };
+  guideEuclidRafId = requestAnimationFrame(step);
+}
+
+function getFilteredPlayGuideArticles() {
+  const q = String(gameState.guideSearchQuery || '').trim().toLowerCase();
+  if (!q) return PLAY_GUIDE_ARTICLES;
+  return PLAY_GUIDE_ARTICLES.filter(art => {
+    const pool = [
+      art.title, art.lead, art.euclidTip || '',
+      ...(art.keywords || []),
+      ...(art.sections || []).flatMap(s => [
+        s.heading || '',
+        ...(s.paragraphs || []),
+        ...(s.bullets || []),
+        ...(s.badges || []).map(b => `${b.title} ${b.body}`),
+        ...(s.table ? s.table.rows.flat() : [])
+      ])
+    ].join(' ').toLowerCase();
+    return pool.includes(q);
+  });
+}
+
+function navigatePlayGuideTo(articleId) {
+  const target = PLAY_GUIDE_ARTICLES.find(a => a.id === articleId);
+  if (!target) return;
+  gameState.currentGuideArticleId = target.id;
+  renderPlayGuideNav();
+  renderPlayGuideArticle(target.id);
+}
+
+function stepPlayGuideArticle(delta) {
+  const idx = PLAY_GUIDE_ARTICLES.findIndex(a => a.id === gameState.currentGuideArticleId);
+  const nextIdx = idx + delta;
+  if (idx >= 0 && nextIdx >= 0 && nextIdx < PLAY_GUIDE_ARTICLES.length) {
+    playClickSound();
+    navigatePlayGuideTo(PLAY_GUIDE_ARTICLES[nextIdx].id);
+  }
+}
+
+function renderPlayGuideNav() {
+  try {
+    const navEl = $('guide-nav-list');
+    const mobileSel = $('guide-mobile-select');
+    if (!navEl || !mobileSel) return;
+    const filtered = getFilteredPlayGuideArticles();
+    const prof = getGuideProfile();
+    navEl.innerHTML = '';
+    mobileSel.innerHTML = '';
+
+    PLAY_GUIDE_CATEGORIES.forEach(cat => {
+      const items = filtered.filter(a => a.categoryId === cat.id);
+      if (!items.length) return;
+
+      const block = document.createElement('div');
+      block.className = 'guide-cat-block';
+      const head = document.createElement('div');
+      head.className = 'guide-cat-heading';
+      head.innerHTML = `<span>${cat.label}</span><span style="opacity:.65;font-size:.62rem">${cat.sub}</span>`;
+      block.appendChild(head);
+
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = cat.label;
+
+      items.forEach(art => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'guide-nav-btn' + (art.id === gameState.currentGuideArticleId ? ' active' : '');
+        btn.dataset.guideId = art.id;
+        btn.innerHTML = `<span>${art.title}</span>`;
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          playClickSound();
+          navigatePlayGuideTo(art.id);
+        });
+        block.appendChild(btn);
+
+        const opt = document.createElement('option');
+        opt.value = art.id;
+        opt.textContent = art.title;
+        opt.selected = art.id === gameState.currentGuideArticleId;
+        optgroup.appendChild(opt);
+      });
+
+      navEl.appendChild(block);
+      mobileSel.appendChild(optgroup);
+    });
+
+    if (!filtered.length) {
+      navEl.innerHTML = '<div style="padding:16px;font-size:.8rem;color:#94a3b8;text-align:center">一致する記事が見つかりませんでした</div>';
+    }
+  } catch (err) {
+    console.warn('[PlayGuide] renderPlayGuideNav error:', err);
+  }
+}
+
+function renderPlayGuideArticle(articleId) {
+  const pane = $('guide-article-pane');
+  if (!pane) return;
+  try {
+    const art = PLAY_GUIDE_ARTICLES.find(a => a.id === articleId) || PLAY_GUIDE_ARTICLES[0];
+    if (!art) return;
+    const cat = PLAY_GUIDE_CATEGORIES.find(c => c.id === art.categoryId);
+    const svgHtml = GUIDE_SVGS[art.id] ? `<div class="guide-visual-card">${GUIDE_SVGS[art.id]}</div>` : '';
+    const realCardHtml = getRealCardSampleHtml(art.id);
+    const realModelHtml = getRealModelSampleHtml(art.id);
+    const warnSvg = getIconSVG('warning', 'inline-ui-icon');
+
+    let html = `
+      <div class="guide-article-meta">
+        <span class="guide-cat-pill">${cat ? cat.label : ''}</span>
+      </div>
+      <h2 class="guide-article-title">${art.title}</h2>
+      <p class="guide-article-lead">${art.lead}</p>
+      ${svgHtml}
+      ${realCardHtml}
+      ${realModelHtml}
+    `;
+
+    (art.sections || []).forEach(sec => {
+      html += `<section class="guide-article-section">`;
+      if (sec.heading) html += `<h3>${sec.heading}</h3>`;
+      (sec.paragraphs || []).forEach(p => { html += `<p>${p}</p>`; });
+      if (sec.bullets && sec.bullets.length) {
+        html += `<ul class="guide-article-list">` + sec.bullets.map(b => `<li>${b}</li>`).join('') + `</ul>`;
+      }
+      if (sec.badges && sec.badges.length) {
+        html += `<div class="guide-badge-grid">` + sec.badges.map(b => `
+          <div class="guide-info-badge-card" style="border-left-color:${b.color}">
+            <div class="guide-info-badge-head" style="color:${b.color}">
+              <span>${b.title}</span>
+              ${b.sub ? `<span class="guide-info-badge-sub">${b.sub}</span>` : ''}
+            </div>
+            <div class="guide-info-badge-body">${b.body}</div>
+          </div>
+        `).join('') + `</div>`;
+      }
+      if (sec.table) {
+        html += `<div class="guide-table-wrap"><table class="guide-table"><thead><tr>` +
+          sec.table.headers.map(h => `<th>${h}</th>`).join('') +
+          `</tr></thead><tbody>` +
+          sec.table.rows.map(r => `<tr>` + r.map(c => `<td>${c}</td>`).join('') + `</tr>`).join('') +
+          `</tbody></table></div>`;
+      }
+      html += `</section>`;
+    });
+
+    if (art.euclidTip) {
+      html += `
+        <div class="guide-euclid-tip">
+        <div class="guide-euclid-avatar-wrap" aria-hidden="true">
+          <canvas id="guide-euclid-avatar-canvas" class="guide-euclid-avatar-canvas" width="84" height="84"></canvas>
+        </div>
+        <div>
+          <div class="guide-euclid-speaker">NAVIGATOR // EUCLID</div>
+          <p class="guide-euclid-text">${art.euclidTip}</p>
+        </div>
+      </div>
+      `;
+    }
+
+    overlayHooks.stopSupplyCapsuleGuidePreview?.();
+    pane.innerHTML = html;
+    pane.scrollTop = 0;
+    if (realModelHtml) {
+      const capsuleCanvas = $('guide-supply-capsule-canvas');
+      if (capsuleCanvas) overlayHooks.startSupplyCapsuleGuidePreview?.(capsuleCanvas);
+    }
+    if (art.euclidTip) {
+      startGuideEuclidAvatarLoop();
+    } else {
+      stopGuideEuclidAvatarLoop();
+    }
+
+    const idx = PLAY_GUIDE_ARTICLES.findIndex(a => a.id === art.id);
+    const prevBtn = $('guide-prev-btn');
+    const nextBtn = $('guide-next-btn');
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx < 0 || idx >= PLAY_GUIDE_ARTICLES.length - 1;
+  } catch (err) {
+    console.warn('[PlayGuide] renderPlayGuideArticle error:', err);
+  }
+}
+
+export function openPlayGuideModal(articleId = null, options = {}) {
+  const { isAutoTriggered = false } = options;
+  const target = PLAY_GUIDE_ARTICLES.find(a => a.id === articleId)
+    || PLAY_GUIDE_ARTICLES.find(a => a.id === gameState.currentGuideArticleId)
+    || PLAY_GUIDE_ARTICLES[0];
+  gameState.currentGuideArticleId = target.id;
+  gameState.pendingAutoGuideArticleId = isAutoTriggered ? target.id : null;
+
+  hideKwTooltip();
+  closeSystemMenu();
+
+  const modal = $('play-guide-modal');
+  if (modal) {
+    modal.style.display = 'flex';
+  } else {
+    setDisp('play-guide-modal', 'flex');
+  }
+  renderPlayGuideNav();
+  renderPlayGuideArticle(target.id);
+  syncPlayGuideControlsUI();
+}
+
+export function closePlayGuideModal() {
+  const modal = $('play-guide-modal');
+  if (!modal) return;
+  stopGuideEuclidAvatarLoop();
+  overlayHooks.stopSupplyCapsuleGuidePreview?.();
+  hideKwTooltip();
+  modal.style.display = 'none';
+  if (gameState.pendingAutoGuideArticleId) {
+    markPlayGuideArticleSeen(gameState.pendingAutoGuideArticleId);
+    gameState.pendingAutoGuideArticleId = null;
+  }
+  syncPlayGuideControlsUI();
+}
+
+export function triggerPlayGuideEvents(triggerIds) {
+  if (gameState.isTutorialMode) return false;
+  const ids = Array.isArray(triggerIds) ? triggerIds : [triggerIds];
+  const prof = getGuideProfile();
+  const unseen = ids
+    .map(tid => PLAY_GUIDE_ARTICLES.find(a => a.triggerId === tid))
+    .filter(a => a && !isPlayGuideArticleSeen(a.id, prof))
+    .sort((a, b) => a.priority - b.priority);
+
+  if (unseen.length === 0) return false;
+
+  if (prof?.autoPlayGuide === false) {
+    unseen.forEach(a => markPlayGuideArticleSeen(a.id));
+    return false;
+  }
+
+  openPlayGuideModal(unseen[0].id, { isAutoTriggered: true });
+  return true;
+}
+
+let playGuideListenersBound = false;
+function bindPlayGuideModalListeners() {
+  if (playGuideListenersBound) return;
+  const modal = $('play-guide-modal');
+  if (!modal) return;
+  playGuideListenersBound = true;
+
+  $('btn-sys-play-guide')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    playSelectSound();
+    openPlayGuideModal();
+  });
+  $('play-guide-close-top')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    playClickSound();
+    closePlayGuideModal();
+  });
+  $('play-guide-close-bottom')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    playClickSound();
+    closePlayGuideModal();
+  });
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) {
+      e.stopPropagation();
+      playClickSound();
+      closePlayGuideModal();
+    }
+    const navBtn = e.target.closest?.('.guide-nav-btn[data-guide-id]');
+    if (navBtn) {
+      e.stopPropagation();
+      playClickSound();
+      navigatePlayGuideTo(navBtn.dataset.guideId);
+    }
+  });
+  $('guide-prev-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    stepPlayGuideArticle(-1);
+  });
+  $('guide-next-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    stepPlayGuideArticle(1);
+  });
+  $('guide-search-input')?.addEventListener('input', (e) => {
+    gameState.guideSearchQuery = e.target.value;
+    renderPlayGuideNav();
+  });
+  $('guide-mobile-select')?.addEventListener('change', (e) => {
+    playClickSound();
+    navigatePlayGuideTo(e.target.value);
+  });
+  $('guide-footer-auto-toggle')?.addEventListener('change', (e) => {
+    playClickSound();
+    updateGuideProfile({ autoPlayGuide: Boolean(e.target.checked) });
+  });
+}
+
+bindPlayGuideModalListeners();
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', bindPlayGuideModalListeners, { once: true });
 }

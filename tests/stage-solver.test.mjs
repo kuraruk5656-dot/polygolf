@@ -32,12 +32,12 @@ const { setGameSeed, sRnd } = await import('../src/prng.js');
 const { polygonsIntersect, solveStagePlacements } = await import('../src/geometry.js');
 const {
   getCurrentStageData,
+  getEffectiveMaxTurns,
   selectStageIdForNode,
   pickBossSpecialRules,
   calculateStageClearRewards,
 } = await import('../src/battle-rules.js');
 const {
-  getEffectiveMaxTurns,
   advanceRarityRate,
   drawRandomCardChoices,
   getActiveTempRareBonus,

@@ -40,8 +40,6 @@ const {
   getEffectiveMaxEnergy,
   getEffectiveMaxTurns,
   getEndTurnHandLimit,
-} = await import('../src/ui-overlays.js');
-const {
   bindBattleRuleHooks,
   resetStageSkillFlags,
   canPlayCardNow,

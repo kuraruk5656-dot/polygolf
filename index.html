@@ -1,17 +1,18 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%23071124%22%2F%3E%3Cpolygon%20points%3D%2216%2C5%2027%2C24%205%2C24%22%20fill%3D%22none%22%20stroke%3D%22%2338bdf8%22%20stroke-width%3D%222.6%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2218%22%20r%3D%223%22%20fill%3D%22%2300ffff%22%2F%3E%3C%2Fsvg%3E">
 <title>ポリゴルフ - 中学校数学 図形の移動学習アプリ</title>
   <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
   <div id="title-screen" class="abs-full flex-c flex-col">
     <button type="button" class="title-system-btn" id="btn-title-system" title="システム設定" aria-label="システム設定">
-      <span class="gear-icon" aria-hidden="true">⚙️</span>
+      <span class="gear-icon" aria-hidden="true"><svg width="18" height="18" style="width:1.15em;height:1.15em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
       <span class="title-system-label">システム</span>
     </button>
-    <div class="title-flavor-tag">QUANTUM GEOMETRY INTRUSION PROTOCOL // v1.0</div>
+    <div class="title-flavor-tag">QUANTUM GEOMETRY INTRUSION PROTOCOL // v0.1.4(BETA)</div>
     <h1 id="game-title">ポリゴルフ</h1>
     <p class="subtitle">- 中学校数学 図形の移動学習アプリ -</p>
     <div class="title-menu flex-col">
@@ -22,9 +23,43 @@
   </div>
   <div id="overlay" class="abs-full"></div>
   <div id="clear-screen" class="abs-full flex-c">
-    <div id="clear-text" class="large-text">STAGE CLEAR</div>
+    <div class="clear-telop-laser" aria-hidden="true"></div>
+    <div class="clear-telop-band">
+      <div id="clear-text" class="large-text">STAGE CLEAR</div>
+    </div>
   </div>
-  <div id="gameover-screen" class="abs-full flex-c"><div id="gameover-text" class="large-text">GAME OVER</div></div>
+  <div id="cyber-gameover-overlay" class="is-hidden" role="dialog" aria-modal="true" aria-live="assertive" aria-label="ミッション失敗" style="display:none;">
+    <div class="corner-hud corner-tl">NAVIGATOR // EUCLID<br>PROTOCOL: FORCE-SEVER</div>
+    <div class="corner-hud corner-tr" id="go-hud-tr">SEC-01<br>FLOOR: 01F</div>
+    <div class="corner-hud corner-bl" id="go-hud-bl">LINK STABILITY: 100.0%</div>
+    <div class="corner-hud corner-br" id="go-hud-br">AUTH BARRIER: BREACHED<br>STATUS: TERMINATING</div>
+
+    <div class="p1-doors">
+      <div class="p1-door-left"></div>
+      <div class="p1-door-right"></div>
+    </div>
+
+    <div class="stage-center-offset">
+      <div class="p1-cipher-box" id="go-p1-scramble">AUTH-KEY: #EUCLID-VERIFIED-OK</div>
+      <div class="dc-status-box">
+        <div class="dc-phase-pill" id="go-dc-pill">COUNTDOWN DECAY // SYNC LOST</div>
+        <div class="dc-main-label" id="go-dc-main">同期クロック減速中...</div>
+        <div class="dc-sub-label" id="go-dc-sub">REVOKING SECTOR ACCESS KEY</div>
+        <div class="dc-progress-track">
+          <div class="dc-progress-fill" id="go-dc-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mf-logo-wrap">
+      <div class="mf-tag" id="go-mf-tag">PROTOCOL SEVERED // SYSTEM LOCKDOWN</div>
+      <div class="mf-title" data-text="MISSION FAILED">MISSION FAILED</div>
+      <div class="mf-divider"></div>
+      <div class="mf-sub" id="go-mf-sub">SPATIAL LINK TERMINATED — REACHED FLOOR 01F</div>
+    </div>
+
+    <div class="go-blackout-curtain" id="go-blackout-curtain"></div>
+  </div>
   <div id="confirm-quit-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-quit-title">
     <div class="confirm-quit-box">
       <h3 class="confirm-quit-title" id="confirm-quit-title">タイトルへ戻りますか？</h3>
@@ -59,20 +94,21 @@
   </aside>
   <div id="ui-layer" class="abs-full flex-col">
     <div id="system-menu-wrapper">
-      <button id="menu-toggle-btn" title="システムメニュー" aria-haspopup="true" aria-expanded="false"><span class="gear-icon">⚙️</span></button>
+      <button id="menu-toggle-btn" title="システムメニュー" aria-haspopup="true" aria-expanded="false"><span class="gear-icon" aria-hidden="true"><svg width="18" height="18" style="width:1.15em;height:1.15em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span></button>
       <div id="system-menu-dropdown" role="menu">
-        <button class="sys-menu-item" id="btn-sys-suspend" role="menuitem">💾 中断してタイトルに戻る</button>
-        <button class="sys-menu-item danger" id="btn-sys-retire" role="menuitem">🏳️ リタイアしてホームに戻る</button>
-        <button class="sys-menu-item" id="btn-sys-retry" role="menuitem">🔄 リトライ（XP -30%）</button>
+        <button class="sys-menu-item" id="btn-sys-play-guide" role="menuitem"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>プレイガイド</button>
+        <button class="sys-menu-item" id="btn-sys-suspend" role="menuitem"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>中断してタイトルに戻る</button>
+        <button class="sys-menu-item danger" id="btn-sys-retire" role="menuitem"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4"/><path d="M4 4h12l-2 4 2 4H4"/></svg>リタイアしてホームに戻る</button>
+        <button class="sys-menu-item" id="btn-sys-retry" role="menuitem"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36"/><polyline points="3 3 3 9 9 9"/></svg>リトライ（XP -30%）</button>
       </div>
     </div>
     <div id="header">
       <div id="header-stats">
         <div class="stat-item turn-stat" id="turn-display" data-tip-title="経過ターン / 規定ターン" data-tip-desc="規定ターンを超過すると毎ターン終了時に1ダメージを受けます">
-          <span class="hud-icon">⏳</span> <span id="turn-count">1</span> / <span id="max-turn">10</span>
+          <span class="hud-icon" aria-hidden="true"><svg width="16" height="16" style="width:1em;height:1em;vertical-align:-0.14em;display:inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12"/><path d="M6 22h12"/><path d="M8 2v4.5a4 4 0 0 0 1.17 2.83L12 12l2.83-2.67A4 4 0 0 0 16 6.5V2"/><path d="M8 22v-4.5a4 4 0 0 1 1.17-2.83L12 12l2.83 2.67A4 4 0 0 1 16 17.5V22"/></svg></span> <span id="turn-count">1</span> / <span id="max-turn">10</span>
         </div>
         <div class="stat-item hp-stat" id="hp-display" data-tip-title="現在HP / 最大HP" data-tip-desc="0になるとゲームオーバーになります">
-          <span class="hp-heart-icon">❤️</span> <span id="current-hp">10</span> / <span id="max-hp">10</span>
+          <span class="hp-heart-icon" aria-hidden="true"><svg width="16" height="16" style="width:1em;height:1em;vertical-align:-0.14em;display:inline-block" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-6.8-4.2-9.1-8.2C1.1 9.2 2.4 5.2 6 4.4A5 5 0 0 1 12 6.7a5 5 0 0 1 6-2.3c3.6.8 4.9 4.8 3.1 7.9-2.3 4-9.1 8.2-9.1 8.2Z"/></svg></span> <span id="current-hp">10</span> / <span id="max-hp">10</span>
         </div>
         <button class="deck-pill-btn deck-btn" id="deck-view-btn" data-tip-title="山札（クリックで一覧表示）" data-tip-desc="現在山札に残っているカードの一覧を確認できます">
           <span class="pile-icon-wrap" aria-hidden="true">
@@ -80,7 +116,7 @@
               <rect x="4" y="6" width="12" height="15" rx="2" fill="rgba(0,210,211,0.18)"/>
               <rect x="8" y="3" width="12" height="15" rx="2" fill="rgba(9,132,227,0.35)"/>
             </svg>
-            <span class="pile-zoom-badge">🔍</span>
+            <span class="pile-zoom-badge"><svg width="10" height="10" style="width:0.85em;height:0.85em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
           </span>
           <span class="pile-num" id="deck-count">18</span>
         </button>
@@ -90,17 +126,40 @@
               <path d="M4 14h16l-1.5 6h-13z" fill="rgba(232,67,147,0.25)"/>
               <rect x="7" y="4" width="10" height="8" rx="1.5" transform="rotate(-10 12 8)" fill="rgba(255,159,243,0.22)"/>
             </svg>
-            <span class="pile-zoom-badge">🔍</span>
+            <span class="pile-zoom-badge"><svg width="10" height="10" style="width:0.85em;height:0.85em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
           </span>
           <span class="pile-num" id="discard-count">0</span>
         </button>
         <div class="stat-item credit-stat" id="credit-display" data-tip-title="所持クレジット" data-tip-desc="ショップでのカード・スキル購入や削除に使用します">
-          🪙 <span id="credit-count">0</span>
+          <span class="hud-icon" aria-hidden="true"><svg width="16" height="16" style="width:1em;height:1em;vertical-align:-0.14em;display:inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9a3.5 3.5 0 0 0-5 0c-1 1-.5 2.5 1.5 3s2.5 2 1.5 3a3.5 3.5 0 0 1-5 0"/><line x1="12" y1="6" x2="12" y2="18"/></svg></span> <span id="credit-count">0</span>
         </div>
+        <div id="skill-hud" aria-label="所持スキル一覧"></div>
       </div>
-      <div class="stat-item" id="stage-display">ステージ 1</div>
+      <div id="header-right">
+        <div class="stat-item" id="stage-display">ステージ 1</div>
+        <button type="button" id="btn-header-map-peek" title="ルートマップを確認（トグル表示）" aria-label="ルートマップを表示" aria-pressed="false" style="display:none">
+          <svg class="map-peek-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 18.5 7 13.5"/>
+            <path d="M12 18.5 17 13.5"/>
+            <path d="M7 10.5 12 5.5"/>
+            <path d="M17 10.5 12 5.5"/>
+            <circle cx="12" cy="19.5" r="2.2" fill="currentColor" fill-opacity="0.35"/>
+            <circle cx="6.5" cy="12" r="2.2" fill="currentColor" fill-opacity="0.22"/>
+            <circle cx="17.5" cy="12" r="2.2" fill="currentColor" fill-opacity="0.22"/>
+            <polygon points="12,2.2 14.3,4.5 12,6.8 9.7,4.5" fill="currentColor" fill-opacity="0.45"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-header-contract-peek" title="現在の依頼を確認" aria-label="現在の依頼を確認" aria-expanded="false" aria-controls="contract-peek-popover" style="display:none">
+          <svg class="contract-peek-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="currentColor" fill-opacity="0.16"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+            <line x1="8" y1="17" x2="13.5" y2="17"/>
+          </svg>
+        </button>
+      </div>
     </div>
-    <div id="skill-hud" aria-label="所持スキル一覧"></div>
+    <aside id="contract-peek-popover" class="contract-peek-popover" role="dialog" aria-label="現在の依頼詳細" aria-hidden="true"></aside>
     <div id="boss-warning-banner" aria-hidden="true">
       <div class="boss-warn-stripe top"></div>
       <div class="boss-warn-body">
@@ -114,7 +173,7 @@
     <div id="tutorial-dialog" class="flex-col">
       <div>
         <div class="tutorial-header">
-          <h3 id="tutorial-title">🔰 チュートリアル</h3>
+          <h3 id="tutorial-title"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h6M9 11h4"/></svg>チュートリアル</h3>
           <div id="tutorial-step-indicator">Step 1 / 4</div>
         </div>
         <div class="tutorial-body"><p id="tutorial-text"></p></div>
@@ -146,15 +205,15 @@
       </div>
     </div>
     <div id="hard-rules-hud" aria-label="ハードノード特殊ルール">
-      <div class="hard-rules-hud-label">⚠️ 特殊ルール</div>
+      <div class="hard-rules-hud-label"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>特殊ルール</div>
       <div class="hard-rule-badge-list" id="hard-rule-badge-list"></div>
     </div>
     <div id="side-buttons" class="flex-col">
-      <button class="cyber-side-btn" id="mulligan-btn"><span>🔀 引き直し</span><span class="count-badge" id="mulligan-badge">3回</span></button>
-      <button class="cyber-side-btn" id="undo-btn" disabled><span>↩ UNDO</span><span class="count-badge" id="undo-badge">3回</span></button>
+      <button class="cyber-side-btn" id="mulligan-btn"><span><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>引き直し</span><span class="count-badge" id="mulligan-badge">3回</span></button>
+      <button class="cyber-side-btn" id="undo-btn" disabled><span><svg width="15" height="15" style="width:1.05em;height:1.05em;vertical-align:-0.16em;margin-right:4px;display:inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>UNDO</span><span class="count-badge" id="undo-badge">3回</span></button>
     </div>
     <div id="energy-hud" title="現在のエナジー / 最大エナジー">
-      <div class="energy-orb">⚡</div>
+      <div class="energy-orb" aria-hidden="true"><svg width="20" height="20" style="width:1.15em;height:1.15em;display:block" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
       <div class="energy-info">
         <span class="energy-label">ENERGY</span>
         <div class="energy-numbers">
@@ -177,7 +236,7 @@
     <div id="action-ui" class="flex-col">
       <div id="rotate-buttons" class="flex-c">
         <button class="rot-btn flex-c flex-col" id="cw-btn" title="時計回りに回転"><svg viewBox="0 0 24 24"><path d="M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12c0 4.42 3.58 8 8 8s8-3.58 8-8h-2c0 3.31-2.69 6-6 6s-6-2.69-6-6c0-3.02 2.25-5.51 5.21-5.91V10l4.55-4.45z"/></svg><span>-90°</span></button>
-        <button class="rot-btn flex-c flex-col" id="ccw-btn" title="反時計回りに回転"><svg viewBox="0 0 24 24"><path d="M8.45 5.55L13 1v3.07C16.94 4.56 20 7.92 20 12c0 4.42 3.58 8-8 8s-8-3.58-8-8h2c0 3.31 2.69 6 6 6s6-2.69 6-6c0-3.02-2.25-5.51-5.21-5.91V10L8.45 5.55z"/></svg><span>90°</span></button>
+        <button class="rot-btn flex-c flex-col" id="ccw-btn" title="反時計回りに回転"><svg viewBox="0 0 24 24"><path d="M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12c0 4.42 3.58 8 8 8s8-3.58 8-8h-2c0 3.31-2.69 6-6 6s-6-2.69-6-6c0-3.02 2.25-5.51 5.21-5.91V10l4.55-4.45z" transform="translate(24 0) scale(-1 1)"/></svg><span>90°</span></button>
       </div>
       <div class="flex-col" style="gap:8px;width:100%">
         <button class="action-btn" id="confirm-btn" style="width:100%">この移動で確定する</button>
@@ -257,7 +316,7 @@
     <div class="pile-modal-box" style="border-color:#f1c40f;box-shadow:0 0 42px rgba(241,196,15,.45)">
       <div class="pile-modal-header" style="border-bottom-color:rgba(241,196,15,.35)">
         <div>
-          <h3 id="skill-select-title" style="margin:0;font-size:1.4rem;color:#f1c40f">✨ スキルを選択</h3>
+          <h3 id="skill-select-title" style="margin:0;font-size:1.4rem;color:#f1c40f"><span class="modal-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l2.35 6.15L20.5 11l-6.15 2.35L12 19.5l-2.35-6.15L3.5 11l6.15-2.35L12 2.5Z"/><path d="M19 3v3M17.5 4.5h3"/><path d="M5 17.5v2.5M3.75 18.75h2.5"/></svg></span>スキルを選択</h3>
           <div id="skill-select-sub" style="font-size:.88rem;color:#e2e8f0;margin-top:4px"></div>
         </div>
         <button class="btn" id="skill-select-skip">スキップ</button>
@@ -266,12 +325,26 @@
     </div>
   </div>
   <div id="debug-container"></div>
+  <div id="medal-tooltip" role="tooltip" aria-hidden="true">
+    <span id="medal-tooltip-pt-badge" class="medal-tooltip-pt">rank1</span>
+    <div id="medal-tooltip-body" class="medal-tooltip-body" style="display:none"></div>
+  </div>
   <div id="kw-tooltip" role="tooltip">
     <div class="kw-tip-title" id="kw-tooltip-title"></div>
-    <div id="kw-tooltip-desc"></div>
+    <div class="kw-tooltip-desc" id="kw-tooltip-desc"></div>
   </div>
   <div id="map-screen" aria-label="2Dルートマップ">
     <div class="map-stage-wrapper" id="map-stage-wrapper">
+      <div id="map-peek-summary-bar" aria-label="ルート状況サマリー" style="display:none">
+        <div class="map-peek-summary-left">
+          <span class="map-peek-mode-tag">MAP VIEW // 閲覧専用</span>
+          <span class="map-peek-stat-pill" id="map-peek-floor-stat">現在地: 1F / 18F</span>
+          <span class="map-peek-stat-pill is-safe" id="map-peek-safe-stat">残りセーフゾーン: 0</span>
+          <span class="map-peek-stat-pill is-shop" id="map-peek-shop-stat">残りショップ: 0</span>
+          <div class="map-peek-boss-wrap" id="map-peek-boss-rules"></div>
+        </div>
+        <button type="button" class="map-ctrl-btn map-peek-close-btn" id="btn-map-peek-close" aria-label="マップ閲覧を閉じる">✕ 閉じる</button>
+      </div>
       <canvas id="map-bg-particle-canvas"></canvas>
       <div id="map-viewport">
         <div id="map-canvas-wrap">
@@ -328,7 +401,7 @@
             </svg>
             カード販売（8枚）
           </div>
-          <div class="shop-section-note">COMMON: 30 C ／ STRANGE: 50 C ／ RARE: 80 C（各枠1回まで購入可能）</div>
+          <div class="shop-section-note">COMMON: 30 C ／ UNCOMMON: 50 C ／ RARE: 80 C（各枠1回まで購入可能）</div>
         </div>
         <div class="shop-card-grid" id="shop-card-grid"></div>
       </section>
@@ -340,7 +413,7 @@
             </svg>
             スキル販売（8個）
           </div>
-          <div class="shop-section-note">COMMON: 50 C ／ STRANGE: 75 C ／ RARE: 110 C（所持済み除外・5個目購入時は入替）</div>
+          <div class="shop-section-note">COMMON: 50 C ／ UNCOMMON: 75 C ／ RARE: 110 C（所持済み除外・5個目購入時は入替）</div>
         </div>
         <div class="shop-skill-grid" id="shop-skill-grid"></div>
       </section>
@@ -370,7 +443,7 @@
     <div class="rest-bg-vignette" aria-hidden="true"></div>
     <div class="rest-header-bar">
       <div class="shop-title-wrap">
-        <h2 class="rest-main-title" id="rest-screen-title">✚ セーフゾーン</h2>
+        <h2 class="rest-main-title" id="rest-screen-title"><svg width="18" height="18" style="width:1.05em;height:1.05em;vertical-align:-0.16em;margin-right:5px;display:inline-block" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5V3z"/></svg>セーフゾーン</h2>
         <span class="rest-sub-msg" id="rest-status-msg">以下の行動から1つだけ選択できます</span>
       </div>
     </div>
@@ -391,7 +464,7 @@
       <div class="event-choices-grid" id="event-choices-grid"></div>
       <div class="event-result-box" id="event-result-box" style="display:none"></div>
       <div class="event-footer-action" id="event-footer-action">
-        <button class="event-proceed-btn" id="event-proceed-btn" style="display:none">結果を確定してマップへ進む ▶</button>
+        <button class="event-proceed-btn" id="event-proceed-btn" style="display:none">結果を確定してマップへ進む <svg width="14" height="14" style="width:0.95em;height:0.95em;vertical-align:-0.12em;display:inline-block" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
       </div>
     </div>
   </div>
@@ -420,6 +493,12 @@
         </div>
       </header>
       <div class="home-hub-body">
+        <div id="home-rank-medal" class="home-rank-medal-floating home-header-outer-bottom-right" style="display:none" tabindex="0" role="button" aria-label="超過ランク3Dネオン勲章（ホバーまたはタップで内訳表示）">
+          <span class="home-trophy-label">TROPHY：</span>
+          <div id="header-medal-canvas-wrap" class="header-medal-canvas-wrap">
+            <canvas id="header-medal-canvas"></canvas>
+          </div>
+        </div>
         <nav class="home-menu-bare" id="home-menu" aria-label="拠点コマンドメニュー">
           <div class="home-menu-group">
             <div class="home-menu-section-label">OPERATIONS // 作戦出撃</div>
@@ -595,29 +674,33 @@
         <h3 class="confirm-quit-title" id="home-system-title" style="margin:0;color:#38bdf8">システム設定・データ管理</h3>
         <button class="btn" id="home-system-close-btn">✕ 閉じる</button>
       </div>
-      <p class="briefing-note" style="margin-top:8px">音響設定・描画品質の切り替えや、進行データのバックアップ（JSON保存・復元）を行えます。</p>
+      <p class="briefing-note" style="margin-top:8px">音響設定・描画品質の切り替えや、プロフィール・中断データのバックアップ（JSON保存・復元）を行えます。</p>
       <div class="home-system-actions">
+        <button class="home-cmd-btn primary-cmd" id="btn-home-play-guide" title="遊び方・操作・ルールをイラストつきで確認">
+          <span class="home-cmd-main"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>プレイガイドを開く</span>
+          <span class="home-cmd-sub">基本操作・移動の種類・マップ・各種ルールを図解で確認できます</span>
+        </button>
         <div class="sys-setting-row">
           <div class="sys-setting-label-row">
-            <label for="home-bgm-volume" class="sys-setting-label">🎵 BGM音量</label>
+            <label for="home-bgm-volume" class="sys-setting-label"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>BGM音量</label>
             <span class="sys-setting-val" id="home-bgm-volume-val">80%</span>
           </div>
           <input type="range" id="home-bgm-volume" class="sys-range-slider" min="0" max="100" step="1" value="80">
         </div>
         <div class="sys-setting-row">
           <div class="sys-setting-label-row">
-            <label for="home-se-volume" class="sys-setting-label">🔊 SE音量</label>
+            <label for="home-se-volume" class="sys-setting-label"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>SE音量</label>
             <span class="sys-setting-val" id="home-se-volume-val">100%</span>
           </div>
           <input type="range" id="home-se-volume" class="sys-range-slider" min="0" max="100" step="1" value="100">
         </div>
-        <button class="home-cmd-btn" id="btn-export-json" title="進行データとプロフィールをJSONファイルとして保存">
+        <button class="home-cmd-btn" id="btn-export-json" title="プロフィール・実績・現在の中断データをJSONファイルとして保存">
           <span class="home-cmd-main">セーブ（JSON書き出し）</span>
-          <span class="home-cmd-sub">現在のプロフィール・統計・実績データをファイルへ保存します</span>
+          <span class="home-cmd-sub">プロフィール・実績・現在の中断データをJSONファイルへ保存します</span>
         </button>
-        <button class="home-cmd-btn" id="btn-import-json" title="JSONファイルから進行データ・プロフィールを復元">
+        <button class="home-cmd-btn" id="btn-import-json" title="JSONファイルからプロフィール・中断データを復元">
           <span class="home-cmd-main">ロード（JSON読み込み）</span>
-          <span class="home-cmd-sub">保存したJSONファイルからセーブデータを復元します</span>
+          <span class="home-cmd-sub">保存したJSONファイルからプロフィールと中断データを復元します</span>
         </button>
         <label class="home-system-toggle-row" title="低スペック端末向け：ポストプロセス・影・パーティクル負荷を軽減します">
           <div>
@@ -641,11 +724,13 @@
       <div class="contract-stage-area">
         <div class="contract-mission-dock" id="contract-mission-dock" aria-label="依頼候補4択"></div>
         <aside class="contract-target-hud" id="contract-target-hud">
-          <div class="contract-target-tag" id="contract-target-tag">TARGET LOCKED</div>
-          <h3 class="contract-target-title" id="contract-target-title">依頼を選択してください</h3>
-          <div class="contract-target-meta" id="contract-target-meta"></div>
-          <div class="contract-target-rules" id="contract-target-rules"></div>
-          <div class="contract-target-coord" id="contract-target-coord">COORD: --</div>
+          <div id="contract-target-detail-body">
+            <div class="contract-target-tag" id="contract-target-tag">TARGET LOCKED</div>
+            <h3 class="contract-target-title" id="contract-target-title">依頼を選択してください</h3>
+            <div class="contract-target-meta" id="contract-target-meta"></div>
+            <div class="contract-target-rules" id="contract-target-rules"></div>
+            <div class="contract-target-coord" id="contract-target-coord">COORD: --</div>
+          </div>
           <button class="briefing-launch-btn contract-proceed-btn" id="contract-proceed-briefing-btn">作戦ブリーフィングへ進む</button>
         </aside>
       </div>
@@ -682,7 +767,7 @@
           <div class="briefing-upgrade-list" id="briefing-upgrade-list"></div>
         </section>
       </div>
-      <div class="briefing-footer briefing-footer-split">
+      <div class="briefing-footer briefing-footer-left">
         <button class="btn" id="briefing-prev-step-btn">← 依頼選択へ戻る</button>
         <button class="briefing-launch-btn" id="briefing-launch-btn">この編成で深層ネットワークへ出撃する</button>
       </div>
@@ -830,7 +915,7 @@
       <p class="confirm-quit-desc title-modal-sub">出撃データの再開・ロード方法を選択してください。</p>
       <div class="title-single-actions">
         <button type="button" class="home-cmd-btn continue-btn" id="btn-single-resume">
-          <span class="home-cmd-main">▶ 中断データから再開</span>
+          <span class="home-cmd-main"><svg width="14" height="14" style="width:0.95em;height:0.95em;vertical-align:-0.12em;display:inline-block" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg> 中断データから再開</span>
           <span class="home-cmd-sub" id="single-resume-sub">中断中の作戦データをロードして再開します</span>
         </button>
         <button type="button" class="home-cmd-btn primary-cmd" id="btn-single-continue">
@@ -839,7 +924,7 @@
         </button>
         <button type="button" class="home-cmd-btn codex-cmd" id="btn-single-load">
           <span class="home-cmd-main">ロード</span>
-          <span class="home-cmd-sub">保存したJSONファイルからセーブデータを復元して開始します</span>
+          <span class="home-cmd-sub">保存したJSONファイルからプロフィールと中断データを復元します</span>
         </button>
         <input type="file" id="single-load-file-input" accept=".json,application/json" style="display:none">
       </div>
@@ -854,21 +939,21 @@
       <div class="sys-settings-body">
         <div class="sys-setting-row">
           <div class="sys-setting-label-row">
-            <label for="sys-bgm-volume" class="sys-setting-label">🎵 BGM音量</label>
+            <label for="sys-bgm-volume" class="sys-setting-label"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>BGM音量</label>
             <span class="sys-setting-val" id="sys-bgm-volume-val">80%</span>
           </div>
           <input type="range" id="sys-bgm-volume" class="sys-range-slider" min="0" max="100" step="1" value="80">
         </div>
         <div class="sys-setting-row">
           <div class="sys-setting-label-row">
-            <label for="sys-se-volume" class="sys-setting-label">🔊 SE音量</label>
+            <label for="sys-se-volume" class="sys-setting-label"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>SE音量</label>
             <span class="sys-setting-val" id="sys-se-volume-val">100%</span>
           </div>
           <input type="range" id="sys-se-volume" class="sys-range-slider" min="0" max="100" step="1" value="100">
         </div>
         <div class="sys-setting-row sys-setting-inline">
           <div>
-            <div class="sys-setting-label">✨ グラフィック品質</div>
+            <div class="sys-setting-label"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.35 6.15L20.5 11l-6.15 2.35L12 19.5l-2.35-6.15L3.5 11l6.15-2.35L12 2.5Z"/><path d="M19 3v3M17.5 4.5h3"/><path d="M5 17.5v2.5M3.75 18.75h2.5"/></svg>グラフィック品質</div>
             <div class="sys-setting-note">軽量にすると発光ポストプロセスや影を抑えて負荷を軽減します</div>
           </div>
           <label class="sys-quality-toggle" for="sys-render-quality">
@@ -879,7 +964,7 @@
         </div>
         <div class="sys-danger-zone">
           <div class="sys-danger-info">
-            <div class="sys-danger-title">⚠️ セーブデータ初期化</div>
+            <div class="sys-danger-title"><svg class="inline-ui-icon" width="16" height="16" style="width:1.05em;height:1.05em;vertical-align:-0.16em;display:inline-block;flex-shrink:0;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>セーブデータ初期化</div>
             <div class="sys-setting-note">ブラウザに保存されているプロフィール・実績・中断データを完全に消去します</div>
           </div>
           <button type="button" class="sys-reset-btn" id="btn-sys-reset-profile">データリセット</button>
@@ -904,6 +989,26 @@
       <div class="confirm-quit-actions">
         <button type="button" class="confirm-quit-btn cancel" id="confirm-retire-cancel">キャンセル</button>
         <button type="button" class="confirm-quit-btn ok" id="confirm-retire-ok">リタイアする</button>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-sim-start-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-sim-start-title">
+    <div class="confirm-quit-box">
+      <h3 class="confirm-quit-title" id="confirm-sim-start-title">接続テストを開始しますか？</h3>
+      <p class="confirm-quit-desc">SIM-00 解析シミュレーターへ出撃します。<br><span style="color:#94a3b8;font-size:.82rem">※XPや実績・履歴は記録されません</span></p>
+      <div class="confirm-quit-actions">
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-sim-start-cancel">いいえ</button>
+        <button type="button" class="confirm-quit-btn ok" id="confirm-sim-start-ok">はい</button>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-sim-abort-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-sim-abort-title">
+    <div class="confirm-quit-box">
+      <h3 class="confirm-quit-title" id="confirm-sim-abort-title">接続テストを中断しますか？</h3>
+      <p class="confirm-quit-desc">リザルトを表示せず、そのままホーム画面へ戻ります。</p>
+      <div class="confirm-quit-actions">
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-sim-abort-cancel">いいえ</button>
+        <button type="button" class="confirm-quit-btn ok" id="confirm-sim-abort-ok">はい</button>
       </div>
     </div>
   </div>
@@ -932,8 +1037,8 @@
       <h3 class="confirm-quit-title" id="confirm-import-title" style="color:#00f0ff">セーブデータを復元しますか？</h3>
       <p class="confirm-quit-desc" id="confirm-import-desc">現在のブラウザ内のセーブデータは読み込んだJSONデータで上書きされます。</p>
       <div class="confirm-quit-actions">
-        <button class="confirm-quit-btn cancel" id="confirm-import-cancel">キャンセル</button>
-        <button class="confirm-quit-btn ok" id="confirm-import-ok" style="background:linear-gradient(135deg,#00d2d3,#0984e3)">上書きして復元</button>
+        <button type="button" class="confirm-quit-btn cancel" id="confirm-import-cancel">キャンセル</button>
+        <button type="button" class="confirm-quit-btn ok" id="confirm-import-ok" style="background:linear-gradient(135deg,#00d2d3,#0984e3)">上書きして復元</button>
       </div>
     </div>
   </div>
@@ -946,6 +1051,38 @@
     <div id="transition-dynamic-mount" class="pattern-stage"></div>
 
     <div class="skip-hint">CLICK ANYWHERE TO SKIP // クリックで即スキップ</div>
+  </div>
+  <div id="play-guide-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="guide-modal-heading">
+    <div class="pile-modal-box guide-modal-box">
+      <div class="guide-header">
+        <div class="guide-title-group">
+          <h3 id="guide-modal-heading" class="guide-title-jp">プレイガイド</h3>
+          <span class="guide-title-en">PLAY GUIDE</span>
+        </div>
+        <div class="guide-header-actions">
+          <button type="button" id="play-guide-close-top" class="btn guide-close-btn" aria-label="閉じる">✕ 閉じる</button>
+        </div>
+      </div>
+      <div class="guide-mobile-nav">
+        <select id="guide-mobile-select" aria-label="記事を選ぶ"></select>
+      </div>
+      <div class="guide-body">
+        <aside class="guide-sidebar">
+          <div class="guide-search-wrap">
+            <input id="guide-search-input" class="guide-search-input" type="search" placeholder="ことばで検索（例：ボス、回転、UNDO）" />
+          </div>
+          <nav id="guide-nav-list" class="guide-nav-list" aria-label="プレイガイド目次"></nav>
+        </aside>
+        <article id="guide-article-pane" class="guide-article-pane"></article>
+      </div>
+      <div class="guide-footer" style="justify-content:flex-end">
+        <div class="guide-footer-actions">
+          <button type="button" id="guide-prev-btn" class="btn guide-nav-step-btn">◀ 前へ</button>
+          <button type="button" id="guide-next-btn" class="btn guide-nav-step-btn">次へ ▶</button>
+          <button type="button" id="play-guide-close-bottom" class="btn guide-ok-btn">わかった！（閉じる）</button>
+        </div>
+      </div>
+    </div>
   </div>
   <div id="canvas-container" style="position:fixed;inset:0;width:100vw;height:100vh;z-index:1;"></div>
   <script type="module" src="/src/main.js"></script>

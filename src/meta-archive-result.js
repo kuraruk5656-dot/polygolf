@@ -16,6 +16,7 @@ import {
   calculateRunXpBreakdown,
   getProfileRankInfo,
   loadProfileFromStorage,
+  getAchievementProgress,
 } from './save-profile.js';
 import {
   playClickSound,
@@ -28,6 +29,7 @@ import {
   buildRingEmblemSvg,
   createModalCardElement,
   formatEffectHtml,
+  getRarityLabel,
   showEuclidDirectMessage,
   showEuclidMessage,
 } from './ui-overlays.js';
@@ -65,10 +67,13 @@ const NODE_LABEL_MAP = {
   boss: 'ラストボス',
 };
 
+const REWARD_BOX_SVG_SUPPORT_POINT = '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="rgba(250,204,21,0.22)"/><path d="M12 7v6M9 10h6" stroke="#ffffff"/></svg>';
+
 const BOX_TYPE_META = {
   card: { icon: '', label: '新規カード解放ボックス' },
   skill: { icon: '', label: '新規スキル解放ボックス' },
   support: { icon: '', label: '支援契約プログラム' },
+  support_point: { icon: REWARD_BOX_SVG_SUPPORT_POINT, label: '支援ポイント拡張' },
   system: { icon: '', label: 'システム権限拡張' },
   credit: { icon: '', label: '資金提供' },
 };
@@ -318,6 +323,25 @@ function renderArchiveContent(profile) {
       const unlocked = unlockedSet.has(ach.id);
       const rewardItems = buildUnlockedRewardItems({ newlyUnlocked: [ach], isCleared: false });
 
+      let progressHtml = '';
+      if (ach.conditionType === 'cumulative') {
+        const prog = getAchievementProgress(ach.id, profile);
+        if (prog) {
+          const pct = Math.min(100, Math.max(0, (prog.current / prog.target) * 100));
+          progressHtml = `
+            <div class="ach-progress-bar-wrap" style="margin-top: 8px;">
+              <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:#94a3b8; margin-bottom:4px; font-weight:700;">
+                <span>進行状況</span>
+                <span>${prog.current} / ${prog.target}</span>
+              </div>
+              <div style="height: 6px; background: rgba(15, 23, 42, 0.9); border-radius: 999px; border: 1px solid rgba(148,163,184,0.3); overflow: hidden;">
+                <div style="height: 100%; width: ${pct}%; background: ${unlocked ? 'linear-gradient(90deg, #facc15, #38bdf8)' : '#38bdf8'}; transition: width 0.3s ease;"></div>
+              </div>
+            </div>
+          `;
+        }
+      }
+
       const row = document.createElement('div');
       row.className = `archive-ach-row ${unlocked ? 'unlocked' : 'locked'}`;
       row.innerHTML = `
@@ -333,6 +357,7 @@ function renderArchiveContent(profile) {
             </div>
           </div>
           <div class="ach-row-desc">${ach.conditionText}</div>
+          ${progressHtml}
           <div class="ach-row-reward"></div>
         </div>
       `;
@@ -396,7 +421,7 @@ const CODEX_FILTER_DEFS = {
   skills: [
     { id: 'all', label: 'すべて' },
     { id: 'common', label: 'COMMON' },
-    { id: 'strange', label: 'STRANGE' },
+    { id: 'strange', label: 'UNCOMMON' },
     { id: 'rare', label: 'RARE' },
     { id: 'encountered', label: '遭遇済みのみ' },
   ],
@@ -432,7 +457,7 @@ function buildCodexSkillElement(sk) {
       <div>
         <div class="skill-card-head">
           <span class="skill-card-no">NO.${String(sk.id).padStart(2, '0')}</span>
-          <span class="pile-card-rar" style="color:${rarColor}">${rar.toUpperCase()}</span>
+          <span class="pile-card-rar" style="color:${rarColor}">${getRarityLabel(rar)}</span>
         </div>
         <div class="skill-card-icon-wrap">
           ${buildRingEmblemSvg(rar, rarColor, true)}
@@ -557,7 +582,7 @@ function renderCodexContent(profile) {
           grid.appendChild(buildCodexLockedCardElement(
             `NO.${String(sk.id).padStart(2, '0')}`,
             '未遭遇のスキルデータ',
-            (sk['レアリティ'] || 'common').toUpperCase()
+            getRarityLabel(sk['レアリティ'])
           ));
         }
       });
@@ -578,7 +603,7 @@ function renderCodexContent(profile) {
         if (encCardSet.has(card.id)) {
           grid.appendChild(createModalCardElement(card, false));
         } else {
-          const rar = card['レアリティ'] === 'status' ? 'STATUS' : (card['レアリティ'] || 'common').toUpperCase();
+          const rar = getRarityLabel(card['レアリティ']);
           grid.appendChild(buildCodexLockedCardElement(
             `NO.${String(card.id).padStart(3, '0')}`,
             '未遭遇のカードデータ',
@@ -1067,11 +1092,21 @@ export function openResultScreen(payload = {}) {
   const unlockBanner = $('result-unlock-banner');
   if (unlockBanner) {
     const newAchs = runResult?.newlyUnlocked || [];
+    const spDelta = Math.max(0, Number(runResult?.supportPointDelta) || 0);
+    const bannerParts = [];
     if (newAchs.length > 0) {
+      bannerParts.push(`<strong>新規実績解除 (${newAchs.length}件):</strong> ${newAchs.map((a) => `『${a.name}』`).join(' / ')}`);
+    }
+    if (spDelta > 0) {
+      const capText = (Number.isFinite(Number(runResult?.prevResourceCap)) && Number.isFinite(Number(runResult?.newResourceCap)))
+        ? `（${runResult.prevResourceCap} → ${runResult.newResourceCap} pt）`
+        : '';
+      bannerParts.push(`<strong>支援リソース拡張:</strong> 支援ポイント +${spDelta} pt${capText}`);
+    }
+    if (bannerParts.length > 0) {
       unlockBanner.style.display = 'block';
-      unlockBanner.innerHTML = rewardBoxStates.length > 0
-        ? `<strong>新規実績解除 (${newAchs.length}件):</strong> ${newAchs.map((a) => `『${a.name}』`).join(' / ')}（次の報酬画面でボックスを開封できます）`
-        : `<strong>新規実績解除 (${newAchs.length}件):</strong> ${newAchs.map((a) => `『${a.name}』`).join(' / ')}`;
+      const boxHint = rewardBoxStates.length > 0 ? '（次の報酬画面でボックスを開封できます）' : '';
+      unlockBanner.innerHTML = `${bannerParts.join(' ／ ')}${boxHint}`;
     } else {
       unlockBanner.style.display = 'none';
       unlockBanner.innerHTML = '';
@@ -1259,7 +1294,7 @@ function buildOpenedRewardVisual(item) {
         <div>
           <div class="skill-card-head">
             <span class="skill-card-no">SKILL UNLOCK</span>
-            <span class="pile-card-rar" style="color:${rarColor}">${rar.toUpperCase()}</span>
+            <span class="pile-card-rar" style="color:${rarColor}">${getRarityLabel(rar)}</span>
           </div>
           <div class="skill-card-icon-wrap">
             ${buildRingEmblemSvg(rar, rarColor, true)}
@@ -1277,7 +1312,9 @@ function buildOpenedRewardVisual(item) {
     box.className = `reward-rich-card kind-${item.boxType || 'system'}`;
     const subTagHtml = item.boxType === 'support' && Number.isFinite(Number(item.costPt))
       ? `<span class="briefing-mini-badge">コスト ${item.costPt} pt</span>`
-      : '';
+      : (item.boxType === 'support_point' && Number.isFinite(Number(item.newResourceCap))
+        ? `<span class="briefing-mini-badge" style="border-color:#facc15;color:#fde047">上限 ${item.newResourceCap} pt</span>`
+        : '');
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
         <span style="font-size:.72rem;font-weight:900;color:#7dd3fc">${meta.label}</span>
@@ -1500,7 +1537,7 @@ async function handleOpenSingleRewardBox(slotIndex) {
   screen?.classList.add('is-unboxing');
   if (captionEl) captionEl.textContent = `解析ボックス開封中：${item.sourceAchName || '報酬データ'}...`;
 
-  const isRare = item.itemRar === 'rare' || item.boxType === 'system';
+  const isRare = item.itemRar === 'rare' || item.boxType === 'system' || item.boxType === 'support_point';
   try {
     await archiveHooks.playRewardBoxUnlockEffect({
       boxType: item.boxType,
@@ -1544,7 +1581,7 @@ async function handleOpenAllAndGoHome(onGoHome) {
   screen?.classList.add('is-unboxing');
   if (captionEl) captionEl.textContent = `全 ${targets.length} 個のサプライボックスを一括開封中...`;
 
-  const hasRare = targets.some((t) => t.itemRar === 'rare' || t.boxType === 'system');
+  const hasRare = targets.some((t) => t.itemRar === 'rare' || t.boxType === 'system' || t.boxType === 'support_point');
   try {
     await archiveHooks.playRewardBoxUnlockEffect({
       boxType: targets[0].boxType,

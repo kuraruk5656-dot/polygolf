@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "validate": "node scripts/validate-masters.mjs",
+    "test": "node scripts/validate-masters.mjs && node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "vite": "^6.0.0",
@@ -12,5 +14,6 @@
   },
   "dependencies": {
     "three": "^0.187.0"
-  }
+  },
+  "version": "0.1.4"
 }

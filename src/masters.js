@@ -70,7 +70,7 @@ export const CARD_MASTER = [
   [31, '補充回転移動180°', '@c@1【補充】', '2', 1, 2, 0],
   [32, '貫通回転移動180°', '@c@1【貫通】', '2', 1, 1, 1],
   [33, '回復回転移動90°', '@c@r【回復】', '2', 1, 1, 0],
-  [34, '連携回転移動90°', '@c@r【連携】', '1', 1, 2, 0],
+  [34, '連携回転移動90°', '@c@r【連携】', '1', 1, 1, 0],
   [35, '暴走回転移動180°', '@c@1【暴走】', '0', 1, 1, 0],
   [36, '対称移動（―）', '@m水平な直線について対称移動させる【貫通】', '2', 2, 0, 1],
   [37, '対称移動（｜）', '@m垂直な直線について対称移動させる【貫通】', '2', 2, 0, 1],
@@ -80,8 +80,8 @@ export const CARD_MASTER = [
   [41, '回復対称移動（｜）', '@m垂直な直線について対称移動させる【貫通】【回復】', '2', 2, 1, 0],
   [42, '回復対称移動（／）', '@m右上がり45°@l【貫通】【回復】', '2', 2, 2, 0],
   [43, '回復対称移動（＼）', '@m右下がり45°@l【貫通】【回復】', '2', 2, 2, 0],
-  [44, '補充対称移動（―）', '@m水平な直線について対称移動させる【貫通】【補充】', '2', 2, 2, 0],
-  [45, '補充対称移動（｜）', '@m垂直な直線について対称移動させる【貫通】【補充】', '2', 2, 2, 0],
+  [44, '補充対称移動（―）', '@m水平な直線について対称移動させる【貫通】【補充】', '2', 2, 1, 0],
+  [45, '補充対称移動（｜）', '@m垂直な直線について対称移動させる【貫通】【補充】', '2', 2, 1, 0],
   [46, '補充対称移動（／）', '@m右上がり45°@l【貫通】【補充】', '2', 2, 2, 0],
   [47, '補充対称移動（＼）', '@m右下がり45°@l【貫通】【補充】', '2', 2, 2, 0],
   [48, '連携対称移動（／）', '@m右上がり45°@l【貫通】【連携】', '2', 2, 2, 0],
@@ -91,18 +91,18 @@ export const CARD_MASTER = [
   [53, '充電', '@e+1【破壊】', '0', 3, 0, 1],
   [54, '電力抽出', 'カードを1枚【破壊】し、@e+2', '0', 3, 2, 0],
   [55, '複製', '移動カードを1枚選び、手札に【破壊】を付与して1枚複製する', '1', 3, 2, 1],
-  [56, '復元', 'UNDOを1回復する（最大値を超えて増える：最大9）【破壊】', '0', 3, 0, 0],
+  [56, '復元', 'UNDOを1回復（最大値を超えて増える：最大9）し、カードを1枚ドローする【破壊】', '0', 3, 0, 0],
   [57, '平行パッケージ', 'ランダムな平行移動カードを3枚手札に加える【破壊】', '1', 3, 1, 0],
   [58, '回転パッケージ', 'ランダムな回転移動カードを3枚手札に加える【破壊】', '1', 3, 1, 0],
   [59, '対称パッケージ', 'ランダムな対称移動カードを3枚手札に加える【破壊】', '1', 3, 1, 0],
   [60, '転送', '指定したパネルを、ランダムな位置と向きで移動させる【破壊】', '1', 3, 2, 1],
-  [61, '修復', 'HPを3回復する【破壊】', '2', 3, 0, 1],
+  [61, '修復', 'HPを3回復する【破壊】', '1', 3, 0, 1],
   [62, '暗号パッケージ', 'ランダムなカードを3枚手札に加える【破壊】', '1', 3, 1, 0],
   [63, 'キャッシュ回収', '捨て札から1枚選び手札に加える【破壊】', '0', 3, 1, 1],
-  [64, '検索', '山札から1枚選び手札に加える【破壊】', '1', 3, 2, 1],
+  [64, '検索', '山札から2枚選び手札に加える【破壊】', '1', 3, 2, 1],
   [65, '高速演算', '@e+2【暴走】', '0', 3, 1, 0],
   [66, '深層解析', '山札の上から3枚を見て、そのうち1枚を手札に加え、残りを捨て札に置く', '1', 3, 2, 0],
-  [67, '強制ロード', 'カードを4枚ドローする【暴走】', '1', 3, 2, 0],
+  [67, '強制ロード', 'カードを5枚ドローする【暴走】', '1', 3, 2, 0],
   [68, '更新', 'すべての手札を捨てて、捨てた枚数と同じ枚数のカードをドローする', '1', 3, 1, 1],
   [69, '平行置換', '手札の平行移動以外の移動カードを1枚選び、ランダムな平行移動カードに変化させる', '1', 3, 1, 1],
   [70, '回転置換', '手札の回転移動以外の移動カードを1枚選び、ランダムな回転移動カードに変化させる', '1', 3, 1, 1],
@@ -110,6 +110,9 @@ export const CARD_MASTER = [
   [72, '回転移動180°+', '@c@1【破壊】', '0', 1, 2, 1],
   [73, '対称移動（―）+', '@m水平な直線について対称移動させる【貫通】【破壊】', '0', 2, 2, 1],
   [74, '対称移動（｜）+', '@m垂直な直線について対称移動させる【貫通】【破壊】', '0', 2, 2, 1],
+  [75, '緊急修復', '手札をすべて「ジャンクデータ」に変化させ、手札の枚数と等しいHPを回復する【破壊】', '3', 3, 2, 0],
+  [76, '連携対称移動（―）', '@m水平な直線について対称移動させる【貫通】【連携】', '2', 2, 1, 0],
+  [77, '連携対称移動（｜）', '@m垂直な直線について対称移動させる【貫通】【連携】', '2', 2, 1, 0],
   [100, 'ショート', 'このカードが手札にある間、ターン終了時に1ダメージを受ける', '3', 4, 3, 0],
   [101, 'ウイルス', 'このカードが手札にある間、ターン開始時に手札のランダムな「ウイルス」以外のカードを1枚【破壊】する', '3', 4, 3, 0],
   [102, 'ボトルネック', 'このカードが手札にある間、「ボトルネック」以外のカードのコストが1増加する（コスト"全@e"と"-"は対象外）', '2', 4, 3, 0],
@@ -146,7 +149,7 @@ export const SKILL_MASTER = [
   [13, 'ライトシールド', '装備中、最大HP+1', 0, 1],
   [14, 'ミドルシールド', '装備中、最大HP+3', 1, 1],
   [15, 'ヘビーシールド', '装備中、最大HP+5', 2, 1],
-  [17, 'スピードアップ', '最大@e+1 / 規定ターン-2', 2, 0],
+  [17, 'ショートカット', '最大@e+1 / 規定ターン-2', 2, 0],
   [18, 'クロックアップ', '最大@e+1 / @eを使い切らないでターンを終えるとHP-2', 2, 0, { '備考': '『バッテリーブースト』（ID 40）との併用時は仕様通り両方独立発動する（残エナジー持ち越しとHP-2デメリットが同時発生するアンチシナジー許容）' }],
   [19, '軽量化モジュール', '最大@e+1 / 規定ターンを過ぎた場合のダメージが50%の確率で+1', 2, 0],
   [20, 'リミッターカット', '最大@e+1 / 最大HP-3', 2, 0],
@@ -159,19 +162,19 @@ export const SKILL_MASTER = [
   [28, 'スナップショット', '最大UNDO可能回数+2', 1, 1],
   [30, 'スローダウン', '規定ターン+1', 0, 1],
   [31, 'タイムエクステンド', '規定ターン+2', 1, 1],
-  [33, 'クワイエットスタート', '@f特殊カードのコスト-1', 0, 0],
+  [33, 'プリプロセッサ', '@f特殊カードのコスト-1', 0, 0],
   [34, 'パルスエンジン', '毎ターン、3枚目に使用するカードのコスト0', 2, 0],
-  [36, 'スイングバイ', '回転移動カードを使用するたび、次に使用する平行移動か対称移動カードのコスト-1（複数回発動時は一括消費）', 1, 0],
+  [36, 'スイングバイ', '回転移動カードを使用するたび、次に使用する平行移動か対称移動カードのコスト-1（複数回発動時は一括消費）', 2, 0],
   [37, 'ミラードロー', '対称移動カードを使用すると、カードを1枚ドロー（1ターンに1回）', 1, 1],
   [38, 'トリニティー', '1ターン中に「平行・回転・対称」の3種類すべてを使用すると、HPを3回復しカードを1枚ドロー（1ターンに1回）', 2, 1],
   [39, 'ミラーチャージ', '対称移動カードを1ターンに2回使用したとき、@e+1（1ターンに1回）', 0, 1],
   [40, 'バッテリーブースト', '@eを最大3まで次のターンに持ち越し可能', 2, 0, { '備考': '『クロックアップ』（ID 18）との併用時は仕様通り両方独立発動する（残エナジー持ち越しとHP-2デメリットが同時発生するアンチシナジー許容）' }],
-  [41, 'バックアップパワー', '手札が0枚になったとき、カードを2枚ドローし、@e+2（1ステージ1回）', 1, 1],
+  [41, 'バックアップパワー', '手札が0枚になったとき、カードを2枚ドローし、@e+2（1ターン1回）', 2, 1],
   [42, 'スライドマスタリー', '@f平行移動カードのコスト0', 0, 1],
   [43, 'スピンマスタリー', '@f回転移動カードのコスト0', 0, 1],
   [44, 'ミラーマスタリー', '@f対称移動カードのコスト0', 0, 1],
   [45, 'スモールコンポーネント', 'ステージ開始時、手札に【破壊】付きの「平行移動1」を1枚生成', 0, 0],
-  [47, 'カタリスト', '【連携】が発動するたび、カードを1枚ドロー', 2, 0],
+  [47, 'カタリスト', '【連携】が発動するたび、カードを1枚ドロー', 1, 0],
   [49, 'ファイアウォール', '状態異常カードをドローしたとき、50%の確率で即座に【破壊】', 1, 0],
   [50, 'アンチウイルス', '状態異常カードが手札にあるとき、@d+1', 1, 0],
   [51, 'サルベージ', '状態異常カードが【破壊】されると@e+1', 0, 0],
@@ -181,7 +184,7 @@ export const SKILL_MASTER = [
   [55, 'メモリリリース', 'ステージクリア時、デッキからカードを1枚削除可能', 2, 1],
   [56, 'エコノミクス', 'ステージクリア時のクレジット+50%', 0, 0],
   [57, 'ダブルチャンス', 'ステージクリア時のカード報酬選択を2回獲得可能', 2, 1],
-  [58, 'オーバーリペア', 'クリアボーナスで最大HPを超えて回復するとき、超過回復量×10のクレジット獲得', 1, 1],
+  [58, 'オーバーリペア', 'クリアボーナスで最大HPを超えて回復するとき、超過回復量×20のクレジット獲得', 1, 1],
   [59, 'リペアマスタリー', '休憩所で回復（端末修復）を選択したとき、回復量が+20%され、カード報酬選択から1枚獲得', 2, 1],
   [60, 'デッドライン', 'HPが1のとき、@d+2 / @e+1', 2, 0],
 ].map(([id, n, e, r, def, extra]) => ({
@@ -247,7 +250,7 @@ export const INITIAL_DECK_RECIPE = [
   [29, 1],
   [36, 2],
   [37, 2],
-  [51, 1],
+  [51, 2],
 ].map(([cardId, count]) => ({ cardId, count }));
 
 // ============================================================================
@@ -504,11 +507,11 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_10', 'ルール名': 'データ細分化', '説明文': 'ステージ開始時に、山札に「ボトルネック」を3枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [102] },
   { id: 'rule_11', 'ルール名': 'トロイの木馬', '説明文': '4ターン目開始時に、山札に「ウイルス」を2枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [101] },
   { id: 'rule_12', 'ルール名': '過電流', '説明文': 'ステージ開始時に、山札に「ショート」を3枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [100] },
-  { id: 'rule_13', 'ルール名': 'ダークパッケージ', '説明文': 'ステージ開始時に、山札にランダムな状態異常カードを4枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_status', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108], '実装仕様': 'ID 100〜108の9種から重複あり一様ランダムで4回抽選し、ステージ開始時（初期ドロー・引き直し確定後）に山札へランダム挿入する。' },
+  { id: 'rule_13', 'ルール名': 'ダークパッケージ', '説明文': 'ステージ開始時に、山札にランダムな状態異常カードを4枚混入する / 4ターンごとに、山札にランダムな状態異常カードを1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_status', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108], '実装仕様': 'ステージ開始時（初期ドロー・引き直し確定後）にID 100〜108から重複あり一様ランダムで4枚挿入、さらに4の倍数ターンの通常ドロー完了後に同様の抽選で1枚挿入する。' },
   { id: 'rule_14', 'ルール名': '臨界超過プロトコル', '説明文': '規定ターン超過時のダメージが1から2に増加する', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_overtime', '混入状態異常ID': [] },
   { id: 'rule_15', 'ルール名': '臨界超過プロトコル+', '説明文': '規定ターン超過時のダメージが1から3に増加する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_overtime', '混入状態異常ID': [] },
   { id: 'rule_16', 'ルール名': 'クレジット搾取', '説明文': '規定ターン-1 / 規定ターン超過後、毎ターン開始時に、クレジットが10CR減少する', '適用対象': 'ハードのみ', '危険度ランク': '中', '適用難易度下限': 1, '排他グループID': 'grp_overtime', '混入状態異常ID': [], '実装仕様': '危険度ランク「中」（ハード倍率1.035 / ボス倍率1.25基準）。規定ターン終了時の超過ダメージ発生後、次ターン開始時（currentTurn > maxTurns、例：規定5Tなら6T開始時）から毎ターン開始時に10CR減少する。' },
-  { id: 'rule_17', 'ルール名': 'データストーム', '説明文': '規定ターン超過後、毎ターン開始時に、山札に「ジャンクデータ」を1枚混入する', '適用対象': '両方', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_overtime', '混入状態異常ID': [107], '実装仕様': '規定ターン終了時の超過ダメージ発生後、次ターン開始時（currentTurn > maxTurns、例：規定5Tなら6T開始時）から毎ターン開始時に「ジャンクデータ」（ID 107）を1枚山札へランダム挿入する。' },
+  { id: 'rule_17', 'ルール名': 'データストーム', '説明文': '規定ターン超過後、毎ターン開始時に、山札に「ジャンクデータ」を1枚混入する', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_overtime', '混入状態異常ID': [107], '実装仕様': '規定ターン終了時の超過ダメージ発生後、次ターン開始時（currentTurn > maxTurns、例：規定5Tなら6T開始時）から毎ターン開始時に「ジャンクデータ」（ID 107）を1枚山札へランダム挿入する。' },
   { id: 'rule_18', 'ルール名': '急速展開', '説明文': 'パネル定期追加間隔が3ターンから2ターンに短縮される / 盤面にパネルが3枚ある状態で、パネル追加カウントが0になるとダメージを1受け、カウントはリセットされる', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_spawn', '混入状態異常ID': [] },
   { id: 'rule_19', 'ルール名': '急速展開+', '説明文': 'パネル定期追加間隔が3ターンから1ターンに短縮される / 盤面にパネルが3枚ある状態で、パネル追加カウントが0になるとダメージを1受け、カウントはリセットされる', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_spawn', '混入状態異常ID': [] },
   { id: 'rule_20', 'ルール名': '強制回転空間', '説明文': '定期追加・全消去補充において、角度が異なるペアしか出現しなくなる', '適用対象': 'ボスのみ', '危険度ランク': '低', '適用難易度下限': 3, '排他グループID': 'grp_spawn', '混入状態異常ID': [] },
@@ -517,27 +520,43 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_23', 'ルール名': '妨害フィールド（ドット）+', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを2個設置する', '適用対象': '両方', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_24', 'ルール名': '妨害フィールド（ドット）++', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを3個設置する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_25', 'ルール名': '妨害フィールド（ライン）', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを1個設置する', '適用対象': '両方', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
-  { id: 'rule_26', 'ルール名': '妨害フィールド（ライン）+', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを2個設置する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_26', 'ルール名': '妨害フィールド（ライン）+', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを2個設置する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_27', 'ルール名': '妨害フィールド（スクエア）', '説明文': '盤面のランダムな位置に3×3サイズの妨害フィールドを1個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
-  { id: 'rule_28', 'ルール名': '妨害フィールド（複合展開）', '説明文': '盤面のランダムな位置に3×3サイズと1×4サイズの妨害フィールドを各1個設置する', '適用対象': 'ハードのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_28', 'ルール名': '妨害フィールド（複合展開）', '説明文': '盤面のランダムな位置に3×3サイズと1×4サイズの妨害フィールドを各1個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_29', 'ルール名': 'データ侵食プロトコルα', '説明文': 'ステージ開始時に山札に「データ侵食」を2枚混入する', '適用対象': 'ハードのみ', '危険度ランク': '中', '適用難易度下限': 1, '排他グループID': 'grp_status', '混入状態異常ID': [105] },
   { id: 'rule_30', 'ルール名': 'データ侵食プロトコルβ', '説明文': 'ステージ開始時および3ターンごとに山札に「データ侵食」を2枚混入する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [105] },
   { id: 'rule_31', 'ルール名': '多重装甲コア', '説明文': 'ボスHPが基準値+2増加する', '適用対象': 'ボスのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_buff', '混入状態異常ID': [] },
   { id: 'rule_32', 'ルール名': '超重装コア', '説明文': 'ボスHPが基準値+4増加する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_buff', '混入状態異常ID': [] },
+  { id: 'rule_33', 'ルール名': '妨害フィールド（ドット）+++', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを4個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_34', 'ルール名': '妨害フィールド（ライン）++', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを3個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_35', 'ルール名': '妨害フィールド（複合展開）+', '説明文': '盤面のランダムな位置に3×3サイズを1個と1×1サイズを4個の妨害フィールドを設置する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_36', 'ルール名': 'ダメージグリッド', '説明文': '盤面のランダムな位置に1×1サイズのダメージグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': 'ハードのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
+  { id: 'rule_37', 'ルール名': 'ダメージグリッド+', '説明文': '盤面のランダムな位置に1×1サイズのダメージグリッドを8個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
+  { id: 'rule_38', 'ルール名': 'ダメージグリッド++', '説明文': '盤面のランダムな位置に2×2サイズのダメージグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
+  { id: 'rule_39', 'ルール名': 'エラーグリッド', '説明文': '盤面のランダムな位置に1×1サイズのエラーグリッドを8個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
+  { id: 'rule_40', 'ルール名': 'エラーグリッド+', '説明文': '盤面のランダムな位置に2×2サイズのエラーグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
 ];
+
+export const SPECIAL_FLOOR_CONFIGS = {
+  rule_36: { floorType: 'damage', width: 1, depth: 1, count: 4 },
+  rule_37: { floorType: 'damage', width: 1, depth: 1, count: 8 },
+  rule_38: { floorType: 'damage', width: 2, depth: 2, count: 4 },
+  rule_39: { floorType: 'error',  width: 1, depth: 1, count: 8 },
+  rule_40: { floorType: 'error',  width: 2, depth: 2, count: 4 },
+};
 
 export const DIFFICULTY_MASTER = [
   { difficulty: 0, code: 'SIM-00', envRuleName: '解析補助プロトコル（練習モード）', envRuleDesc: '常設シミュレーター専用。出撃時からスキル枠に『プレディクション』を1枠初期装備した状態で開始する。支援アップグレード無効、ハード・ボス特殊条件の付与なし、XP・ボーナスクレジットの獲得および消費なし。', totalFloors: 12, bossBaseHp: 7, bossRuleCount: 0, dangerWeights: { '低': 0, '中': 0, '高': 0, '極高': 0 }, hardRateBonus: 0.00, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [5], baseClearXp: 0, nextRunBonusCr: 0 },
   { difficulty: 1, code: 'SEC-01', envRuleName: '標準監視網', envRuleDesc: '基礎セキュリティ環境。環境ペナルティはなく、ハードノードに特殊条件1個が付与される標準依頼。', totalFloors: 12, bossBaseHp: 7, bossRuleCount: 1, dangerWeights: { '低': 75, '中': 25, '高': 0, '極高': 0 }, hardRateBonus: 0.00, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [], baseClearXp: 100, nextRunBonusCr: 15 },
   { difficulty: 2, code: 'SEC-02', envRuleName: '巡回強化プロトコル', envRuleDesc: '中層以降の迎撃防壁（ハードノード）出現率が+5%上昇。ハードノード特殊条件1個付与。', totalFloors: 12, bossBaseHp: 7, bossRuleCount: 1, dangerWeights: { '低': 75, '中': 25, '高': 0, '極高': 0 }, hardRateBonus: 0.05, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [], baseClearXp: 130, nextRunBonusCr: 20 },
   { difficulty: 3, code: 'SEC-03', envRuleName: '暗号階層拡張', envRuleDesc: '総階層数が14Fへ拡張され、ボスHPが8に上昇。ハード出現率+5%、ハードノード特殊条件1個付与。', totalFloors: 14, bossBaseHp: 8, bossRuleCount: 1, dangerWeights: { '低': 65, '中': 35, '高': 0, '極高': 0 }, hardRateBonus: 0.05, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 170, nextRunBonusCr: 25 },
-  { difficulty: 4, code: 'SEC-04', envRuleName: '二重防壁展開', envRuleDesc: 'ボス特殊条件が2個選出され、危険度「高」が解禁。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 14, bossBaseHp: 8, bossRuleCount: 2, dangerWeights: { '低': 40, '中': 45, '高': 15, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 220, nextRunBonusCr: 30 },
-  { difficulty: 5, code: 'SEC-05', envRuleName: '深層パケット監視', envRuleDesc: '総階層数が15Fへ拡張、ボスHPが9に上昇。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 15, bossBaseHp: 9, bossRuleCount: 2, dangerWeights: { '低': 30, '中': 45, '高': 25, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 280, nextRunBonusCr: 35 },
-  { difficulty: 6, code: 'SEC-06', envRuleName: '演算タイムアウト制限', envRuleDesc: '全ステージの規定ターン-1。ハード出現率+15%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.85。', totalFloors: 15, bossBaseHp: 9, bossRuleCount: 2, dangerWeights: { '低': 20, '中': 45, '高': 35, '極高': 0 }, hardRateBonus: 0.15, diffHardCapBonus: 1, creditMult: 0.85, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 350, nextRunBonusCr: 40 },
-  { difficulty: 7, code: 'SEC-07', envRuleName: '高密度迎撃網', envRuleDesc: '総階層数16F、ボスHP10。危険度「極高」のボス特殊条件が解禁。規定ターン-1、ハード出現率+15%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 10, bossRuleCount: 2, dangerWeights: { '低': 10, '中': 35, '高': 40, '極高': 15 }, hardRateBonus: 0.15, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 430, nextRunBonusCr: 45 },
-  { difficulty: 8, code: 'SEC-08', envRuleName: '三重複合プロテクト', envRuleDesc: 'ボス特殊条件が3個同時選出。規定ターン-1、ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 10, bossRuleCount: 3, dangerWeights: { '低': 5, '中': 30, '高': 45, '極高': 20 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 520, nextRunBonusCr: 50 },
-  { difficulty: 9, code: 'SEC-09', envRuleName: '臨界クロック圧縮', envRuleDesc: '総階層数17F、ボスHP11。全ステージの規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）。ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.75。', totalFloors: 17, bossBaseHp: 11, bossRuleCount: 3, dangerWeights: { '低': 0, '中': 25, '高': 50, '極高': 25 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.75, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 620, nextRunBonusCr: 55 },
-  { difficulty: 10, code: 'SEC-10', envRuleName: '特異点絶対防衛線', envRuleDesc: '最高難度18F、ボスHP12、ボス特殊条件3個（極高率40%）。規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）、ハード出現率+25%、ハード特殊条件1個付与、獲得CR×0.70。', totalFloors: 18, bossBaseHp: 12, bossRuleCount: 3, dangerWeights: { '低': 0, '中': 15, '高': 45, '極高': 40 }, hardRateBonus: 0.25, diffHardCapBonus: 0, creditMult: 0.70, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 750, nextRunBonusCr: 60 },
+  { difficulty: 4, code: 'SEC-04', envRuleName: '二重防壁展開', envRuleDesc: 'ボス特殊条件が2個選出され、危険度「高」が解禁。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 14, bossBaseHp: 8, bossRuleCount: 2, dangerWeights: { '低': 40, '中': 45, '高': 15, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 240, nextRunBonusCr: 30 },
+  { difficulty: 5, code: 'SEC-05', envRuleName: '深層パケット監視', envRuleDesc: '総階層数が15Fへ拡張、ボスHPが9に上昇。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 15, bossBaseHp: 9, bossRuleCount: 2, dangerWeights: { '低': 30, '中': 45, '高': 25, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 330, nextRunBonusCr: 35 },
+  { difficulty: 6, code: 'SEC-06', envRuleName: '演算タイムアウト制限', envRuleDesc: '全ステージの規定ターン-1。ハード出現率+15%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.85。', totalFloors: 15, bossBaseHp: 9, bossRuleCount: 2, dangerWeights: { '低': 20, '中': 45, '高': 35, '極高': 0 }, hardRateBonus: 0.15, diffHardCapBonus: 1, creditMult: 0.85, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 440, nextRunBonusCr: 40 },
+  { difficulty: 7, code: 'SEC-07', envRuleName: '高密度迎撃網', envRuleDesc: '総階層数16F、ボスHP10。ボス特殊条件が3個選出され、危険度「極高」が解禁。規定ターン-1、ハード出現率+15%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 10, bossRuleCount: 3, dangerWeights: { '低': 10, '中': 35, '高': 40, '極高': 15 }, hardRateBonus: 0.15, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 570, nextRunBonusCr: 45 },
+  { difficulty: 8, code: 'SEC-08', envRuleName: '三重複合プロテクト', envRuleDesc: '規定ターン-1、ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 10, bossRuleCount: 3, dangerWeights: { '低': 5, '中': 30, '高': 45, '極高': 20 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 720, nextRunBonusCr: 50 },
+  { difficulty: 9, code: 'SEC-09', envRuleName: '臨界クロック圧縮', envRuleDesc: '総階層数17F、ボスHP11。全ステージの規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）。ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.75。', totalFloors: 17, bossBaseHp: 11, bossRuleCount: 3, dangerWeights: { '低': 0, '中': 25, '高': 50, '極高': 25 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.75, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 900, nextRunBonusCr: 55 },
+  { difficulty: 10, code: 'SEC-10', envRuleName: '特異点絶対防衛線', envRuleDesc: '最高難度18F、ボスHP12、ボス特殊条件4個（極高率40%）。規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）、ハード出現率+25%、ハード特殊条件1個付与、獲得CR×0.70。', totalFloors: 18, bossBaseHp: 12, bossRuleCount: 4, dangerWeights: { '低': 0, '中': 15, '高': 45, '極高': 40 }, hardRateBonus: 0.25, diffHardCapBonus: 0, creditMult: 0.70, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 1100, nextRunBonusCr: 60 },
 ];
 
 // ============================================================================
@@ -585,49 +604,50 @@ export const HACKER_RANK_TABLE = {
   maxBaseRank: 30,
   maxUnlockedRank: 999,
   overcapStepXp: 1000,
+  // 各難易度の初回クリアボーナスは、開放ランク帯で初回クリア時にランク1上昇程度（ランク飛びを抑える水準）に調整
   firstClearBonusXp: {
-    1: 100,
-    2: 150,
-    3: 200,
-    4: 250,
-    5: 350,
-    6: 450,
-    7: 600,
-    8: 750,
-    9: 900,
-    10: 1200,
+    1: 10,
+    2: 15,
+    3: 30,
+    4: 60,
+    5: 100,
+    6: 150,
+    7: 200,
+    8: 220,
+    9: 240,
+    10: 250,
   },
   ranks: [
-    { rank: 1, requiredTotalXp: 0, nextRankXp: 150, safeDiffRange: [1, 2], standardDiffRange: [1, 2], highRiskDiffRange: [2, 3], supportPointCap: 2 },
-    { rank: 2, requiredTotalXp: 150, nextRankXp: 170, safeDiffRange: [1, 2], standardDiffRange: [1, 2], highRiskDiffRange: [2, 3], supportPointCap: 2 },
-    { rank: 3, requiredTotalXp: 320, nextRankXp: 190, safeDiffRange: [1, 2], standardDiffRange: [1, 2], highRiskDiffRange: [3, 4], supportPointCap: 3 },
-    { rank: 4, requiredTotalXp: 510, nextRankXp: 210, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 4], supportPointCap: 3 },
-    { rank: 5, requiredTotalXp: 720, nextRankXp: 230, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [4, 5], supportPointCap: 4 },
-    { rank: 6, requiredTotalXp: 950, nextRankXp: 250, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [4, 5], supportPointCap: 4 },
-    { rank: 7, requiredTotalXp: 1200, nextRankXp: 270, safeDiffRange: [1, 2], standardDiffRange: [2, 4], highRiskDiffRange: [4, 5], supportPointCap: 4 },
-    { rank: 8, requiredTotalXp: 1470, nextRankXp: 300, safeDiffRange: [1, 2], standardDiffRange: [3, 4], highRiskDiffRange: [5, 6], supportPointCap: 5 },
-    { rank: 9, requiredTotalXp: 1770, nextRankXp: 330, safeDiffRange: [1, 2], standardDiffRange: [3, 4], highRiskDiffRange: [5, 6], supportPointCap: 5 },
-    { rank: 10, requiredTotalXp: 2100, nextRankXp: 360, safeDiffRange: [1, 2], standardDiffRange: [3, 5], highRiskDiffRange: [5, 6], supportPointCap: 5 },
-    { rank: 11, requiredTotalXp: 2460, nextRankXp: 420, safeDiffRange: [1, 2], standardDiffRange: [3, 5], highRiskDiffRange: [6, 7], supportPointCap: 6 },
-    { rank: 12, requiredTotalXp: 2880, nextRankXp: 450, safeDiffRange: [1, 2], standardDiffRange: [4, 5], highRiskDiffRange: [6, 7], supportPointCap: 6 },
-    { rank: 13, requiredTotalXp: 3330, nextRankXp: 480, safeDiffRange: [1, 2], standardDiffRange: [4, 6], highRiskDiffRange: [6, 7], supportPointCap: 6 },
-    { rank: 14, requiredTotalXp: 3810, nextRankXp: 520, safeDiffRange: [1, 2], standardDiffRange: [4, 6], highRiskDiffRange: [7, 8], supportPointCap: 7 },
-    { rank: 15, requiredTotalXp: 4330, nextRankXp: 560, safeDiffRange: [1, 2], standardDiffRange: [4, 6], highRiskDiffRange: [7, 8], supportPointCap: 7 },
-    { rank: 16, requiredTotalXp: 4890, nextRankXp: 600, safeDiffRange: [1, 2], standardDiffRange: [5, 7], highRiskDiffRange: [7, 8], supportPointCap: 7 },
-    { rank: 17, requiredTotalXp: 5490, nextRankXp: 640, safeDiffRange: [1, 2], standardDiffRange: [5, 7], highRiskDiffRange: [8, 9], supportPointCap: 8 },
-    { rank: 18, requiredTotalXp: 6130, nextRankXp: 690, safeDiffRange: [1, 2], standardDiffRange: [5, 7], highRiskDiffRange: [8, 9], supportPointCap: 8 },
-    { rank: 19, requiredTotalXp: 6820, nextRankXp: 740, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [8, 9], supportPointCap: 8 },
-    { rank: 20, requiredTotalXp: 7560, nextRankXp: 790, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [9, 10], supportPointCap: 9 },
-    { rank: 21, requiredTotalXp: 8350, nextRankXp: 850, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [9, 10], supportPointCap: 9 },
-    { rank: 22, requiredTotalXp: 9200, nextRankXp: 910, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [9, 10], supportPointCap: 9 },
-    { rank: 23, requiredTotalXp: 10110, nextRankXp: 970, safeDiffRange: [1, 2], standardDiffRange: [7, 9], highRiskDiffRange: [9, 10], supportPointCap: 10 },
-    { rank: 24, requiredTotalXp: 11080, nextRankXp: 1030, safeDiffRange: [1, 2], standardDiffRange: [7, 9], highRiskDiffRange: [9, 10], supportPointCap: 10 },
-    { rank: 25, requiredTotalXp: 12110, nextRankXp: 1090, safeDiffRange: [1, 2], standardDiffRange: [7, 9], highRiskDiffRange: [10, 10], supportPointCap: 10 },
-    { rank: 26, requiredTotalXp: 13200, nextRankXp: 1140, safeDiffRange: [1, 2], standardDiffRange: [7, 10], highRiskDiffRange: [10, 10], supportPointCap: 11 },
-    { rank: 27, requiredTotalXp: 14340, nextRankXp: 1190, safeDiffRange: [1, 2], standardDiffRange: [8, 10], highRiskDiffRange: [10, 10], supportPointCap: 11 },
-    { rank: 28, requiredTotalXp: 15530, nextRankXp: 1230, safeDiffRange: [1, 2], standardDiffRange: [8, 10], highRiskDiffRange: [10, 10], supportPointCap: 11 },
-    { rank: 29, requiredTotalXp: 16760, nextRankXp: 1240, safeDiffRange: [1, 2], standardDiffRange: [8, 10], highRiskDiffRange: [10, 10], supportPointCap: 12 },
-    { rank: 30, requiredTotalXp: 18000, nextRankXp: 1000, safeDiffRange: [1, 2], standardDiffRange: [8, 10], highRiskDiffRange: [10, 10], supportPointCap: 12 },
+    { rank: 1, requiredTotalXp: 0, nextRankXp: 70, safeDiffRange: [1, 1], standardDiffRange: [1, 1], highRiskDiffRange: [1, 1], supportPointCap: 2 },
+    { rank: 2, requiredTotalXp: 70, nextRankXp: 70, safeDiffRange: [1, 1], standardDiffRange: [1, 1], highRiskDiffRange: [1, 1], supportPointCap: 2 },
+    { rank: 3, requiredTotalXp: 140, nextRankXp: 70, safeDiffRange: [1, 1], standardDiffRange: [1, 1], highRiskDiffRange: [1, 1], supportPointCap: 3 },
+    { rank: 4, requiredTotalXp: 210, nextRankXp: 90, safeDiffRange: [1, 2], standardDiffRange: [1, 2], highRiskDiffRange: [2, 2], supportPointCap: 3 },
+    { rank: 5, requiredTotalXp: 300, nextRankXp: 100, safeDiffRange: [1, 2], standardDiffRange: [1, 2], highRiskDiffRange: [2, 2], supportPointCap: 4 },
+    { rank: 6, requiredTotalXp: 400, nextRankXp: 100, safeDiffRange: [1, 2], standardDiffRange: [1, 2], highRiskDiffRange: [2, 2], supportPointCap: 4 },
+    { rank: 7, requiredTotalXp: 500, nextRankXp: 130, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 3], supportPointCap: 4 },
+    { rank: 8, requiredTotalXp: 630, nextRankXp: 140, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 3], supportPointCap: 5 },
+    { rank: 9, requiredTotalXp: 770, nextRankXp: 150, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 3], supportPointCap: 5 },
+    { rank: 10, requiredTotalXp: 920, nextRankXp: 250, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 4], supportPointCap: 5 },
+    { rank: 11, requiredTotalXp: 1170, nextRankXp: 280, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 4], supportPointCap: 6 },
+    { rank: 12, requiredTotalXp: 1450, nextRankXp: 310, safeDiffRange: [1, 2], standardDiffRange: [2, 3], highRiskDiffRange: [3, 4], supportPointCap: 6 },
+    { rank: 13, requiredTotalXp: 1760, nextRankXp: 400, safeDiffRange: [1, 2], standardDiffRange: [3, 4], highRiskDiffRange: [4, 5], supportPointCap: 6 },
+    { rank: 14, requiredTotalXp: 2160, nextRankXp: 450, safeDiffRange: [1, 2], standardDiffRange: [3, 4], highRiskDiffRange: [4, 5], supportPointCap: 7 },
+    { rank: 15, requiredTotalXp: 2610, nextRankXp: 490, safeDiffRange: [1, 2], standardDiffRange: [3, 4], highRiskDiffRange: [4, 5], supportPointCap: 7 },
+    { rank: 16, requiredTotalXp: 3100, nextRankXp: 610, safeDiffRange: [1, 2], standardDiffRange: [3, 5], highRiskDiffRange: [5, 6], supportPointCap: 7 },
+    { rank: 17, requiredTotalXp: 3710, nextRankXp: 670, safeDiffRange: [1, 2], standardDiffRange: [3, 5], highRiskDiffRange: [5, 6], supportPointCap: 8 },
+    { rank: 18, requiredTotalXp: 4380, nextRankXp: 720, safeDiffRange: [1, 2], standardDiffRange: [3, 5], highRiskDiffRange: [5, 6], supportPointCap: 8 },
+    { rank: 19, requiredTotalXp: 5100, nextRankXp: 820, safeDiffRange: [1, 2], standardDiffRange: [4, 6], highRiskDiffRange: [6, 7], supportPointCap: 8 },
+    { rank: 20, requiredTotalXp: 5920, nextRankXp: 890, safeDiffRange: [1, 2], standardDiffRange: [4, 6], highRiskDiffRange: [6, 7], supportPointCap: 9 },
+    { rank: 21, requiredTotalXp: 6810, nextRankXp: 940, safeDiffRange: [1, 2], standardDiffRange: [4, 6], highRiskDiffRange: [6, 7], supportPointCap: 9 },
+    { rank: 22, requiredTotalXp: 7750, nextRankXp: 1030, safeDiffRange: [1, 2], standardDiffRange: [5, 7], highRiskDiffRange: [7, 8], supportPointCap: 9 },
+    { rank: 23, requiredTotalXp: 8780, nextRankXp: 1100, safeDiffRange: [1, 2], standardDiffRange: [5, 7], highRiskDiffRange: [7, 8], supportPointCap: 10 },
+    { rank: 24, requiredTotalXp: 9880, nextRankXp: 1170, safeDiffRange: [1, 2], standardDiffRange: [5, 7], highRiskDiffRange: [7, 8], supportPointCap: 10 },
+    { rank: 25, requiredTotalXp: 11050, nextRankXp: 1350, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [8, 9], supportPointCap: 10 },
+    { rank: 26, requiredTotalXp: 12400, nextRankXp: 1450, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [8, 9], supportPointCap: 11 },
+    { rank: 27, requiredTotalXp: 13850, nextRankXp: 1550, safeDiffRange: [1, 2], standardDiffRange: [6, 8], highRiskDiffRange: [8, 9], supportPointCap: 11 },
+    { rank: 28, requiredTotalXp: 15400, nextRankXp: 1300, safeDiffRange: [1, 2], standardDiffRange: [7, 9], highRiskDiffRange: [9, 10], supportPointCap: 11 },
+    { rank: 29, requiredTotalXp: 16700, nextRankXp: 1300, safeDiffRange: [1, 2], standardDiffRange: [7, 9], highRiskDiffRange: [9, 10], supportPointCap: 12 },
+    { rank: 30, requiredTotalXp: 18000, nextRankXp: 1000, safeDiffRange: [1, 2], standardDiffRange: [7, 9], highRiskDiffRange: [9, 10], supportPointCap: 12 },
   ],
 };
 
@@ -640,9 +660,9 @@ export const SUPPORT_UPGRADE_MASTER = [
   { id: 'sup_06', 'アップグレード名': '再抽選契約+', 'コストpt': 2, isDefault: false, '説明文': '引き直し回数+5', '備考': '' },
   { id: 'sup_07', 'アップグレード名': '資金提供契約', 'コストpt': 1, isDefault: true, '説明文': '初期クレジット+40CR', '備考': '' },
   { id: 'sup_08', 'アップグレード名': '資金提供契約+', 'コストpt': 2, isDefault: false, '説明文': '初期クレジット+60CR', '備考': '' },
-  { id: 'sup_09', 'アップグレード名': '延長回線契約', 'コストpt': 4, isDefault: false, '説明文': '全ステージの規定ターン+1', '備考': '' },
-  { id: 'sup_10', 'アップグレード名': '初動ドロー契約', 'コストpt': 4, isDefault: false, '説明文': '各ステージ1ターン目の開始時ドロー枚数+1', '備考': '' },
-  { id: 'sup_11', 'アップグレード名': '電力供給契約', 'コストpt': 4, isDefault: false, '説明文': '各ステージ1ターン目の初期エナジー+1', '備考': '' },
+  { id: 'sup_09', 'アップグレード名': '延長回線契約', 'コストpt': 3, isDefault: false, '説明文': '全ステージの規定ターン+2', '備考': '' },
+  { id: 'sup_10', 'アップグレード名': '初動ドロー契約', 'コストpt': 3, isDefault: false, '説明文': '各ステージ1ターン目の開始時ドロー枚数+2', '備考': '' },
+  { id: 'sup_11', 'アップグレード名': '電力供給契約', 'コストpt': 3, isDefault: false, '説明文': '各ステージ1ターン目の初期エナジー+2', '備考': '' },
   { id: 'sup_12', 'アップグレード名': 'カード候補拡張契約', 'コストpt': 4, isDefault: false, '説明文': 'カード報酬選択時の選択肢+1', '備考': 'すべての報酬選択で有効（開始時選択、『リペアマスタリー』や『ダブルチャンス』でも有効）。選択肢が4枠になった場合も、1回の提示内のRARE上限（maxRare = 1）を維持。' },
   { id: 'sup_13', 'アップグレード名': 'スキル候補拡張契約', 'コストpt': 3, isDefault: false, '説明文': 'スキル報酬選択時の選択肢+1', '備考': 'すべての報酬選択で有効。選択肢が4枠になった場合も、1回の提示内のRARE上限（maxRare = 1）を維持。高難度報奨契約が発動する場合、残りの3枠はUNCOMMON以下となる通常抽選。' },
   { id: 'sup_14', 'アップグレード名': 'ショップ優待契約', 'コストpt': 4, isDefault: false, '説明文': 'ショップでのカード・スキル購入および削除価格30%割引 / ショップノード+1', '備考': 'マップ全体で最低1個追加（1ルートあたりの自由配置上限+1）。先行確定済みベースマップの『最大通過数ルート上』の空き階層を優先置換する（空きがない場合のみ他ルートへフォールバック）。割引後価格は Math.floor(price * 0.7)（小数点以下切り捨て）。' },
@@ -654,18 +674,18 @@ export const SUPPORT_UPGRADE_MASTER = [
   { id: 'sup_20', 'アップグレード名': '高難度報奨契約', 'コストpt': 4, isDefault: false, '説明文': '最初のハードノードクリア報酬にRAREスキル確定出現 / ハードノード+1', '備考': 'RAREカウンタを変動させない（0%リセット抑止）。マップ全体で最低1個追加（1ルートあたりの自由配置上限+1、連続配置禁止・迂回確保は維持）。先行確定済みベースマップの『最大通過数ルート上』の空き階層を優先置換する（空きがない場合のみ他ルートへフォールバック）。残RAREスキルが存在しない場合はRAREスキルは出現せず、UNCOMMON（なければCOMMON）で代替。' },
   { id: 'sup_21', 'アップグレード名': '初期カード削除契約', 'コストpt': 2, isDefault: false, '説明文': '依頼開始時、デッキからカードを1枚選択して削除可能', '備考': '開始時選択が競合する場合はカード入手→スキル入手→削除の順で処理。' },
   { id: 'sup_22', 'アップグレード名': '闇取引（XP）', 'コストpt': 2, isDefault: false, '説明文': '依頼クリア時の獲得XP+20% / 最大HP-4', '備考': '中途敗北時XPには適用しない。DANGER_RANK_CONFIGの一括切り捨て式へ統合。sup_19と重複時は ×1.20 ×1.20 = ×1.44。最大HP減少後の下限は1（Math.max(1, maxHp)）とし、出撃時HPも変更後最大HPと一致させる。' },
-  { id: 'sup_23', 'アップグレード名': '闇取引（ドロー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の開始時ドロー枚数+1 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「ノイズ」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
-  { id: 'sup_24', 'アップグレード名': '闇取引（エナジー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の初期エナジー+1 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「過負荷」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
-  { id: 'sup_25', 'アップグレード名': '闇取引（手札）', 'コストpt': 2, isDefault: false, '説明文': 'ターン終了時の手札保持上限+1 / リシャッフル発生ターン終了後に山札に「ウイルス」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。' },
+  { id: 'sup_23', 'アップグレード名': '闇取引（ドロー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の開始時ドロー枚数+2 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「ノイズ」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
+  { id: 'sup_24', 'アップグレード名': '闇取引（エナジー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の初期エナジー+2 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「過負荷」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
+  { id: 'sup_25', 'アップグレード名': '闇取引（手札）', 'コストpt': 4, isDefault: false, '説明文': 'ターン終了時の手札保持上限+1 / リシャッフル発生ターン終了後に山札に「ウイルス」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。' },
 ];
 
 export const ACHIEVEMENT_MASTER = [
   { id: 'ach_01', category: '進行・難易度達成', name: '標準監視網の突破', conditionText: '難易度1以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=1', systemUnlock: null, rewards: [{ type: 'skill', id: 45, name: 'スモールコンポーネント' }, { type: 'skill', id: 53, name: 'リペアオプティマイズ' }] },
-  { id: 'ach_02', category: '進行・難易度達成', name: '巡回強化プロトコルの突破', conditionText: '難易度2以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=2', systemUnlock: null, rewards: [{ type: 'skill', id: 33, name: 'クワイエットスタート' }, { type: 'skill', id: 56, name: 'エコノミクス' }] },
+  { id: 'ach_02', category: '進行・難易度達成', name: '巡回強化プロトコルの突破', conditionText: '難易度2以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=2', systemUnlock: null, rewards: [{ type: 'skill', id: 33, name: 'プリプロセッサ' }, { type: 'skill', id: 56, name: 'エコノミクス' }] },
   { id: 'ach_03', category: '進行・難易度達成', name: '暗号階層拡張の突破', conditionText: '難易度3以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=3', systemUnlock: null, rewards: [{ type: 'skill', id: 19, name: '軽量化モジュール' }, { type: 'skill', id: 40, name: 'バッテリーブースト' }] },
   { id: 'ach_04', category: '進行・難易度達成', name: '二重防壁の制圧', conditionText: '難易度4以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=4', systemUnlock: null, rewards: [{ type: 'skill', id: 20, name: 'リミッターカット' }, { type: 'skill', id: 52, name: 'メモリエクスパンション' }] },
   { id: 'ach_05', category: '進行・難易度達成', name: '深層パケット監視の突破', conditionText: '難易度5以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=5', systemUnlock: null, rewards: [{ type: 'skill', id: 18, name: 'クロックアップ' }, { type: 'skill', id: 21, name: 'スリムキャッシュ' }] },
-  { id: 'ach_06', category: '進行・難易度達成', name: '演算タイムアウトの克服', conditionText: '難易度6以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=6', systemUnlock: null, rewards: [{ type: 'skill', id: 17, name: 'スピードアップ' }, { type: 'skill', id: 22, name: 'オーバーロード' }] },
+  { id: 'ach_06', category: '進行・難易度達成', name: '演算タイムアウトの克服', conditionText: '難易度6以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=6', systemUnlock: null, rewards: [{ type: 'skill', id: 17, name: 'ショートカット' }, { type: 'skill', id: 22, name: 'オーバーロード' }] },
   { id: 'ach_07', category: '進行・難易度達成', name: '高密度迎撃網の突破', conditionText: '難易度7以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=7', systemUnlock: { type: 'difficulty_cap', value: 8 }, rewards: [{ type: 'support', id: 'sup_20', name: '高難度報奨契約' }] },
   { id: 'ach_08', category: '進行・難易度達成', name: '三重複合プロテクトの制圧', conditionText: '難易度8以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=8', systemUnlock: { type: 'difficulty_cap', value: 9 }, rewards: [{ type: 'support', id: 'sup_09', name: '延長回線契約' }] },
   { id: 'ach_09', category: '進行・難易度達成', name: '臨界クロックの突破', conditionText: '難易度9以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=9', systemUnlock: { type: 'difficulty_cap', value: 10 }, rewards: [{ type: 'support', id: 'sup_15', name: '再起動契約' }] },
@@ -681,7 +701,7 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_19', category: 'バトル技巧・学習達成', name: '回転からの直線着地', conditionText: '1ターン中に「回転移動」の後に「平行移動」を使用してゴールさせる', conditionType: 'battle_trick', conditionParam: 'rotate_then_translate_goal', systemUnlock: null, rewards: [{ type: 'card', id: 34, name: '連携回転移動90°' }], note: '同一ターン内で、直前または先行して回転移動カードを使用した後に平行移動カードを使用してゴールさせる（間に特殊カードを挟んでも可）' },
   { id: 'ach_20', category: 'バトル技巧・学習達成', name: '直交対称軸の掌握', conditionText: '水平または垂直の対称移動（― または ｜）を使用してゴールさせる', conditionType: 'battle_trick', conditionParam: 'ortho_mirror_goal', systemUnlock: null, rewards: [{ type: 'card', id: 44, name: '補充対称移動（―）' }, { type: 'card', id: 45, name: '補充対称移動（｜）' }] },
   { id: 'ach_21', category: 'バトル技巧・学習達成', name: '斜交対称軸の掌握', conditionText: '斜め45°の対称移動（／ または ＼）を使用してゴールさせる', conditionType: 'battle_trick', conditionParam: 'diag_mirror_goal', systemUnlock: null, rewards: [{ type: 'card', id: 46, name: '補充対称移動（／）' }, { type: 'card', id: 47, name: '補充対称移動（＼）' }] },
-  { id: 'ach_22', category: 'バトル技巧・学習達成', name: '二軸連続リフレクション', conditionText: '1ターン中に異なる向きの対称移動カードを2枚以上使用する', conditionType: 'battle_trick', conditionParam: 'distinct_mirror_axes_in_turn>=2', systemUnlock: null, rewards: [{ type: 'card', id: 48, name: '連携対称移動（／）' }, { type: 'card', id: 49, name: '連携対称移動（＼）' }] },
+  { id: 'ach_22', category: 'バトル技巧・学習達成', name: '二軸連続リフレクション', conditionText: '1ターン中に異なる向きの対称移動カードを2枚以上使用する', conditionType: 'battle_trick', conditionParam: 'distinct_mirror_axes_in_turn>=2', systemUnlock: null, rewards: [{ type: 'card', id: 48, name: '連携対称移動（／）' }, { type: 'card', id: 49, name: '連携対称移動（＼）' }, { type: 'card', id: 76, name: '連携対称移動（―）' }, { type: 'card', id: 77, name: '連携対称移動（｜）' }] },
   { id: 'ach_24', category: 'バトル技巧・学習達成', name: '三種変換コンボ', conditionText: '1ターン中に「平行・回転・対称」の3種すべてを使用', conditionType: 'battle_trick', conditionParam: 'three_types_in_turn', systemUnlock: null, rewards: [{ type: 'skill', id: 47, name: 'カタリスト' }, { type: 'card', id: 26, name: '連携平行移動≦6' }] },
   { id: 'ach_25', category: 'バトル技巧・学習達成', name: 'ダブル・シンクロゴール', conditionText: '1ターン中にパネルを2枚以上ゴールさせる', conditionType: 'battle_trick', conditionParam: 'goals_in_turn>=2', systemUnlock: null, rewards: [{ type: 'skill', id: 34, name: 'パルスエンジン' }] },
   { id: 'ach_26', category: 'バトル技巧・学習達成', name: '高速経路最適化', conditionText: '規定ターンより3ターン以上早くステージをクリア', conditionType: 'battle_trick', conditionParam: 'under_par>=3', systemUnlock: null, rewards: [{ type: 'card', id: 56, name: '復元' }] },
@@ -702,13 +722,14 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_41', category: '累計・プレイ統計', name: '熟練コントラクター', conditionText: '難易度1以上の依頼を累計10回クリア', conditionType: 'cumulative', conditionParam: 'total_run_clears>=10', systemUnlock: null, rewards: [{ type: 'card', id: 42, name: '回復対称移動（／）' }, { type: 'card', id: 43, name: '回復対称移動（＼）' }] },
   { id: 'ach_42', category: '累計・プレイ統計', name: '未確認信号の探索者', conditionText: '累計でイベントノードを15回完了する', conditionType: 'cumulative', conditionParam: 'total_events>=15', systemUnlock: null, rewards: [{ type: 'card', id: 27, name: '暴走平行移動≦5' }, { type: 'card', id: 35, name: '暴走回転移動180°' }] },
   { id: 'ach_43', category: '累計・プレイ統計', name: '支援サーバーの顧客', conditionText: '累計でショップにて500CR以上消費する', conditionType: 'cumulative', conditionParam: 'total_shop_cr>=500', systemUnlock: null, rewards: [{ type: 'card', id: 65, name: '高速演算' }, { type: 'card', id: 67, name: '強制ロード' }] },
-  { id: 'ach_44', category: '累計・プレイ統計', name: '状態異常の耐性獲得', conditionText: '累計で状態異常カードを10枚以上ドローする', conditionType: 'cumulative', conditionParam: 'total_status_drawn>=10', systemUnlock: null, rewards: [{ type: 'skill', id: 49, name: 'ファイアウォール' }, { type: 'skill', id: 50, name: 'アンチウイルス' }, { type: 'skill', id: 51, name: 'サルベージ' }] },
+  { id: 'ach_44', category: '累計・プレイ統計', name: '状態異常の耐性獲得', conditionText: '累計で状態異常カードを10枚以上ドローする', conditionType: 'cumulative', conditionParam: 'total_status_drawn>=10', systemUnlock: null, rewards: [{ type: 'skill', id: 49, name: 'ファイアウォール' }, { type: 'skill', id: 51, name: 'サルベージ' }] },
   { id: 'ach_45', category: 'ハッカーランク到達', name: '認定ハッカー：Rank 5', conditionText: 'ハッカーランク 5 到達（支援上限 4pt）', conditionType: 'rank_reach', conditionParam: 'rank>=5', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_02', name: '防壁提供契約+' }, { type: 'support', id: 'sup_08', name: '資金提供契約+' }] },
   { id: 'ach_46', category: 'ハッカーランク到達', name: '中堅ハッカー：Rank 10', conditionText: 'ハッカーランク 10 到達（支援上限 5pt）', conditionType: 'rank_reach', conditionParam: 'rank>=10', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_04', name: 'ロールバック契約+' }, { type: 'support', id: 'sup_06', name: '再抽選契約+' }] },
   { id: 'ach_47', category: 'ハッカーランク到達', name: '上級ハッカー：Rank 15', conditionText: 'ハッカーランク 15 到達（支援上限 7pt）', conditionType: 'rank_reach', conditionParam: 'rank>=15', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_21', name: '初期カード削除契約' }, { type: 'support', id: 'sup_18', name: 'システム保守契約' }] },
   { id: 'ach_48', category: 'ハッカーランク到達', name: '空間アナリスト：Rank 20', conditionText: 'ハッカーランク 20 到達（支援上限 9pt）', conditionType: 'rank_reach', conditionParam: 'rank>=20', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_13', name: 'スキル候補拡張契約' }, { type: 'support', id: 'sup_19', name: 'ランクアップ優遇契約' }] },
   { id: 'ach_49', category: 'ハッカーランク到達', name: '深層ハッカー：Rank 25', conditionText: 'ハッカーランク 25 到達（支援上限 10pt）', conditionType: 'rank_reach', conditionParam: 'rank>=25', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_10', name: '初動ドロー契約' }, { type: 'support', id: 'sup_14', name: 'ショップ優待契約' }] },
   { id: 'ach_50', category: 'ハッカーランク到達', name: '特異点ダイバー：Rank 30', conditionText: 'ハッカーランク 30 到達（支援上限 12pt）', conditionType: 'rank_reach', conditionParam: 'rank>=30', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_11', name: '電力供給契約' }, { type: 'support', id: 'sup_12', name: 'カード候補拡張契約' }] },
+  { id: 'ach_51', category: '累計・プレイ統計', name: '状態異常観測者', conditionText: '全ての状態異常を発見した', conditionType: 'cumulative', conditionParam: 'discovered_all_status>=9', systemUnlock: null, rewards: [{ type: 'card', id: 75, name: '緊急修復' }, { type: 'skill', id: 50, name: 'アンチウイルス' }] },
 ];
 
 export const UI_THEME_MASTER = {
@@ -741,7 +762,7 @@ export const UI_THEME_MASTER = {
     { id: 'theme_07', name: 'オーロラ・リフラクション', subLabel: 'AURORA REFRACTION', requiredRank: 90, requiresOvercap: true, desc: '光の屈折と干渉縞を再現した青緑〜紫のグラデーション発光テーマ。多層空間の境界を映し出す。', cssVars: { '--ui-accent': '#2DD4BF', '--ui-accent-sub': '#818CF8', '--ui-border': 'rgba(45, 212, 191, 0.58)', '--ui-panel-tint': 'rgba(12, 24, 34, 0.91)', '--ui-glow': 'rgba(45, 212, 191, 0.42)', '--euclid-core-color': '#5EEAD4' } },
     { id: 'theme_08', name: 'プリズム・スペクトル', subLabel: 'PRISM SPECTRUM', requiredRank: 100, requiresOvercap: true, desc: '高エネルギー光を分光したプリズムの閃光UI。あらゆる変換演算を瞬時に描き出す威容。', cssVars: { '--ui-accent': '#FDBA74', '--ui-accent-sub': '#EA580C', '--ui-border': 'rgba(253, 186, 116, 0.58)', '--ui-panel-tint': 'rgba(34, 18, 8, 0.91)', '--ui-glow': 'rgba(251, 146, 60, 0.42)', '--euclid-core-color': '#FED7AA' } },
     { id: 'theme_09', name: 'クォンタム・ホライゾン', subLabel: 'QUANTUM HORIZON', requiredRank: 125, requiresOvercap: true, desc: '量子地平線の境界光を象った漆黒と蒼白の極限装飾。深層の座標空間を読み解いた者の証。', cssVars: { '--ui-accent': '#A5B4FC', '--ui-accent-sub': '#4F46E5', '--ui-border': 'rgba(165, 180, 252, 0.62)', '--ui-panel-tint': 'rgba(8, 10, 24, 0.94)', '--ui-glow': 'rgba(99, 102, 241, 0.45)', '--euclid-core-color': '#C7D2FE' } },
-    { id: 'theme_10', name: 'ユークリッド・インフィニティ', subLabel: 'EUCLID INFINITY', requiredRank: 150, requiresOvercap: true, desc: 'オーバーキャップテーマ群の最高峰・ランク150到達者に授与される虹彩プリズムの最終装飾。ユークリッド空間の完全なる観測者。', cssVars: { '--ui-accent': '#F0ABFC', '--ui-accent-sub': '#38BDF8', '--ui-border': 'rgba(240, 171, 252, 0.68)', '--ui-panel-tint': 'rgba(14, 14, 28, 0.93)', '--ui-glow': 'rgba(232, 121, 249, 0.48)', '--euclid-core-color': '#FAE8FF' } },
+    { id: 'theme_10', name: 'ユークリッド・インフィニティ', subLabel: 'EUCLID INFINITY', requiredRank: 150, requiresOvercap: true, isDynamicCycle: true, desc: 'オーバーキャップテーマ群の最高峰・ランク150到達者に授与される動的プリズム装飾。全テーマ（標準シアン〜クォンタム・ホライゾン）の配色が時間経過で滑らかにグラデーション変化し続ける。', cssVars: { '--ui-accent': '#38BDF8', '--ui-accent-sub': '#0284C7', '--ui-border': 'rgba(56, 189, 248, 0.55)', '--ui-panel-tint': 'rgba(15, 23, 42, 0.88)', '--ui-glow': 'rgba(56, 189, 248, 0.35)', '--euclid-core-color': '#38BDF8' } },
   ],
 };
 
@@ -1229,3 +1250,1383 @@ export const EUCLID_DIALOGUE_MASTER = {
     },
   ],
 };
+
+// ============================================================================
+// 6. プレイガイド（記事・カテゴリ・図解SVGマスター）
+// ============================================================================
+
+export const GUIDE_SVGS = {
+  "guide_goal": `<svg viewBox="0 0 640 205" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="パネルを穴にぴったり重ねて消す図解">
+  <defs>
+    <pattern id="g-grid-1" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(56,189,248,0.18)" stroke-width="1"/>
+    </pattern>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+    </marker>
+  </defs>
+  <rect x="2" y="2" width="636" height="201" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(22,18)">
+    <rect x="0" y="0" width="220" height="150" rx="8" fill="#0a1933" stroke="rgba(56,189,248,0.3)"/>
+    <rect x="10" y="10" width="200" height="120" fill="url(#g-grid-1)"/>
+    <line x1="110" y1="10" x2="110" y2="130" stroke="rgba(148,163,184,0.45)" stroke-width="1.2"/>
+    <line x1="10" y1="70" x2="210" y2="70" stroke="rgba(148,163,184,0.45)" stroke-width="1.2"/>
+    <text x="114" y="82" fill="#94a3b8" font-size="9" font-family="monospace">(0,0)</text>
+    <polygon points="30,110 70,110 30,70" fill="rgba(56,189,248,0.38)" stroke="#38bdf8" stroke-width="2.5"/>
+    <circle cx="30" cy="110" r="3" fill="#fff"/><circle cx="70" cy="110" r="3" fill="#fff"/><circle cx="30" cy="70" r="3" fill="#fff"/>
+    <text x="24" y="125" fill="#7dd3fc" font-size="11" font-weight="700">パネル</text>
+    <polygon points="150,50 190,50 150,10" fill="rgba(250,204,21,0.12)" stroke="#facc15" stroke-width="2.2" stroke-dasharray="5,3"/>
+    <text x="156" y="65" fill="#fde047" font-size="11" font-weight="700">穴（ゴール）</text>
+    <path d="M 65 82 Q 105 55 144 42" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="5,4" marker-end="url(#arr-cyan)"/>
+    <text x="110" y="145" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="700">1. カードでパネルを動かす</text>
+  </g>
+  <path d="M 250 94 L 278 94" stroke="#4ade80" stroke-width="3" marker-end="url(#arr-green)"/>
+  <g transform="translate(286,18)">
+    <rect x="0" y="0" width="160" height="150" rx="8" fill="#0a1933" stroke="rgba(74,222,128,0.45)"/>
+    <circle cx="80" cy="68" r="42" fill="rgba(74,222,128,0.12)" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="4,4"/>
+    <polygon points="56,92 108,92 56,40" fill="rgba(74,222,128,0.35)" stroke="#4ade80" stroke-width="2.8"/>
+    <path d="M 105 32 L 111 42 L 122 44 L 113 51 L 115 62 L 105 56 L 95 62 L 97 51 L 88 44 L 99 42 Z" fill="#fde047"/>
+    <text x="80" y="122" text-anchor="middle" fill="#86efac" font-size="12" font-weight="800">ぴったり重なると消滅！</text>
+    <text x="80" y="145" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="700">2. 全部消せばクリア</text>
+  </g>
+  <g transform="translate(462,18)">
+    <rect x="0" y="0" width="156" height="150" rx="8" fill="#0d1e3d" stroke="rgba(56,189,248,0.35)"/>
+    <text x="78" y="24" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">大事な2つの数字</text>
+    <rect x="14" y="36" width="128" height="44" rx="6" fill="rgba(248,113,113,0.12)" stroke="rgba(248,113,113,0.5)"/>
+    <text x="24" y="54" fill="#fca5a5" font-size="12" font-weight="800">HP（初期 10）</text>
+    <text x="24" y="71" fill="#e2e8f0" font-size="10.5">0になると失敗</text>
+    <rect x="14" y="90" width="128" height="48" rx="6" fill="rgba(74,222,128,0.12)" stroke="rgba(74,222,128,0.5)"/>
+    <text x="24" y="108" fill="#86efac" font-size="12" font-weight="800">規定ターン</text>
+    <text x="24" y="124" fill="#e2e8f0" font-size="10.5">早くクリアでHP回復！</text>
+  </g>
+  <text x="320" y="191" text-anchor="middle" fill="#94a3b8" font-size="11">※ 同じ形・大きさ（合同）なら、どのパネルをどの穴に入れてもOK！</text>
+</svg>`,
+  "guide_supply_capsule": `<svg viewBox="0 0 640 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="補給カプセルの出現と回収の図解">
+  <defs>
+    <pattern id="g-cap-grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(56,189,248,0.16)" stroke-width="1"/>
+    </pattern>
+    <marker id="g-cap-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981"/>
+    </marker>
+    <marker id="g-cap-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+  <rect x="2" y="2" width="636" height="180" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+
+  <!-- 1. 穴に入ると出現 -->
+  <g transform="translate(18,14)">
+    <rect width="286" height="156" rx="8" fill="#0a1933" stroke="#10b981" stroke-width="1.6"/>
+    <text x="143" y="23" text-anchor="middle" fill="#6ee7b7" font-size="13" font-weight="800">1. 穴に入ると跡地に出現</text>
+    <rect x="18" y="34" width="250" height="86" rx="4" fill="url(#g-cap-grid)"/>
+    <polygon points="90,106 162,106 162,70 126,70 126,34 90,34" fill="rgba(250,204,21,0.1)" stroke="#facc15" stroke-width="1.8" stroke-dasharray="4,3"/>
+    <g transform="translate(144,88)">
+      <circle cx="0" cy="0" r="14" fill="rgba(16,185,129,0.22)" stroke="#00ff88" stroke-width="2"/>
+      <circle cx="0" cy="0" r="9" fill="none" stroke="#a7f3d0" stroke-width="1.2" stroke-dasharray="4,3"/>
+      <path d="M -2 -6 H 2 V -2 H 6 V 2 H 2 V 6 H -2 V 2 H -6 V -2 H -2 Z" fill="#00ff88"/>
+    </g>
+    <text x="143" y="140" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">消えた穴の 1 マスにランダム出現</text>
+  </g>
+
+  <path d="M 310 92 L 330 92" stroke="#10b981" stroke-width="2.8" marker-end="url(#g-cap-arr-green)"/>
+
+  <!-- 2. 停止位置で重なると回収 -->
+  <g transform="translate(336,14)">
+    <rect width="286" height="156" rx="8" fill="#0a1933" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="143" y="23" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">2. 停止して重なると回収</text>
+    <rect x="18" y="34" width="250" height="86" rx="4" fill="url(#g-cap-grid)"/>
+    <polygon points="36,106 72,106 36,70" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3,3"/>
+    <rect x="150" y="64" width="36" height="36" fill="rgba(16,185,129,0.18)" stroke="#00ff88" stroke-width="1.5" stroke-dasharray="3,2"/>
+    <circle cx="168" cy="82" r="10" fill="rgba(16,185,129,0.28)" stroke="#00ff88" stroke-width="1.6"/>
+    <polygon points="150,100 198,100 150,52" fill="rgba(56,189,248,0.45)" stroke="#38bdf8" stroke-width="2.2"/>
+    <path d="M 64 82 Q 106 54 144 74" fill="none" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#g-cap-arr-cyan)"/>
+    <text x="184" y="50" text-anchor="middle" fill="#00ff88" font-size="11" font-weight="900">+1 HP</text>
+    <text x="143" y="140" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">停止位置で面積が重なると発動</text>
+  </g>
+</svg>`,
+  "guide_congruence_flip": `<svg viewBox="0 0 640 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="そのまま入る穴と裏返し（対称移動）が必要な穴の違い図解">
+  <rect x="2" y="2" width="636" height="194" rx="10" fill="#071124" stroke="rgba(56,189,248,0.4)"/>
+  <g transform="translate(18,16)">
+    <rect width="292" height="162" rx="8" fill="#0b1b36" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="146" y="24" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">① 平行・回転だけで入る穴</text>
+    <polygon points="36,118 86,118 86,98 56,98 56,58 36,58" fill="rgba(56,189,248,0.4)" stroke="#38bdf8" stroke-width="2.2"/>
+    <text x="60" y="136" text-anchor="middle" fill="#bae6fd" font-size="10.5">もとのパネル</text>
+    <text x="128" y="94" text-anchor="middle" fill="#f472b6" font-size="11" font-weight="800">90°回転</text>
+    <path d="M 104 102 L 154 102" stroke="#f472b6" stroke-width="2.5"/>
+    <polygon points="182,66 182,116 202,116 202,86 242,86 242,66" fill="rgba(250,204,21,0.14)" stroke="#facc15" stroke-width="2.2" stroke-dasharray="5,3"/>
+    <text x="212" y="136" text-anchor="middle" fill="#fde047" font-size="10.5">向きを変えれば重なる！</text>
+    <text x="146" y="153" text-anchor="middle" fill="#94a3b8" font-size="10">裏返さずにスライドや回転でOK</text>
+  </g>
+  <g transform="translate(330,16)">
+    <rect width="292" height="162" rx="8" fill="#1c1917" stroke="#facc15" stroke-width="2"/>
+    <text x="146" y="24" text-anchor="middle" fill="#fde047" font-size="13" font-weight="800">② 裏返し（対称移動）が必要な穴</text>
+    <polygon points="36,118 86,118 86,98 56,98 56,58 36,58" fill="rgba(56,189,248,0.4)" stroke="#38bdf8" stroke-width="2.2"/>
+    <line x1="138" y1="44" x2="138" y2="132" stroke="#facc15" stroke-width="2.5" stroke-dasharray="5,3"/>
+    <text x="138" y="144" text-anchor="middle" fill="#facc15" font-size="10" font-weight="800">鏡（対称軸）</text>
+    <polygon points="240,118 190,118 190,98 220,98 220,58 240,58" fill="rgba(250,204,21,0.18)" stroke="#facc15" stroke-width="2.4" stroke-dasharray="5,3"/>
+    <text x="215" y="136" text-anchor="middle" fill="#fde047" font-size="10.5" font-weight="700">逆向きの穴！</text>
+    <text x="146" y="156" text-anchor="middle" fill="#fef08a" font-size="10" font-weight="700">※ 回転だけでは絶対に入らない！</text>
+  </g>
+</svg>`,
+  "guide_moves": `<svg viewBox="0 0 640 218" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="平行移動・回転移動・対称移動の3種類の図解">
+  <defs>
+    <pattern id="g-grid-2" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="1"/>
+    </pattern>
+    <marker id="m-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#38bdf8"/></marker>
+    <marker id="m-pink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#f472b6"/></marker>
+  </defs>
+  <rect x="2" y="2" width="636" height="214" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(14,14)">
+    <rect width="196" height="190" rx="8" fill="#0a1933" stroke="#38bdf8" stroke-width="1.5"/>
+    <rect x="8" y="34" width="180" height="108" fill="url(#g-grid-2)" rx="4"/>
+    <text x="98" y="24" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="800">平行移動（青）</text>
+    <polygon points="26,124 62,124 26,88" fill="rgba(56,189,248,0.15)" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4,3"/>
+    <polygon points="116,88 152,88 116,52" fill="rgba(56,189,248,0.45)" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M 26 88 L 116 88 L 116 52" fill="none" stroke="rgba(125,211,252,0.6)" stroke-width="1.5" stroke-dasharray="3,3"/>
+    <line x1="28" y1="87" x2="112" y2="54" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#m-blue)"/>
+    <text x="72" y="102" fill="#7dd3fc" font-size="10" font-weight="700">横+5・縦+2</text>
+    <text x="98" y="160" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">向きを変えずにスライド</text>
+    <text x="98" y="177" text-anchor="middle" fill="#94a3b8" font-size="10.5">頂点をドラッグして移動</text>
+  </g>
+  <g transform="translate(222,14)">
+    <rect width="196" height="190" rx="8" fill="#0a1933" stroke="#f472b6" stroke-width="1.5"/>
+    <rect x="8" y="34" width="180" height="108" fill="url(#g-grid-2)" rx="4"/>
+    <text x="98" y="24" text-anchor="middle" fill="#f472b6" font-size="13" font-weight="800">回転移動（ピンク）</text>
+    <line x1="98" y1="40" x2="98" y2="136" stroke="rgba(244,114,182,0.35)" stroke-dasharray="3,3"/>
+    <line x1="26" y1="90" x2="170" y2="90" stroke="rgba(244,114,182,0.35)" stroke-dasharray="3,3"/>
+    <polygon points="44,90 80,90 44,54" fill="rgba(244,114,182,0.15)" stroke="#f472b6" stroke-width="1.8" stroke-dasharray="4,3"/>
+    <polygon points="98,54 98,90 134,54" fill="rgba(244,114,182,0.45)" stroke="#f472b6" stroke-width="2.5"/>
+    <path d="M 64 56 A 40 40 0 0 1 116 48" fill="none" stroke="#f472b6" stroke-width="2.5" marker-end="url(#m-pink)"/>
+    <circle cx="98" cy="90" r="5" fill="#fff" stroke="#f472b6" stroke-width="2.5"/>
+    <text x="108" y="106" fill="#fbcfe8" font-size="10" font-weight="700">中心</text>
+    <text x="98" y="160" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">点を中心に 90° / 180° 回転</text>
+    <text x="98" y="177" text-anchor="middle" fill="#94a3b8" font-size="10.5">中心の点を選んで向きを決定</text>
+  </g>
+  <g transform="translate(430,14)">
+    <rect width="196" height="190" rx="8" fill="#0a1933" stroke="#facc15" stroke-width="1.5"/>
+    <rect x="8" y="34" width="180" height="108" fill="url(#g-grid-2)" rx="4"/>
+    <text x="98" y="24" text-anchor="middle" fill="#facc15" font-size="13" font-weight="800">対称移動（黄色）</text>
+    <line x1="98" y1="38" x2="98" y2="138" stroke="#facc15" stroke-width="2.5" stroke-dasharray="6,3"/>
+    <polygon points="28,116 74,116 44,64" fill="rgba(250,204,21,0.16)" stroke="#facc15" stroke-width="1.8" stroke-dasharray="4,3"/>
+    <polygon points="168,116 122,116 152,64" fill="rgba(250,204,21,0.45)" stroke="#facc15" stroke-width="2.5"/>
+    <line x1="44" y1="64" x2="152" y2="64" stroke="#fde047" stroke-width="1.4" stroke-dasharray="2,2"/>
+    <rect x="98" y="64" width="7" height="7" fill="none" stroke="#fde047" stroke-width="1.2"/>
+    <circle cx="71" cy="64" r="2.5" fill="#fde047"/><circle cx="125" cy="64" r="2.5" fill="#fde047"/>
+    <text x="98" y="160" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">直線を鏡にして裏返す</text>
+    <text x="98" y="177" text-anchor="middle" fill="#94a3b8" font-size="10.5">すべて【貫通】つき！</text>
+  </g>
+</svg>`,
+  "guide_turn_energy": `<svg viewBox="0 0 640 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="山札・手札・捨て札の循環とエナジーの図解">
+  <defs>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#38bdf8"/></marker>
+    <marker id="arr-yel" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#fbbf24"/></marker>
+  </defs>
+  <rect x="2" y="2" width="636" height="194" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(26,28)">
+    <rect x="6" y="6" width="94" height="104" rx="8" fill="#13274a" stroke="#38bdf8" stroke-width="1.5"/>
+    <rect x="0" y="0" width="94" height="104" rx="8" fill="#0e2142" stroke="#38bdf8" stroke-width="2"/>
+    <text x="47" y="42" text-anchor="middle" fill="#7dd3fc" font-size="15" font-weight="800">山札</text>
+    <text x="47" y="64" text-anchor="middle" fill="#e2e8f0" font-size="11">ターン最初に</text>
+    <text x="47" y="80" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800">5枚ドロー</text>
+  </g>
+  <path d="M 134 78 L 194 78" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-sky)"/>
+  <text x="164" y="68" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700">引く</text>
+  <g transform="translate(204,18)">
+    <rect width="232" height="122" rx="10" fill="#0d1f3e" stroke="rgba(56,189,248,0.55)" stroke-width="2"/>
+    <rect x="14" y="10" width="204" height="28" rx="14" fill="rgba(251,191,36,0.16)" stroke="#fbbf24"/>
+    <text x="116" y="29" text-anchor="middle" fill="#fde68a" font-size="12" font-weight="800">エナジー：毎ターン 3 に回復</text>
+    <rect x="18" y="48" width="42" height="52" rx="5" fill="#0f2d56" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="39" y="79" text-anchor="middle" fill="#7dd3fc" font-size="10" font-weight="700">コスト1</text>
+    <rect x="68" y="48" width="42" height="52" rx="5" fill="#3b1636" stroke="#f472b6" stroke-width="1.8"/>
+    <text x="89" y="79" text-anchor="middle" fill="#fbcfe8" font-size="10" font-weight="700">コスト1</text>
+    <rect x="118" y="48" width="42" height="52" rx="5" fill="#362c0e" stroke="#facc15" stroke-width="1.8"/>
+    <text x="139" y="79" text-anchor="middle" fill="#fef08a" font-size="10" font-weight="700">コスト2</text>
+    <rect x="168" y="48" width="46" height="52" rx="5" fill="#103324" stroke="#4ade80" stroke-width="1.8"/>
+    <text x="191" y="79" text-anchor="middle" fill="#86efac" font-size="10" font-weight="700">特殊</text>
+    <text x="116" y="114" text-anchor="middle" fill="#cbd5e1" font-size="10.5">手札上限：ターン中10枚 / 終了時は5枚まで</text>
+  </g>
+  <path d="M 442 78 L 502 78" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-sky)"/>
+  <text x="472" y="68" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700">使う・捨てる</text>
+  <g transform="translate(512,28)">
+    <rect x="6" y="6" width="98" height="104" rx="8" fill="#1e293b" stroke="#94a3b8" stroke-width="1.5"/>
+    <rect x="0" y="0" width="98" height="104" rx="8" fill="#172033" stroke="#94a3b8" stroke-width="2"/>
+    <text x="49" y="44" text-anchor="middle" fill="#cbd5e1" font-size="15" font-weight="800">捨て札</text>
+    <text x="49" y="66" text-anchor="middle" fill="#94a3b8" font-size="10.5">使ったカードが</text>
+    <text x="49" y="82" text-anchor="middle" fill="#94a3b8" font-size="10.5">たまる場所</text>
+  </g>
+  <path d="M 560 140 C 560 176, 75 176, 75 144" fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="6,4" marker-end="url(#arr-yel)"/>
+  <rect x="200" y="156" width="240" height="22" rx="11" fill="#071124" stroke="#fbbf24"/>
+  <text x="320" y="171" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700">山札が0枚になると、混ぜ直して山札に戻る！</text>
+</svg>`,
+  "guide_undo_mulligan": `<svg viewBox="0 0 640 185" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UNDO・引き直し・リトライの違い図解">
+  <rect x="2" y="2" width="636" height="181" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(16,16)">
+    <rect width="192" height="153" rx="8" fill="#0c1c38" stroke="#38bdf8" stroke-width="1.8"/>
+    <circle cx="96" cy="44" r="22" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" stroke-width="2"/>
+    <path d="M 88 40 L 80 46 L 88 52 M 81 46 L 101 46 A 8 8 0 1 1 101 30 L 94 30" fill="none" stroke="#7dd3fc" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="96" y="84" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="800">UNDO（初期 3回）</text>
+    <text x="96" y="105" text-anchor="middle" fill="#e2e8f0" font-size="11.5">このターンで使った</text>
+    <text x="96" y="121" text-anchor="middle" fill="#e2e8f0" font-size="11.5">直前の1枚を巻き戻す</text>
+    <text x="96" y="142" text-anchor="middle" fill="#4ade80" font-size="10.5" font-weight="700">クリアで回数回復</text>
+  </g>
+  <g transform="translate(224,16)">
+    <rect width="192" height="153" rx="8" fill="#0c1c38" stroke="#fbbf24" stroke-width="1.8"/>
+    <circle cx="96" cy="44" r="22" fill="rgba(251,191,36,0.18)" stroke="#fbbf24" stroke-width="2"/>
+    <rect x="83" y="34" width="14" height="20" rx="2" fill="none" stroke="#fde68a" stroke-width="2"/>
+    <rect x="95" y="30" width="14" height="20" rx="2" fill="#0c1c38" stroke="#fbbf24" stroke-width="2"/>
+    <text x="96" y="84" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="800">引き直し（初期 3回）</text>
+    <text x="96" y="105" text-anchor="middle" fill="#e2e8f0" font-size="11.5">1ターン目の行動前に</text>
+    <text x="96" y="121" text-anchor="middle" fill="#e2e8f0" font-size="11.5">最初の手札を入れ替える</text>
+    <text x="96" y="142" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="700">依頼全体で回数共有</text>
+  </g>
+  <g transform="translate(432,16)">
+    <rect width="192" height="153" rx="8" fill="#0c1c38" stroke="#c084fc" stroke-width="1.8"/>
+    <circle cx="96" cy="44" r="22" fill="rgba(192,132,252,0.18)" stroke="#c084fc" stroke-width="2"/>
+    <path d="M 85 44 A 11 11 0 1 1 96 55 M 81 39 L 85 46 L 91 41" fill="none" stroke="#e9d5ff" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="96" y="84" text-anchor="middle" fill="#c084fc" font-size="14" font-weight="800">リトライ（歯車メニュー）</text>
+    <text x="96" y="105" text-anchor="middle" fill="#e2e8f0" font-size="11.5">今のステージを</text>
+    <text x="96" y="121" text-anchor="middle" fill="#e2e8f0" font-size="11.5">1ターン目からやり直す</text>
+    <text x="96" y="142" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="700">1回ごとにクリアXP −30%</text>
+  </g>
+</svg>`,
+  "guide_overtime": `<svg viewBox="0 0 640 182" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="規定ターンとオーバータイムのダメージ図解">
+  <rect x="2" y="2" width="636" height="178" rx="10" fill="#071124" stroke="rgba(248,113,113,0.45)"/>
+  <text x="320" y="28" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">ターン経過とダメージの流れ</text>
+  <rect x="24" y="46" width="210" height="54" rx="8" fill="rgba(74,222,128,0.14)" stroke="#4ade80" stroke-width="1.8"/>
+  <text x="129" y="69" text-anchor="middle" fill="#86efac" font-size="13" font-weight="800">規定ターン以内</text>
+  <text x="129" y="88" text-anchor="middle" fill="#e2e8f0" font-size="11">早くクリアでHP回復ボーナス！</text>
+  <rect x="244" y="46" width="136" height="54" rx="8" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1.8"/>
+  <text x="312" y="69" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="800">残り 3〜1 ターン</text>
+  <text x="312" y="88" text-anchor="middle" fill="#fca5a5" font-size="11" font-weight="700">表示が赤く警告！</text>
+  <rect x="390" y="46" width="226" height="54" rx="8" fill="rgba(248,113,113,0.22)" stroke="#f87171" stroke-width="2.2"/>
+  <text x="503" y="69" text-anchor="middle" fill="#fecaca" font-size="13" font-weight="800">Overtime（超過！）</text>
+  <text x="503" y="88" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="700">毎ターン終了時に HP −1</text>
+  <g transform="translate(24,116)">
+    <rect width="592" height="46" rx="8" fill="#0d1b36" stroke="rgba(248,113,113,0.4)"/>
+    <text x="20" y="20" fill="#fca5a5" font-size="12" font-weight="800">ハード・ボスの特殊条件があるとさらに危険！</text>
+    <text x="20" y="37" fill="#cbd5e1" font-size="11">超過ダメージが増えたり、次のターン開始時からクレジット減少・状態異常混入が発生します。</text>
+  </g>
+</svg>`,
+  "guide_card_rarity": `<svg viewBox="0 0 640 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="カードの見方と5種類の色分け図解">
+  <rect x="2" y="2" width="636" height="194" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(18,16)">
+    <rect width="236" height="164" rx="8" fill="#0c1b36" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="118" y="22" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="800">カードの見方</text>
+    <rect x="18" y="34" width="90" height="116" rx="7" fill="#102952" stroke="#38bdf8" stroke-width="2"/>
+    <circle cx="92" cy="50" r="11" fill="#fbbf24"/>
+    <text x="92" y="54" text-anchor="middle" fill="#071124" font-size="12" font-weight="900">1</text>
+    <text x="63" y="82" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">平行移動3</text>
+    <text x="63" y="104" text-anchor="middle" fill="#bae6fd" font-size="9.5">縦横合計3マス</text>
+    <text x="63" y="122" text-anchor="middle" fill="#38bdf8" font-size="9.5" font-weight="700">【貫通】</text>
+    <text x="118" y="53" fill="#fde68a" font-size="10.5" font-weight="700">← 消費エナジー</text>
+    <text x="118" y="82" fill="#e2e8f0" font-size="10.5" font-weight="700">← 動かし方・距離</text>
+    <text x="118" y="122" fill="#7dd3fc" font-size="10.5" font-weight="700">← キーワード効果</text>
+    <text x="118" y="142" fill="#94a3b8" font-size="9.5">長押し/カーソルで説明表示</text>
+  </g>
+  <g transform="translate(268,16)">
+    <rect width="354" height="164" rx="8" fill="#0c1b36" stroke="rgba(148,163,184,0.35)" stroke-width="1.4"/>
+    <text x="177" y="22" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">5つのカード種別（色で見分けよう）</text>
+    <rect x="14" y="34" width="102" height="52" rx="6" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="65" y="56" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800">平行移動</text>
+    <text x="65" y="74" text-anchor="middle" fill="#e2e8f0" font-size="10">青：スライド</text>
+
+    <rect x="126" y="34" width="102" height="52" rx="6" fill="rgba(244,114,182,0.16)" stroke="#f472b6" stroke-width="1.8"/>
+    <text x="177" y="56" text-anchor="middle" fill="#f472b6" font-size="12" font-weight="800">回転移動</text>
+    <text x="177" y="74" text-anchor="middle" fill="#e2e8f0" font-size="10">ピンク：回す</text>
+
+    <rect x="238" y="34" width="102" height="52" rx="6" fill="rgba(250,204,21,0.16)" stroke="#facc15" stroke-width="1.8"/>
+    <text x="289" y="56" text-anchor="middle" fill="#facc15" font-size="12" font-weight="800">対称移動</text>
+    <text x="289" y="74" text-anchor="middle" fill="#e2e8f0" font-size="10">黄色：裏返す</text>
+
+    <rect x="44" y="98" width="124" height="52" rx="6" fill="rgba(74,222,128,0.16)" stroke="#4ade80" stroke-width="1.8"/>
+    <text x="106" y="120" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="800">特殊（緑）</text>
+    <text x="106" y="138" text-anchor="middle" fill="#e2e8f0" font-size="10">ドロー・回復・変化など</text>
+
+    <rect x="186" y="98" width="124" height="52" rx="6" fill="rgba(248,113,113,0.18)" stroke="#f87171" stroke-width="1.8"/>
+    <text x="248" y="120" text-anchor="middle" fill="#f87171" font-size="12" font-weight="800">状態異常（赤）</text>
+    <text x="248" y="138" text-anchor="middle" fill="#e2e8f0" font-size="10">手札や山札のじゃま札</text>
+  </g>
+</svg>`,
+  "guide_keywords": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="6種類のキーワード効果のアイコン図解">
+  <rect x="2" y="2" width="636" height="202" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(16,14)">
+    <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#38bdf8" stroke-width="1.6"/>
+    <rect x="12" y="18" width="26" height="26" rx="4" fill="rgba(148,163,184,0.25)" stroke="#94a3b8" stroke-dasharray="3,2"/>
+    <line x1="6" y1="31" x2="46" y2="31" stroke="#38bdf8" stroke-width="3"/>
+    <polygon points="46,26 54,31 46,36" fill="#38bdf8"/>
+    <text x="64" y="30" fill="#38bdf8" font-size="13" font-weight="800">【貫通】</text>
+    <text x="64" y="48" fill="#e2e8f0" font-size="11">途中のパネルを</text>
+    <text x="64" y="64" fill="#e2e8f0" font-size="11">すり抜けて移動</text>
+  </g>
+  <g transform="translate(223,14)">
+    <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#4ade80" stroke-width="1.6"/>
+    <circle cx="30" cy="38" r="18" fill="rgba(74,222,128,0.16)" stroke="#4ade80" stroke-width="1.8"/>
+    <path d="M 30 28 V 48 M 20 38 H 40" stroke="#4ade80" stroke-width="4" stroke-linecap="round"/>
+    <text x="60" y="30" fill="#4ade80" font-size="13" font-weight="800">【回復】</text>
+    <text x="60" y="48" fill="#e2e8f0" font-size="11">穴に入れると</text>
+    <text x="60" y="64" fill="#86efac" font-size="11.5" font-weight="800">HP +5 回復！</text>
+  </g>
+  <g transform="translate(430,14)">
+    <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#fbbf24" stroke-width="1.6"/>
+    <rect x="16" y="22" width="24" height="32" rx="4" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="2"/>
+    <text x="28" y="43" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="800">+1</text>
+    <text x="54" y="30" fill="#fbbf24" font-size="13" font-weight="800">【補充】</text>
+    <text x="54" y="48" fill="#e2e8f0" font-size="11">使ったあとに</text>
+    <text x="54" y="64" fill="#e2e8f0" font-size="11">1枚ドローする</text>
+  </g>
+  <g transform="translate(16,108)">
+    <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#c084fc" stroke-width="1.6"/>
+    <circle cx="30" cy="40" r="18" fill="rgba(192,132,252,0.16)" stroke="#c084fc" stroke-width="1.8"/>
+    <text x="30" y="45" text-anchor="middle" fill="#e9d5ff" font-size="13" font-weight="800">-1</text>
+    <text x="58" y="30" fill="#c084fc" font-size="13" font-weight="800">【連携】</text>
+    <text x="58" y="48" fill="#e2e8f0" font-size="11">手札の移動カード</text>
+    <text x="58" y="64" fill="#e2e8f0" font-size="11">1枚のコスト −1</text>
+  </g>
+  <g transform="translate(223,108)">
+    <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#f87171" stroke-width="1.6"/>
+    <circle cx="30" cy="40" r="18" fill="rgba(248,113,113,0.16)" stroke="#f87171" stroke-width="1.8"/>
+    <path d="M 22 32 L 38 48 M 38 32 L 22 48" stroke="#f87171" stroke-width="3.5" stroke-linecap="round"/>
+    <text x="58" y="30" fill="#f87171" font-size="13" font-weight="800">【破壊】</text>
+    <text x="58" y="48" fill="#e2e8f0" font-size="11">そのステージ中</text>
+    <text x="58" y="64" fill="#e2e8f0" font-size="11">除外（終われば復活）</text>
+  </g>
+  <g transform="translate(430,108)">
+    <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#ef4444" stroke-width="1.6"/>
+    <polygon points="30,22 48,54 12,54" fill="rgba(239,68,68,0.22)" stroke="#ef4444" stroke-width="2"/>
+    <text x="30" y="49" text-anchor="middle" fill="#fecaca" font-size="15" font-weight="800">!</text>
+    <text x="58" y="30" fill="#ef4444" font-size="13" font-weight="800">【暴走】</text>
+    <text x="58" y="48" fill="#e2e8f0" font-size="11">使用後に山札へ</text>
+    <text x="58" y="64" fill="#fca5a5" font-size="11">「過負荷」を1枚混入</text>
+  </g>
+</svg>`,
+  "guide_skills": `<svg viewBox="0 0 640 130" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="スキル最大4枠と入れ替えの図解">
+  <rect x="2" y="2" width="636" height="126" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <text x="24" y="28" fill="#7dd3fc" font-size="12.5" font-weight="800">スキルは最大 4個 まで装備できる（同じスキルは重複しない）</text>
+  <g transform="translate(24,42)">
+    <rect x="0" y="0" width="96" height="62" rx="8" fill="#10254a" stroke="#38bdf8" stroke-width="2"/>
+    <text x="48" y="26" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="800">枠 1</text>
+    <text x="48" y="46" text-anchor="middle" fill="#e2e8f0" font-size="11">装備中</text>
+
+    <rect x="108" y="0" width="96" height="62" rx="8" fill="#10254a" stroke="#38bdf8" stroke-width="2"/>
+    <text x="156" y="26" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="800">枠 2</text>
+    <text x="156" y="46" text-anchor="middle" fill="#e2e8f0" font-size="11">装備中</text>
+
+    <rect x="216" y="0" width="96" height="62" rx="8" fill="#10254a" stroke="#38bdf8" stroke-width="2"/>
+    <text x="264" y="26" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="800">枠 3</text>
+    <text x="264" y="46" text-anchor="middle" fill="#e2e8f0" font-size="11">装備中</text>
+
+    <rect x="324" y="0" width="96" height="62" rx="8" fill="#10254a" stroke="#38bdf8" stroke-width="2"/>
+    <text x="372" y="26" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="800">枠 4</text>
+    <text x="372" y="46" text-anchor="middle" fill="#e2e8f0" font-size="11">装備中</text>
+
+    <text x="444" y="36" text-anchor="middle" fill="#fbbf24" font-size="18" font-weight="800">⇄</text>
+    <rect x="468" y="0" width="124" height="62" rx="8" fill="rgba(251,191,36,0.16)" stroke="#fbbf24" stroke-width="2" stroke-dasharray="5,3"/>
+    <text x="530" y="26" text-anchor="middle" fill="#fde68a" font-size="12" font-weight="800">5個目をGET!</text>
+    <text x="530" y="46" text-anchor="middle" fill="#e2e8f0" font-size="11">1つ選んで入れ替え</text>
+  </g>
+</svg>`,
+  "guide_status_cards": `<svg viewBox="0 0 640 182" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="一時混入と永続追加の状態異常カードの違い図解">
+  <rect x="2" y="2" width="636" height="178" rx="10" fill="#071124" stroke="rgba(248,113,113,0.45)"/>
+  <g transform="translate(18,16)">
+    <rect width="292" height="148" rx="8" fill="#131c36" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="146" y="26" text-anchor="middle" fill="#7dd3fc" font-size="13.5" font-weight="800">① そのステージだけ混ざる</text>
+    <rect x="20" y="40" width="60" height="72" rx="6" fill="rgba(248,113,113,0.22)" stroke="#f87171" stroke-width="2" stroke-dasharray="4,3"/>
+    <text x="50" y="74" text-anchor="middle" fill="#fecaca" font-size="11" font-weight="800">状態異常</text>
+    <text x="50" y="92" text-anchor="middle" fill="#94a3b8" font-size="9.5">一時的</text>
+    <text x="98" y="79" fill="#38bdf8" font-size="16" font-weight="800">→</text>
+    <rect x="118" y="44" width="156" height="64" rx="7" fill="rgba(74,222,128,0.12)" stroke="#4ade80"/>
+    <text x="196" y="70" text-anchor="middle" fill="#86efac" font-size="12" font-weight="800">クリアしたら消える！</text>
+    <text x="196" y="90" text-anchor="middle" fill="#cbd5e1" font-size="10">【暴走】・特殊条件・闇取引</text>
+    <text x="146" y="134" text-anchor="middle" fill="#94a3b8" font-size="10.5">次のステージには持ち越されない</text>
+  </g>
+  <g transform="translate(330,16)">
+    <rect width="292" height="148" rx="8" fill="#231222" stroke="#f87171" stroke-width="2"/>
+    <text x="146" y="26" text-anchor="middle" fill="#fca5a5" font-size="13.5" font-weight="800">② ずっとデッキに残る（要注意！）</text>
+    <rect x="20" y="40" width="60" height="72" rx="6" fill="rgba(239,68,68,0.34)" stroke="#ef4444" stroke-width="2.4"/>
+    <text x="50" y="74" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">状態異常</text>
+    <text x="50" y="92" text-anchor="middle" fill="#fecaca" font-size="9.5">永続</text>
+    <text x="98" y="79" fill="#f87171" font-size="16" font-weight="800">→</text>
+    <rect x="118" y="44" width="156" height="64" rx="7" fill="rgba(248,113,113,0.16)" stroke="#f87171"/>
+    <text x="196" y="68" text-anchor="middle" fill="#fecaca" font-size="11.5" font-weight="800">消すまでずっと残る</text>
+    <text x="196" y="88" text-anchor="middle" fill="#e2e8f0" font-size="10">主な原因：イベントの選択肢</text>
+    <text x="146" y="134" text-anchor="middle" fill="#fde68a" font-size="10.5" font-weight="700">対策：ショップやセーフゾーンでカード削除！</text>
+  </g>
+</svg>`,
+  "guide_map_overview": `<svg viewBox="0 0 640 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="1Fから最深部ボスまでのマップ階層構造図解">
+  <rect x="2" y="2" width="636" height="206" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <text x="320" y="24" text-anchor="middle" fill="#7dd3fc" font-size="12.5" font-weight="800">マップは 1F（左）から最深部ボス（右）へルートを選んで進む！（実際の画面は下→上）</text>
+  <g stroke="rgba(148,163,184,0.45)" stroke-width="2" fill="none">
+    <path d="M 74 106 L 166 64"/>
+    <path d="M 74 106 L 166 146"/>
+    <path d="M 166 64 L 274 64"/>
+    <path d="M 166 64 L 274 146"/>
+    <path d="M 166 146 L 274 146"/>
+    <path d="M 274 64 L 382 106"/>
+    <path d="M 274 146 L 382 106"/>
+    <path d="M 382 106 L 474 106"/>
+    <path d="M 474 106 L 566 106"/>
+  </g>
+  <g transform="translate(74,106)">
+    <circle r="24" fill="#0d2344" stroke="#38bdf8" stroke-width="2.5"/>
+    <text y="5" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="800">◆</text>
+    <text y="42" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="800">1F ノーマル</text>
+    <text y="56" text-anchor="middle" fill="#94a3b8" font-size="9.5">スタート</text>
+  </g>
+  <g transform="translate(166,64)">
+    <circle r="21" fill="#241338" stroke="#a855f7" stroke-width="2.2"/>
+    <text y="5" text-anchor="middle" fill="#d8b4fe" font-size="14" font-weight="800">？</text>
+    <text y="34" text-anchor="middle" fill="#d8b4fe" font-size="10.5" font-weight="700">イベント</text>
+  </g>
+  <g transform="translate(166,146)">
+    <circle r="21" fill="#0d2344" stroke="#38bdf8" stroke-width="2.2"/>
+    <text y="5" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="800">◆</text>
+    <text y="34" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">ノーマル</text>
+  </g>
+  <g transform="translate(274,64)">
+    <circle r="22" fill="#34123a" stroke="#e879f9" stroke-width="2.5"/>
+    <text y="5" text-anchor="middle" fill="#f0abfc" font-size="14" font-weight="800">⬟</text>
+    <text y="35" text-anchor="middle" fill="#f0abfc" font-size="10.5" font-weight="800">ハード</text>
+  </g>
+  <g transform="translate(274,146)">
+    <circle r="21" fill="#102c22" stroke="#4ade80" stroke-width="2.2"/>
+    <text y="5" text-anchor="middle" fill="#86efac" font-size="15" font-weight="800">✚</text>
+    <text y="34" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">セーフゾーン</text>
+  </g>
+  <g transform="translate(382,106)">
+    <circle r="24" fill="#33260b" stroke="#fbbf24" stroke-width="2.5"/>
+    <text y="5" text-anchor="middle" fill="#fde68a" font-size="15" font-weight="800">◈</text>
+    <text y="42" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="800">ショップ</text>
+    <text y="56" text-anchor="middle" fill="#94a3b8" font-size="9.5">必ず登場</text>
+  </g>
+  <g transform="translate(474,106)">
+    <circle r="24" fill="#0f2d21" stroke="#4ade80" stroke-width="2.5"/>
+    <text y="5" text-anchor="middle" fill="#86efac" font-size="15" font-weight="800">✚</text>
+    <text y="42" text-anchor="middle" fill="#86efac" font-size="11" font-weight="800">セーフゾーン</text>
+    <text y="56" text-anchor="middle" fill="#94a3b8" font-size="9.5">ボス直前</text>
+  </g>
+  <g transform="translate(566,106)">
+    <circle r="28" fill="#3b1b0c" stroke="#fb923c" stroke-width="3"/>
+    <text y="6" text-anchor="middle" fill="#fdba74" font-size="18" font-weight="800">★</text>
+    <text y="45" text-anchor="middle" fill="#fdba74" font-size="11.5" font-weight="800">最深部ボス</text>
+    <text y="59" text-anchor="middle" fill="#fca5a5" font-size="9.5">左横に特殊条件</text>
+  </g>
+</svg>`,
+  "guide_hard_node": `<svg viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ハードノードの妨害フィールドと豪華報酬の図解">
+  <defs>
+    <pattern id="g-grid-h" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(232,121,249,0.16)" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="2" y="2" width="636" height="186" rx="10" fill="#071124" stroke="rgba(232,121,249,0.5)"/>
+  <g transform="translate(18,16)">
+    <rect width="278" height="158" rx="8" fill="#180e28" stroke="#e879f9" stroke-width="1.8"/>
+    <text x="139" y="22" text-anchor="middle" fill="#f0abfc" font-size="12.5" font-weight="800">⬟ ハード戦のむずかしさ</text>
+    <rect x="14" y="32" width="250" height="94" fill="url(#g-grid-h)" rx="4"/>
+    <polygon points="32,108 68,108 32,72" fill="rgba(56,189,248,0.4)" stroke="#38bdf8" stroke-width="2"/>
+    <polygon points="196,68 232,68 232,104" fill="rgba(244,114,182,0.4)" stroke="#f472b6" stroke-width="2"/>
+    <rect x="104" y="50" width="54" height="54" fill="rgba(239,68,68,0.34)" stroke="#ef4444" stroke-width="2.5"/>
+    <path d="M 110 56 L 152 98 M 152 56 L 110 98" stroke="#fca5a5" stroke-width="2"/>
+    <text x="131" y="118" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="800">妨害フィールド（入れない！）</text>
+    <text x="139" y="146" text-anchor="middle" fill="#e2e8f0" font-size="11">パネル2〜4組 ＋ 特殊条件1つ</text>
+  </g>
+  <text x="316" y="102" text-anchor="middle" fill="#fbbf24" font-size="22" font-weight="800">▶</text>
+  <g transform="translate(338,16)">
+    <rect width="284" height="158" rx="8" fill="#111e38" stroke="#fbbf24" stroke-width="1.8"/>
+    <text x="142" y="24" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="800">勝つとごほうびが超豪華！</text>
+    <rect x="16" y="38" width="252" height="30" rx="6" fill="rgba(56,189,248,0.16)" stroke="#38bdf8"/>
+    <text x="28" y="57" fill="#bae6fd" font-size="12" font-weight="700">① スキル報酬 ＋ カード報酬 ＋ 高額CR</text>
+    <rect x="16" y="76" width="252" height="30" rx="6" fill="rgba(251,191,36,0.16)" stroke="#fbbf24"/>
+    <text x="28" y="95" fill="#fde68a" font-size="12" font-weight="700">② RARE（レア）カードが出やすい！</text>
+    <rect x="16" y="114" width="252" height="30" rx="6" fill="rgba(74,222,128,0.14)" stroke="#4ade80"/>
+    <text x="28" y="133" fill="#bbf7d0" font-size="12" font-weight="700">③ 依頼クリア時の獲得XPもアップ！</text>
+  </g>
+</svg>`,
+  "guide_shop_node": `<svg viewBox="0 0 640 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ショップの品ぞろえと割引の図解">
+  <rect x="2" y="2" width="636" height="180" rx="10" fill="#071124" stroke="rgba(251,191,36,0.48)"/>
+  <g transform="translate(16,18)">
+    <rect width="190" height="148" rx="8" fill="#121e38" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="95" y="24" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">カード売り場（8枚）</text>
+    <rect x="16" y="38" width="158" height="24" rx="5" fill="rgba(148,163,184,0.15)"/>
+    <text x="26" y="54" fill="#e2e8f0" font-size="11">COMMON（4枚）</text><text x="164" y="54" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">30 CR</text>
+    <rect x="16" y="68" width="158" height="24" rx="5" fill="rgba(56,189,248,0.15)"/>
+    <text x="26" y="84" fill="#bae6fd" font-size="11">UNCOMMON（3枚）</text><text x="164" y="84" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <rect x="16" y="98" width="158" height="24" rx="5" fill="rgba(251,191,36,0.18)"/>
+    <text x="26" y="114" fill="#fde68a" font-size="11" font-weight="700">RARE（1枚）</text><text x="164" y="114" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">80 CR</text>
+    <text x="95" y="139" text-anchor="middle" fill="#94a3b8" font-size="10">CRがあれば何枚でも購入OK</text>
+  </g>
+  <g transform="translate(222,18)">
+    <rect width="190" height="148" rx="8" fill="#121e38" stroke="#c084fc" stroke-width="1.6"/>
+    <text x="95" y="24" text-anchor="middle" fill="#e9d5ff" font-size="13" font-weight="800">スキル売り場（8個）</text>
+    <rect x="16" y="38" width="158" height="24" rx="5" fill="rgba(148,163,184,0.15)"/>
+    <text x="26" y="54" fill="#e2e8f0" font-size="11">COMMON（4個）</text><text x="164" y="54" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <rect x="16" y="68" width="158" height="24" rx="5" fill="rgba(56,189,248,0.15)"/>
+    <text x="26" y="84" fill="#bae6fd" font-size="11">UNCOMMON（3個）</text><text x="164" y="84" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">75 CR</text>
+    <rect x="16" y="98" width="158" height="24" rx="5" fill="rgba(251,191,36,0.18)"/>
+    <text x="26" y="114" fill="#fde68a" font-size="11" font-weight="700">RARE（1個）</text><text x="164" y="114" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">110 CR</text>
+    <text x="95" y="139" text-anchor="middle" fill="#94a3b8" font-size="10">未所持のスキルのみ並ぶ</text>
+  </g>
+  <g transform="translate(428,18)">
+    <rect width="196" height="86" rx="8" fill="#211420" stroke="#f87171" stroke-width="1.6"/>
+    <text x="98" y="24" text-anchor="middle" fill="#fca5a5" font-size="13" font-weight="800">不要なものの削除</text>
+    <text x="16" y="48" fill="#e2e8f0" font-size="11">・カード削除（1回まで）</text><text x="182" y="48" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <text x="16" y="70" fill="#e2e8f0" font-size="11">・スキル削除（何回でも）</text><text x="182" y="70" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <rect y="98" width="196" height="50" rx="8" fill="rgba(251,191,36,0.18)" stroke="#fbbf24" stroke-width="1.8"/>
+    <text x="98" y="120" text-anchor="middle" fill="#fde68a" font-size="12.5" font-weight="800">支援で全品 30% OFF！</text>
+    <text x="98" y="138" text-anchor="middle" fill="#e2e8f0" font-size="10.5">（ショップ強化系を装備時）</text>
+  </g>
+</svg>`,
+  "guide_rest_node": `<svg viewBox="0 0 640 168" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="セーフゾーンの5つの選択肢の図解">
+  <rect x="2" y="2" width="636" height="164" rx="10" fill="#071124" stroke="rgba(74,222,128,0.48)"/>
+  <text x="320" y="26" text-anchor="middle" fill="#86efac" font-size="13" font-weight="800">セーフゾーン：次の5つから 1つだけ 選べる</text>
+  <g transform="translate(18,40)">
+    <rect x="0" y="0" width="114" height="108" rx="8" fill="rgba(74,222,128,0.16)" stroke="#4ade80" stroke-width="2"/>
+    <text x="57" y="34" text-anchor="middle" fill="#4ade80" font-size="22" font-weight="800">✚</text>
+    <text x="57" y="58" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">HP回復</text>
+    <text x="57" y="77" text-anchor="middle" fill="#bbf7d0" font-size="10.5">最大HPの30%</text>
+    <text x="57" y="94" text-anchor="middle" fill="#86efac" font-size="10">(最大70%まで)</text>
+
+    <rect x="122" y="0" width="114" height="108" rx="8" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="179" y="34" text-anchor="middle" fill="#38bdf8" font-size="22" font-weight="800">★</text>
+    <text x="179" y="58" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">スキル獲得</text>
+    <text x="179" y="78" text-anchor="middle" fill="#cbd5e1" font-size="10.5">報酬から1つ</text>
+    <text x="179" y="94" text-anchor="middle" fill="#cbd5e1" font-size="10.5">選んでGET</text>
+
+    <rect x="244" y="0" width="114" height="108" rx="8" fill="rgba(248,113,113,0.14)" stroke="#f87171" stroke-width="1.8"/>
+    <text x="301" y="34" text-anchor="middle" fill="#f87171" font-size="20" font-weight="800">✕</text>
+    <text x="301" y="58" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">カード削除</text>
+    <text x="301" y="78" text-anchor="middle" fill="#cbd5e1" font-size="10.5">いらない札や</text>
+    <text x="301" y="94" text-anchor="middle" fill="#fca5a5" font-size="10.5">状態異常を消す</text>
+
+    <rect x="366" y="0" width="114" height="108" rx="8" fill="rgba(192,132,252,0.14)" stroke="#c084fc" stroke-width="1.8"/>
+    <text x="423" y="34" text-anchor="middle" fill="#c084fc" font-size="20" font-weight="800">⇄</text>
+    <text x="423" y="58" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">スキル削除</text>
+    <text x="423" y="78" text-anchor="middle" fill="#cbd5e1" font-size="10.5">装備中のスキル</text>
+    <text x="423" y="94" text-anchor="middle" fill="#cbd5e1" font-size="10.5">を1つ外す</text>
+
+    <rect x="488" y="0" width="114" height="108" rx="8" fill="rgba(148,163,184,0.12)" stroke="#94a3b8" stroke-width="1.6"/>
+    <text x="545" y="34" text-anchor="middle" fill="#94a3b8" font-size="20" font-weight="800">▶</text>
+    <text x="545" y="58" text-anchor="middle" fill="#e2e8f0" font-size="12" font-weight="800">何もしない</text>
+    <text x="545" y="78" text-anchor="middle" fill="#94a3b8" font-size="10.5">そのまま次の</text>
+    <text x="545" y="94" text-anchor="middle" fill="#94a3b8" font-size="10.5">階層へ進む</text>
+  </g>
+</svg>`,
+  "guide_event_node": `<svg viewBox="0 0 640 178" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="イベントの3択とメリット・デメリットの図解">
+  <rect x="2" y="2" width="636" height="174" rx="10" fill="#071124" stroke="rgba(168,85,247,0.55)"/>
+  <g transform="translate(22,28)">
+    <circle cx="52" cy="58" r="42" fill="rgba(168,85,247,0.16)" stroke="#a855f7" stroke-width="2.5"/>
+    <circle cx="52" cy="58" r="28" fill="rgba(168,85,247,0.22)" stroke="#d8b4fe" stroke-width="1.5" stroke-dasharray="4,3"/>
+    <text x="52" y="68" text-anchor="middle" fill="#fff" font-size="30" font-weight="800">？</text>
+    <text x="52" y="122" text-anchor="middle" fill="#d8b4fe" font-size="11.5" font-weight="800">未確認信号</text>
+  </g>
+  <g transform="translate(142,18)">
+    <rect x="0" y="0" width="474" height="40" rx="7" fill="rgba(248,113,113,0.14)" stroke="#f87171" stroke-width="1.6"/>
+    <text x="14" y="25" fill="#fff" font-size="12" font-weight="800">選択肢 A（ハイリスク）</text>
+    <text x="176" y="25" fill="#fde68a" font-size="11.5">強い報酬をGET！ / 代わりにHP減少や永続の状態異常</text>
+
+    <rect x="0" y="50" width="474" height="40" rx="7" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="14" y="75" fill="#fff" font-size="12" font-weight="800">選択肢 B（バランス）</text>
+    <text x="176" y="75" fill="#bae6fd" font-size="11.5">クレジット獲得、カード変化、カード削除など</text>
+
+    <rect x="0" y="100" width="474" height="40" rx="7" fill="rgba(74,222,128,0.14)" stroke="#4ade80" stroke-width="1.6"/>
+    <text x="14" y="125" fill="#fff" font-size="12" font-weight="800">選択肢 C（安全）</text>
+    <text x="176" y="125" fill="#bbf7d0" font-size="11.5">ノーリスクで少し回復、または立ち去る</text>
+  </g>
+</svg>`,
+  "guide_boss_node": `<svg viewBox="0 0 640 202" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ボス戦の連続ゴールコンボと定期補充の図解">
+  <rect x="2" y="2" width="636" height="198" rx="10" fill="#071124" stroke="rgba(251,146,60,0.55)"/>
+  <text x="320" y="25" text-anchor="middle" fill="#fdba74" font-size="13" font-weight="800">ボス戦のコツ：同じターンに連続ゴールするほどダメージ上昇！（1 + 2 + 3...）</text>
+  <g transform="translate(18,38)">
+    <rect width="176" height="104" rx="8" fill="#131e36" stroke="#64748b" stroke-width="1.6"/>
+    <text x="88" y="22" text-anchor="middle" fill="#cbd5e1" font-size="11.5" font-weight="700">1ターンに 1枚ゴール</text>
+    <polygon points="74,64 102,64 74,36" fill="rgba(56,189,248,0.45)" stroke="#38bdf8" stroke-width="2"/>
+    <text x="88" y="90" text-anchor="middle" fill="#7dd3fc" font-size="15" font-weight="800">1 ダメージ</text>
+  </g>
+  <g transform="translate(208,38)">
+    <rect width="198" height="104" rx="8" fill="rgba(251,146,60,0.16)" stroke="#fb923c" stroke-width="2.2"/>
+    <text x="99" y="22" text-anchor="middle" fill="#fdba74" font-size="12" font-weight="800">同じターンに 2枚ゴール！</text>
+    <polygon points="48,64 74,64 48,38" fill="rgba(56,189,248,0.5)" stroke="#38bdf8" stroke-width="2"/>
+    <text x="99" y="56" text-anchor="middle" fill="#fde047" font-size="16" font-weight="800">＋</text>
+    <polygon points="124,64 150,64 124,38" fill="rgba(244,114,182,0.5)" stroke="#f472b6" stroke-width="2"/>
+    <text x="99" y="88" text-anchor="middle" fill="#fde047" font-size="15" font-weight="800">1 + 2 = 合計 3 ダメージ!</text>
+  </g>
+  <g transform="translate(420,38)">
+    <rect width="202" height="104" rx="8" fill="rgba(250,204,21,0.16)" stroke="#facc15" stroke-width="2.2"/>
+    <text x="101" y="22" text-anchor="middle" fill="#fef08a" font-size="12" font-weight="800">同じターンに 3枚ゴール！</text>
+    <polygon points="34,62 56,62 34,40" fill="rgba(56,189,248,0.5)" stroke="#38bdf8" stroke-width="2"/>
+    <polygon points="88,62 110,62 88,40" fill="rgba(244,114,182,0.5)" stroke="#f472b6" stroke-width="2"/>
+    <polygon points="142,62 164,62 142,40" fill="rgba(250,204,21,0.5)" stroke="#facc15" stroke-width="2"/>
+    <text x="101" y="88" text-anchor="middle" fill="#fef08a" font-size="15" font-weight="800">1+2+3 = 合計 6 ダメージ!</text>
+  </g>
+  <g transform="translate(18,152)">
+    <rect width="604" height="34" rx="7" fill="#101d36" stroke="rgba(251,146,60,0.45)"/>
+    <text x="302" y="22" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">ボスHPは 7〜12 ／ 3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充（最大3組）</text>
+  </g>
+</svg>`,
+  "guide_special_floor": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="特殊床（ダメージ・エラーグリッド）の接触判定図解">
+  <defs>
+    <pattern id="g-floor-grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="1"/>
+    </pattern>
+    <pattern id="g-dmg-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(249,115,22,0.55)" stroke-width="2.2"/>
+    </pattern>
+    <pattern id="g-err-grid" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="none" stroke="rgba(232,121,249,0.42)" stroke-width="0.9"/>
+      <rect x="2" y="2" width="2" height="2" fill="rgba(232,121,249,0.45)"/>
+    </pattern>
+    <marker id="g-floor-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+    </marker>
+  </defs>
+  <rect x="2" y="2" width="636" height="202" rx="10" fill="#071124" stroke="rgba(249,115,22,0.45)"/>
+
+  <!-- 左側（NG例） -->
+  <g transform="translate(16,14)">
+    <rect width="296" height="148" rx="8" fill="#1a1018" stroke="#f87171" stroke-width="1.8"/>
+    <text x="148" y="22" text-anchor="middle" fill="#fca5a5" font-size="12.5" font-weight="800">× ターン終了時ペナルティ（1枚につき1回）</text>
+    <rect x="16" y="32" width="264" height="88" rx="4" fill="url(#g-floor-grid)"/>
+    <!-- ダメージグリッド（赤系） -->
+    <rect x="46" y="46" width="54" height="54" fill="rgba(220,38,38,0.34)" stroke="#f97316" stroke-width="2.2"/>
+    <rect x="46" y="46" width="54" height="54" fill="url(#g-dmg-hatch)"/>
+    <text x="73" y="112" text-anchor="middle" fill="#fdba74" font-size="9.5" font-weight="700">ダメージ（HP -1）</text>
+    <!-- エラーグリッド（紫系） -->
+    <rect x="178" y="46" width="54" height="54" fill="rgba(147,51,234,0.34)" stroke="#e879f9" stroke-width="2.2"/>
+    <rect x="178" y="46" width="54" height="54" fill="url(#g-err-grid)"/>
+    <text x="205" y="112" text-anchor="middle" fill="#f0abfc" font-size="9.5" font-weight="700">エラー（状態異常）</text>
+    <!-- 特殊床に一部重なっている青い図形パネル -->
+    <polygon points="74,94 128,94 74,40" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
+    <polygon points="164,94 218,94 164,40" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
+    <text x="148" y="137" text-anchor="middle" fill="#fecaca" font-size="10.5" font-weight="700">少しでも面積が重なったままターン終了すると発動</text>
+  </g>
+
+  <!-- 右側（OK例） -->
+  <g transform="translate(328,14)">
+    <rect width="296" height="148" rx="8" fill="#0b1e29" stroke="#4ade80" stroke-width="1.8"/>
+    <text x="148" y="22" text-anchor="middle" fill="#86efac" font-size="12.5" font-weight="800">○ 通過・辺の接触はセーフ</text>
+    <rect x="16" y="32" width="264" height="88" rx="4" fill="url(#g-floor-grid)"/>
+    <!-- 辺接触セーフ -->
+    <rect x="30" y="50" width="36" height="36" fill="rgba(220,38,38,0.32)" stroke="#f97316" stroke-width="2"/>
+    <rect x="30" y="50" width="36" height="36" fill="url(#g-dmg-hatch)"/>
+    <polygon points="66,86 102,86 66,50" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
+    <text x="66" y="108" text-anchor="middle" fill="#bbf7d0" font-size="9.5" font-weight="700">辺・頂点接触のみOK</text>
+    <!-- 通過矢印セーフ -->
+    <rect x="184" y="50" width="36" height="36" fill="rgba(147,51,234,0.32)" stroke="#e879f9" stroke-width="2"/>
+    <rect x="184" y="50" width="36" height="36" fill="url(#g-err-grid)"/>
+    <polygon points="140,86 176,86 140,50" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3,2"/>
+    <polygon points="228,86 264,86 228,50" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
+    <path d="M 158 62 Q 202 36 238 58" fill="none" stroke="#4ade80" stroke-width="2.4" marker-end="url(#g-floor-arr)"/>
+    <text x="204" y="108" text-anchor="middle" fill="#bbf7d0" font-size="9.5" font-weight="700">上を通過するだけもOK</text>
+    <text x="148" y="137" text-anchor="middle" fill="#dcfce7" font-size="10.5" font-weight="700">安全なマスへ逃がしてからターンを終えよう</text>
+  </g>
+
+  <text x="320" y="187" text-anchor="middle" fill="#94a3b8" font-size="10.5">※ 1枚のパネルが複数の特殊床にまたがっていても、ペナルティはパネル1枚につき最大1回です</text>
+</svg>`,
+  "guide_contracts_meta": `<svg viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4つの依頼枠とシミュレーター、ランクアップの流れ図解">
+  <rect x="2" y="2" width="636" height="186" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <g transform="translate(18,16)">
+    <rect width="290" height="158" rx="8" fill="#0c1b36" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="145" y="24" text-anchor="middle" fill="#7dd3fc" font-size="12.5" font-weight="800">選べる依頼（4枠）＋練習モード</text>
+    <rect x="14" y="34" width="262" height="30" rx="5" fill="rgba(251,146,60,0.16)" stroke="#fb923c"/>
+    <text x="145" y="53" text-anchor="middle" fill="#fdba74" font-size="11" font-weight="800">枠1：最高難易度（難度上限固定・報酬大！）</text>
+    <rect x="14" y="72" width="126" height="32" rx="5" fill="rgba(56,189,248,0.14)" stroke="#38bdf8"/>
+    <text x="77" y="92" text-anchor="middle" fill="#bae6fd" font-size="11" font-weight="700">枠2・3：標準</text>
+    <rect x="150" y="72" width="126" height="32" rx="5" fill="rgba(74,222,128,0.14)" stroke="#4ade80"/>
+    <text x="213" y="92" text-anchor="middle" fill="#bbf7d0" font-size="11" font-weight="700">枠4：安全・基礎</text>
+    <rect x="14" y="112" width="262" height="34" rx="5" fill="rgba(192,132,252,0.14)" stroke="#c084fc" stroke-dasharray="4,3"/>
+    <text x="145" y="133" text-anchor="middle" fill="#e9d5ff" font-size="11" font-weight="700">練習用：シミュレーター（難易度0 / 記録なし）</text>
+  </g>
+  <g transform="translate(326,16)">
+    <rect width="296" height="158" rx="8" fill="#0c1b36" stroke="#fbbf24" stroke-width="1.6"/>
+    <text x="148" y="24" text-anchor="middle" fill="#fde68a" font-size="12.5" font-weight="800">遊ぶほど強くなる！成長サイクル</text>
+    <rect x="18" y="36" width="260" height="32" rx="6" fill="rgba(56,189,248,0.15)" stroke="#38bdf8"/>
+    <text x="148" y="56" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="700">① XPをためてハッカーランクUP（降格なし）</text>
+    <text x="148" y="80" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="800">▼</text>
+    <rect x="18" y="86" width="260" height="28" rx="6" fill="rgba(251,191,36,0.15)" stroke="#fbbf24"/>
+    <text x="148" y="104" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700">② 支援pt上限UP ＆ ボーナスクレジット獲得</text>
+    <rect x="18" y="120" width="260" height="28" rx="6" fill="rgba(74,222,128,0.14)" stroke="#4ade80"/>
+    <text x="148" y="138" text-anchor="middle" fill="#bbf7d0" font-size="11" font-weight="700">③ 実績(50件)で新カード・スキル・UIテーマ解放</text>
+  </g>
+</svg>`,
+  "guide_support_upgrades": `<svg viewBox="0 0 640 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="支援アップグレードのポイント編成図解">
+  <rect x="2" y="2" width="636" height="180" rx="10" fill="#071124" stroke="rgba(56,189,248,0.4)"/>
+  <text x="320" y="25" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">出撃前の準備：支援ポイントの枠に好きな強化をはめ込もう！</text>
+  <g transform="translate(24,38)">
+    <rect width="592" height="68" rx="10" fill="#0b1a33" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4"/>
+    <rect x="12" y="12" width="136" height="44" rx="7" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2"/>
+    <text x="80" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">ショップ割引</text>
+    <text x="80" y="48" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">2 pt</text>
+    <rect x="160" y="12" width="144" height="44" rx="7" fill="rgba(74,222,128,0.2)" stroke="#4ade80" stroke-width="2"/>
+    <text x="232" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">セーフゾーン +1（保証）</text>
+    <text x="232" y="48" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">2 pt</text>
+    <rect x="316" y="12" width="152" height="44" rx="7" fill="rgba(248,113,113,0.24)" stroke="#f87171" stroke-width="2"/>
+    <text x="392" y="31" text-anchor="middle" fill="#fecaca" font-size="11.5" font-weight="800">闇取引（強力）</text>
+    <text x="392" y="48" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">3 pt / 状態異常つき</text>
+    <rect x="480" y="12" width="100" height="44" rx="7" fill="rgba(148,163,184,0.08)" stroke="#64748b" stroke-dasharray="4,3"/>
+    <text x="530" y="38" text-anchor="middle" fill="#94a3b8" font-size="11">空き枠</text>
+  </g>
+  <g transform="translate(24,118)">
+    <rect width="288" height="46" rx="7" fill="#0d1e3b" stroke="rgba(74,222,128,0.4)"/>
+    <text x="144" y="20" text-anchor="middle" fill="#86efac" font-size="11.5" font-weight="800">重ねがけも自由！</text>
+    <text x="144" y="37" text-anchor="middle" fill="#cbd5e1" font-size="10.5">同じ系統の通常版と「+」版を同時に装備OK</text>
+    <rect x="304" width="288" height="46" rx="7" fill="#1e1326" stroke="rgba(248,113,113,0.45)"/>
+    <text x="448" y="20" text-anchor="middle" fill="#fca5a5" font-size="11.5" font-weight="800">闇取引は状態異常に注意</text>
+    <text x="448" y="37" text-anchor="middle" fill="#cbd5e1" font-size="10.5">山札に一時的な状態異常カードが混ざります</text>
+  </g>
+</svg>`,
+  "guide_achievements": `<svg viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="アチーブメント（実績）達成とアンロック報酬の流れ図解">
+  <rect x="2" y="2" width="636" height="186" rx="10" fill="#071124" stroke="rgba(251,191,36,0.45)"/>
+  <text x="320" y="25" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="800">アチーブメント（全50件）を達成して新しい要素を解放しよう！</text>
+  <!-- ステップ1：達成条件 -->
+  <g transform="translate(18,38)">
+    <rect width="184" height="134" rx="8" fill="#0c1b36" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="92" y="24" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="800">① 条件を達成</text>
+    <text x="92" y="48" text-anchor="middle" fill="#e2e8f0" font-size="11">・難易度クリア</text>
+    <text x="92" y="68" text-anchor="middle" fill="#e2e8f0" font-size="11">・技巧プレイ（無傷・速攻等）</text>
+    <text x="92" y="88" text-anchor="middle" fill="#e2e8f0" font-size="11">・累計プレイ記録</text>
+    <text x="92" y="118" text-anchor="middle" fill="#94a3b8" font-size="9.5">※ 難易度1〜10が対象</text>
+  </g>
+  <text x="216" y="110" text-anchor="middle" fill="#fbbf24" font-size="18" font-weight="800">▶</text>
+  <!-- ステップ2：パッケージ開封 -->
+  <g transform="translate(230,38)">
+    <rect width="176" height="134" rx="8" fill="#1e1710" stroke="#fbbf24" stroke-width="2"/>
+    <text x="88" y="24" text-anchor="middle" fill="#fde68a" font-size="12" font-weight="800">② 報酬画面で開封</text>
+    <rect x="58" y="38" width="60" height="46" rx="6" fill="rgba(251,191,36,0.2)" stroke="#fbbf24" stroke-width="2"/>
+    <text x="88" y="66" text-anchor="middle" fill="#fde047" font-size="13" font-weight="800">OPEN</text>
+    <text x="88" y="104" text-anchor="middle" fill="#e2e8f0" font-size="11">リザルト後の報酬画面で</text>
+    <text x="88" y="120" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700">パッケージを破壊して獲得！</text>
+  </g>
+  <text x="420" y="110" text-anchor="middle" fill="#4ade80" font-size="18" font-weight="800">▶</text>
+  <!-- ステップ3：解放されるもの -->
+  <g transform="translate(434,38)">
+    <rect width="188" height="134" rx="8" fill="#0d231e" stroke="#4ade80" stroke-width="1.8"/>
+    <text x="94" y="24" text-anchor="middle" fill="#86efac" font-size="12" font-weight="800">③ 解放される報酬</text>
+    <text x="16" y="48" fill="#e2e8f0" font-size="11">・新カード ／ 新スキル</text>
+    <text x="16" y="68" fill="#e2e8f0" font-size="11">・新支援アップグレード</text>
+    <text x="16" y="88" fill="#fde68a" font-size="11" font-weight="700">・高難度（8〜10）の開放</text>
+    <text x="16" y="108" fill="#7dd3fc" font-size="11" font-weight="700">・ランク上限999＆UIテーマ</text>
+    <text x="94" y="126" text-anchor="middle" fill="#94a3b8" font-size="9.5">次回から出現プールに追加！</text>
+  </g>
+</svg>`,
+  "guide_save_load": `<svg viewBox="0 0 640 194" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="自動セーブとJSONファイルでの引き継ぎ図解">
+  <rect x="2" y="2" width="636" height="190" rx="10" fill="#071124" stroke="rgba(56,189,248,0.4)"/>
+  <g transform="translate(18,16)">
+    <rect width="284" height="162" rx="8" fill="#0c1b36" stroke="#4ade80" stroke-width="1.8"/>
+    <text x="142" y="25" text-anchor="middle" fill="#86efac" font-size="13" font-weight="800">① ふだんは自動セーブ（同じ端末）</text>
+    <rect x="16" y="38" width="252" height="46" rx="6" fill="rgba(74,222,128,0.12)" stroke="rgba(74,222,128,0.45)"/>
+    <text x="142" y="57" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="700">ブラウザ内に自動で記録！</text>
+    <text x="142" y="74" text-anchor="middle" fill="#cbd5e1" font-size="10.5">ランク・実績・依頼の途中経過を自動保存</text>
+    <rect x="16" y="94" width="252" height="52" rx="6" fill="rgba(56,189,248,0.14)" stroke="#38bdf8"/>
+    <text x="142" y="114" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="800">続きから遊ぶときは？</text>
+    <text x="142" y="133" text-anchor="middle" fill="#e2e8f0" font-size="10.5">ホーム画面の「依頼を再開する」を押すだけ</text>
+  </g>
+  <g transform="translate(318,16)">
+    <rect width="304" height="162" rx="8" fill="#0c1b36" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="152" y="25" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">② 別の端末へ移すとき（システム画面）</text>
+    <rect x="16" y="40" width="124" height="62" rx="6" fill="rgba(56,189,248,0.15)" stroke="#38bdf8"/>
+    <text x="78" y="63" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">セーブ書き出し</text>
+    <text x="78" y="82" text-anchor="middle" fill="#bae6fd" font-size="10">.json ファイルを保存</text>
+    <text x="152" y="76" text-anchor="middle" fill="#fbbf24" font-size="16" font-weight="800">▶</text>
+    <rect x="164" y="40" width="124" height="62" rx="6" fill="rgba(251,191,36,0.15)" stroke="#fbbf24"/>
+    <text x="226" y="63" text-anchor="middle" fill="#fde68a" font-size="11.5" font-weight="800">セーブ読み込み</text>
+    <text x="226" y="82" text-anchor="middle" fill="#e2e8f0" font-size="10">ファイルを選んで復元</text>
+    <text x="152" y="126" text-anchor="middle" fill="#fde68a" font-size="10.5" font-weight="700">学校のPC ⇄ 自宅のタブレットで引き継ぎOK！</text>
+    <text x="152" y="144" text-anchor="middle" fill="#94a3b8" font-size="9.8">※ ブラウザの履歴削除で消えるため定期保存が安心</text>
+  </g>
+</svg>`
+};
+
+export const PLAY_GUIDE_CATEGORIES = [
+  { id: 'cat_battle', label: '1. 基本のあそび方', sub: 'BASICS' },
+  { id: 'cat_cards',  label: '2. カード・スキル・状態異常', sub: 'DECK' },
+  { id: 'cat_map',    label: '3. マップと各マスの説明', sub: 'MAP' },
+  { id: 'cat_meta',   label: '4. 依頼・支援・成長', sub: 'GROWTH' }
+];
+
+export const PLAY_GUIDE_ARTICLES = [
+  /* ---------- 1. 基本のあそび方 ---------- */
+  {
+    id: 'guide_goal',
+    categoryId: 'cat_battle',
+    title: 'ゲームの目的とクリア条件',
+    lead: 'カードを使って図形（パネル）を動かし、すべてのパネルを「穴（ゴール）」にぴったりはめればステージクリアです！',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: 'どうやってクリアするの？',
+        paragraphs: [
+          '盤面は、まん中が (0, 0) の −10〜10 のマス目になっています。移動カードでパネルを動かし、穴とすべての角（頂点）がぴったり重なると、パネルと穴が消えます。',
+          '盤面のパネルを全部消せばクリアです！同じ形・大きさ（合同）なら、どのパネルをどの穴に入れてもOKです（最深部のボス戦だけは、ボスのHPを 0 にすればクリアです）。'
+        ]
+      },
+      {
+        heading: 'HP・規定ターン・負けたときの安心ルール',
+        bullets: [
+          '<strong>HP（初期 10）と規定ターン</strong>：HPが 0 になると失敗ですが、規定ターンより早くクリアするとHPが回復します。',
+          '<strong>負けても大丈夫！</strong>：途中で失敗しても、ランクが下がったり解放した要素が消えたりすることはありません。進んだ階層までのXPも手に入り、リザルト画面の「解法リキャップ」で振り返りもできます。',
+          '<strong>幾何学ハイライト</strong>：移動したあとは矢印・回転の中心・対称軸が常に表示され、自分の動かした軌跡をいつでも確かめられます。'
+        ]
+      }
+    ],
+    euclidTip: '移動のあとには必ず幾何学ハイライトが表示されるので、自分の動かした軌跡や対称軸を確かめながら進めましょう！'
+  },
+  {
+    id: 'guide_congruence_flip',
+    categoryId: 'cat_battle',
+    title: 'そのまま入る穴と「裏返し」が必要な穴',
+    lead: 'パネルと穴は同じ形・大きさ（合同）ですが、穴の向きによっては「対称移動（裏返し）」を使わないと絶対に入りません！',
+    triggerId: 'on_first_mirror_hole',
+    triggerLabel: '初回 裏返し穴（対称移動必須）出現時',
+    priority: 12,
+    sections: [
+      {
+        heading: '3つの移動の使い分け',
+        bullets: [
+          '<strong>向きがそのままの穴</strong>：スライドさせる「平行移動（青）」だけでぴったり重なります。',
+          '<strong>向きが回っている穴</strong>：その場で回す「回転移動（ピンク）」で向きを合わせれば入ります。',
+          '<strong>鏡に映したように逆向きの穴</strong>：いくら回転させても重なりません。直線を鏡にして裏返す<strong>「対称移動（黄色）」</strong>を使いましょう！'
+        ]
+      }
+    ],
+    euclidTip: '「回転してもどうしても向きが合わない…」と思ったら、それは裏返しの穴です。対称移動カードの出番ですよ！'
+  },
+  {
+    id: 'guide_moves',
+    categoryId: 'cat_battle',
+    title: '3種類の移動カードと操作方法',
+    lead: 'どの移動カードも「カードを選ぶ → 動かすパネルと基準を決める → 確定」の3ステップで操作します。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: 'それぞれの操作ステップ',
+        badges: [
+          {
+            title: '平行移動（青）',
+            sub: 'スライド',
+            color: '#38bdf8',
+            body: 'カード選択 → パネル選択 → 角（頂点）をドラッグして移動先へ → 確定。左下を見れば、縦と横の合計マス数がすぐわかります。'
+          },
+          {
+            title: '回転移動（ピンク）',
+            sub: '90° / 180°',
+            color: '#f472b6',
+            body: 'カード選択 → パネル選択 → 回転の中心（パネルの角や盤面の交点）をクリック → 右回りか左回りを選ぶ → 確定。'
+          },
+          {
+            title: '対称移動（黄色）',
+            sub: '鏡で裏返し',
+            color: '#facc15',
+            body: 'カード選択 → パネル選択 → 対称の軸が通る点（パネルの角や盤面の交点）をクリック → 点線ガイドを確認 → 確定。'
+          }
+        ]
+      },
+      {
+        heading: '動かせないルールとキャンセルのしかた',
+        bullets: [
+          '<strong>1マス以上動かす</strong>：まったく動かない位置には確定できません。',
+          '<strong>はみ出し・重なりNG</strong>：盤面の外に出たり、ほかのパネルと重なる場所には置けません。ただし、<strong>穴は通り抜けても重なってもOK</strong>です。',
+          '<strong>途中のぶつかり</strong>：【貫通】がない平行・回転移動では、途中でほかのパネルにぶつかるルートは選べません。',
+          '<strong>やり直し（キャンセル）</strong>：確定ボタンを押す前なら、「キャンセルボタン」「ESCキー」「盤面の外をタップ」「PCの右クリック」でいつでも取り消せます。'
+        ]
+      }
+    ],
+    euclidTip: '回転の中心や対称軸の基準は、パネルの角だけでなく盤面のマス目の交点ならどこでも選べます。点線の 1 マス目印を数えてから確定しよう！'
+  },
+  {
+    id: 'guide_turn_energy',
+    categoryId: 'cat_battle',
+    title: 'エナジー・ターン・山札のしくみ',
+    lead: '毎ターン使える「エナジー」でカードを使い、山札・手札・捨て札をくるくる回しながら戦います。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: 'エナジーとターン終了',
+        bullets: [
+          '<strong>エナジー</strong>：ターンが始まるたびに 3（スキルなどで変化）まで回復します。エナジーが足りていれば、1ターンに何枚でもカードを使えます。',
+          '<strong>自動ターン終了</strong>：使えるカードがなくなると、UNDO が残っていなければ自動で次のターンへ進みます（UNDO が残っているときは「ターン終了」ボタンが光ってお知らせします）。'
+        ]
+      },
+      {
+        heading: '山札・手札・捨て札のルール',
+        bullets: [
+          '<strong>ドローと混ぜ直し</strong>：ターン開始時にふつうは 5 枚引きます。山札が 0 枚になると、捨て札をシャッフルして新しい山札にします。',
+          '<strong>手札の上限</strong>：ターン中は 10 枚まで持てます。ターンが終わるときは、手札が 5 枚（下限 4 枚）になるように選んで捨てます。',
+          '<strong>カード切れに注意</strong>：山札・手札・捨て札が全部あわせて 0 枚になるとゲームオーバーです。'
+        ]
+      }
+    ],
+    euclidTip: '山札や捨て札のアイコンを押すと中身を確認できます。次に何が来るかわからないよう、山札はカード番号順に並んで表示されます。'
+  },
+  {
+    id: 'guide_undo_mulligan',
+    categoryId: 'cat_battle',
+    title: 'UNDO・引き直し・リトライ',
+    lead: '「動かす場所をまちがえた！」「最初の手札が悪すぎる…」そんなときに使える3つの助け船です。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '3つの使い分け',
+        bullets: [
+          '<strong>UNDO（初期 3回）</strong>：今のターンで使った直前のカード 1 枚を巻き戻せます。ステージをクリアすると回数が全回復します。',
+          '<strong>引き直し（初期 3回）</strong>：1ターン目にカードを1枚も使っていないときだけ、最初の手札を入れ替えられます（依頼全体で回数共有）。',
+          '<strong>リトライ</strong>：左上の歯車メニューから、今のステージを 1 ターン目からやり直せます（※リトライ 1 回につき、依頼クリア時の最終獲得XPが <strong>30% 減少</strong>し、4回目以降は 0 になります）。'
+        ]
+      },
+      {
+        heading: '知っておきたいルール',
+        paragraphs: [
+          'UNDO やリトライを使っても、ランダムな抽選結果は同じまま再現されます。「別の動かし方を試したい」ときに活用しましょう！'
+        ]
+      }
+    ],
+    euclidTip: '「引き直し」はステージクリアでは回復しません。1ターン目にぜんぜん動かせないときや、ボス戦の最初まで温存すると安心です。'
+  },
+  {
+    id: 'guide_overtime',
+    categoryId: 'cat_battle',
+    title: '規定ターンをオーバーしたら？（Overtime）',
+    lead: '規定ターンを超えてしまうと、ターンが終わるたびにHPが減ってしまいます。長期戦になる前に決め切ろう！',
+    triggerId: 'on_overtime_start',
+    triggerLabel: '初回 規定ターン超過時',
+    priority: 40,
+    sections: [
+      {
+        heading: 'オーバータイム（Overtime）のルール',
+        bullets: [
+          '規定ターンまで残り 3 ターン以下になると表示が赤くなり、すぎると <strong>Overtime 1, 2...</strong> に変わります。',
+          '規定ターンをすぎたあとは、ターンを終えるたびに <strong>HP が 1 ずつ減ります</strong>（0 以下になると失敗）。',
+          'ハードやボス戦の特殊条件があると、超過ダメージが増えたり、次のターン開始時からじゃま効果が発生したりします。'
+        ]
+      }
+    ],
+    euclidTip: 'ターンが足りなくなりやすいときは、長い距離を動かせるカードや、エナジーを増やすスキルを集めておくとグッと楽になりますよ。'
+  },
+  {
+    id: 'guide_supply_capsule',
+    categoryId: 'cat_battle',
+    title: '補給カプセル',
+    lead: '穴（ゴール）に入った跡地にボーナス効果を持つ「補給カプセル」が出現します！',
+    triggerId: 'on_first_supply_capsule',
+    triggerLabel: '初回 補給カプセル出現時',
+    priority: 18,
+    sections: [
+      {
+        heading: '出現と回収のルール',
+        bullets: [
+          '<strong>出現条件</strong>：通常・ハードでは<strong>最後の 1 枚以外</strong>を穴に入れたとき、ボス戦では<strong>とどめ以外のゴール</strong>で出現します。',
+          '<strong>出現場所</strong>：消えた穴があったマスのうちランダムな <strong>1 マス</strong>に出現し、ステージクリアまで盤面に残ります。',
+          '<strong>回収方法</strong>：カード確定後の<strong>停止位置でパネルと面積が重なる</strong>と回収できます（通過のみ・辺や頂点の接触のみは不可）。',
+          '<strong>満タン時は空振り消滅</strong>：HP満タン・UNDO上限（9回）・手札上限（10枚）などで効果を受けられない状態で踏むと、効果なしで消滅します。'
+        ]
+      },
+      {
+        heading: '4種類の効果（詳細）',
+        badges: [
+          {
+            title: 'HP回復',
+            sub: 'HP +1',
+            color: '#10b981',
+            body: 'HPを <strong>1</strong> 回復します（最大HPまで）。'
+          },
+          {
+            title: 'エナジー',
+            sub: 'エナジー +2',
+            color: '#f59e0b',
+            body: '現在のエナジーが <strong>+2</strong> されます（上限を超えて増加）。'
+          },
+          {
+            title: 'ドロー',
+            sub: '2枚ドロー',
+            color: '#38bdf8',
+            body: '山札から <strong>2枚</strong>引きます（手札上限10枚を超えた分は捨て札へ）。'
+          },
+          {
+            title: 'UNDO',
+            sub: 'UNDO +1',
+            color: '#d946ef',
+            body: 'そのステージ中のみ UNDO 回数が <strong>+1</strong> されます（最大 9 回まで）。'
+          }
+        ]
+      }
+    ],
+    euclidTip: 'どのパネルを先に入れてどこにカプセルを出すかを逆算すると、少ない手数で有利に立ち回れますよ。'
+  },
+
+  /* ---------- 2. カード・スキル・状態異常 ---------- */
+  {
+    id: 'guide_card_rarity',
+    categoryId: 'cat_cards',
+    title: 'カードの見方・種類・レア度',
+    lead: 'カードは5つの色に分かれています。右上の数字（コスト）と中央の動かし方・距離を見て使い分けましょう！',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: 'カードの見方と色分け',
+        bullets: [
+          '<strong>コスト（右上）</strong>：使うのに必要なエナジーです（コスト「全エナジー」のカードはエナジー 1 以上で使用でき、コスト増減の対象外）。スキルなどでコストが下がると緑色、上がると赤色で表示されます。',
+          '<strong>レア度（COMMON / UNCOMMON / RARE）</strong>：ステージクリアを重ねて報酬を見るほど、強力な <strong>RARE</strong> が出やすくなります。',
+          'バトル中に別のカードへ変化しても、ステージが終われば元のデッキに戻ります。'
+        ]
+      }
+    ],
+    euclidTip: '特殊カード「転送」は、カードを選んだあと動かしたいパネルを盤面で選んで確定します。どうにもならない配置のときに役立ちます！'
+  },
+  {
+    id: 'guide_keywords',
+    categoryId: 'cat_cards',
+    title: 'キーワード効果（全6種）',
+    lead: 'カードの説明にある【 】つきの言葉は特別な効果です。PCならカーソルを合わせる、スマホ・タブレットなら長押しでも説明が見られます。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '6つのキーワードをおぼえよう',
+        badges: [
+          { title: '【貫通】', sub: '移動カードのみ', color: '#38bdf8', body: '途中にほかのパネルがあってもすり抜けて移動できます（止まる場所の重なり・盤面外はNG）。' },
+          { title: '【回復】', sub: '移動カードのみ', color: '#4ade80', body: 'この移動でパネルを穴に入れると、HPが 5 回復します！' },
+          { title: '【補充】', sub: '全カード', color: '#fbbf24', body: 'カードを使ったあとに、山札から 1 枚ドローします。' },
+          { title: '【連携】', sub: '全カード', color: '#c084fc', body: 'このターン中、手札の移動カード（全エナジー以外）1 枚のコストが 1 減ります（最小 0）。' },
+          { title: '【破壊】', sub: '全カード', color: '#f87171', body: '使ったあと捨て札に行かず、そのステージ中は除外されます（デッキから消えるわけではなく、次のステージでは復活します）。' },
+          { title: '【暴走】', sub: '全カード', color: '#ef4444', body: '使ったあと、山札のどこかに状態異常「過負荷」が 1 枚混ざります（そのステージ限定）。' }
+        ]
+      }
+    ],
+    euclidTip: '【破壊】は悪い効果だけではありません。1回使えば山札に戻らないので、残りの強いカードを引きやすくする作戦にも使えます！'
+  },
+  {
+    id: 'guide_skills',
+    categoryId: 'cat_cards',
+    title: 'スキルの装備枠と入れ替え',
+    lead: 'スキルは持っているだけでずっと効果を発揮するパワーアップです。最大 4 個まで装備できます。',
+    triggerId: 'on_skill_full',
+    triggerLabel: '初回 スキル満枠（入れ替え発生）時',
+    priority: 50,
+    sections: [
+      {
+        heading: '装備と入れ替えのルール',
+        bullets: [
+          '<strong>最大 4 個・重複なし</strong>：同じスキルを2個持つことはできません（すでに持っているものは報酬やショップにも出ません）。',
+          '<strong>5個目を手に入れたとき</strong>：4 個すべて埋まっているときは、どれか 1 つと入れ替える画面が開きます。',
+          '<strong>ヘッダー中央で効果を確認</strong>：装備中のスキルはヘッダー中央に並び、『リサイクル』(0/3) のように今のカウントも表示されます。'
+        ]
+      }
+    ],
+    euclidTip: '自分のデッキによく入っている移動カード（回転が多いなら『スイングバイ』など）と相性のよいスキルを組み合わせると一気に強くなります！'
+  },
+  {
+    id: 'guide_status_cards',
+    categoryId: 'cat_cards',
+    title: '状態異常カードと対処法',
+    lead: '手札や山札をじゃましてくる赤いカードです。「ステージが終われば消えるもの」と「消すまでずっと残るもの」の2種類があります。',
+    triggerId: 'on_first_status_card',
+    triggerLabel: '初回 状態異常カード出現時',
+    priority: 30,
+    sections: [
+      {
+        heading: 'どうやって対処すればいい？',
+        bullets: [
+          '<strong>カードを使って処理する</strong>：コストが数字のカードは、選んで確定ボタンを押せば使えます。コスト「-」のカードは使えません。',
+          '<strong>イベントで増えたら削除しよう</strong>：イベントの選択肢でもらった状態異常は、次のステージにもずっと残ります。ショップ・セーフゾーン・スキル『メモリリリース』で削除しましょう。'
+        ]
+      },
+      {
+        heading: '状態異常カード一覧（全9種）',
+        table: {
+          headers: ['カード名', 'コスト', 'どんなじゃまをしてくる？'],
+          rows: [
+            ['「ショート」', '3', '手札にあると、ターンが終わるときに 1 ダメージ'],
+            ['「ウイルス」', '3', '手札にあると、ターン開始時にほかの手札 1 枚を【破壊】'],
+            ['「ボトルネック」', '2', '手札にあると、ほかのカードのコストが全部 +1（全エナジー・"-" 除く）'],
+            ['「凍結」', '3', '手札に「凍結」が 3 枚以上あるときだけ捨てられる（手札入れ替え効果でも捨てられない）'],
+            ['「熱暴走」', '0', '使ったり捨てたりすると 2 ダメージ'],
+            ['「データ侵食」', '-', '使用不可。引くと手札の移動カード 1 枚を別の移動カードに変える【破壊】'],
+            ['「過負荷」', '0', '引くとエナジー −1'],
+            ['「ジャンクデータ」', '0', '効果なし（手札を圧迫するだけ）【破壊】'],
+            ['「ノイズ」', '-', '使用不可（手札を圧迫する）']
+          ]
+        }
+      }
+    ],
+    euclidTip: 'スキル『ファイアウォール』があると、状態異常を引いたときに 50% の確率で自動【破壊】してくれて、イヤな効果も防げます！'
+  },
+
+  /* ---------- 3. マップと各マスの説明 ---------- */
+  {
+    id: 'guide_map_overview',
+    categoryId: 'cat_map',
+    title: 'マップの見方と進み方',
+    lead: 'マップは下（1F）から上（最深部ボス）へ、好きなルートを選んで進んでいきます。今のHPや強さに合わせて道を選ぼう！',
+    triggerId: 'on_first_map',
+    triggerLabel: '初回 マップ画面到達時',
+    priority: 10,
+    sections: [
+      {
+        heading: 'マップの決まりごと',
+        bullets: [
+          '全体の長さは <strong>12〜18F</strong> です。<strong>1F</strong> は必ずノーマル、ボスの <strong>2つ手前</strong> は必ずショップ、<strong>1つ手前</strong> は必ずセーフゾーン、<strong>いちばん上</strong> は必ずボス戦です。',
+          'ボス階層の左横には、最深部ボスの特殊条件バッジが表示されます。',
+          'バトルやショップ・イベントの途中でも、<strong>ヘッダー最右側のマップアイコン</strong>を押すと、いつでもマップを重ねて確認できます。'
+        ]
+      },
+      {
+        heading: '6種類のマス（ノード）',
+        badges: [
+          { title: '◆ ノーマル', sub: '基本バトル', color: '#38bdf8', body: 'ふつうのパズルバトル。カード報酬とクレジットがもらえます。' },
+          { title: '⬟ ハード', sub: '強敵バトル', color: '#e879f9', body: 'むずかしい盤面＋特殊条件つき。勝つとスキル＋カード＋RARE確率UP！' },
+          { title: '◈ ショップ', sub: '買い物', color: '#fbbf24', body: 'クレジットを使って、カードやスキルの購入・削除ができます。' },
+          { title: '✚ セーフゾーン', sub: '回復＆強化', color: '#4ade80', body: 'HP回復、スキル獲得、カードやスキルの削除から 1 つ選べます。' },
+          { title: '？ イベント', sub: 'ランダム3択', color: '#a855f7', body: '3つの選択肢から 1 つを選ぶハプニング（スキップできません）。' },
+          { title: '★ ボス戦', sub: '最深部', color: '#fb923c', body: '依頼の最終バトル！ボスのHPを 0 にすれば依頼クリアです。' }
+        ]
+      }
+    ],
+    euclidTip: 'ヘッダー右端のマップアイコンでいつでも先のルートを確認できます。ショップやセーフゾーンの位置を見ながらルートを決めましょう！'
+  },
+  {
+    id: 'guide_hard_node',
+    categoryId: 'cat_map',
+    title: 'ハードマスと特殊条件・妨害フィールド',
+    lead: 'ノーマルよりむずかしいバトルですが、勝てばスキルが手に入り、レアも出やすくなるチャンスマスです！',
+    triggerId: 'on_first_hard',
+    triggerLabel: '初回 ハードノード開始時',
+    priority: 20,
+    sections: [
+      {
+        heading: 'ノーマルとのちがいと報酬',
+        bullets: [
+          '<strong>むずかしさ</strong>：パネルと穴が <strong>2〜4 組</strong>になり、特殊条件が 1 つ付きます（赤い<strong>妨害フィールド</strong>が出現することもあります）。',
+          '<strong>豪華な報酬</strong>：スキル選択 ＋ カード選択 ＋ たくさんのクレジットがもらえ、さらに <strong>RARE が出やすく</strong>なります。',
+          'ハードマスは2回連続では出てきません。HPに余裕があるときに挑戦しましょう！'
+        ]
+      }
+    ],
+    euclidTip: '妨害フィールドの上にはパネルを置けませんが、【貫通】や対称移動なら上を通り抜けて反対側へ移動できますよ！'
+  },
+  {
+    id: 'guide_shop_node',
+    categoryId: 'cat_map',
+    title: 'ショップ（支援サーバー）',
+    lead: 'たまったクレジット（CR）で、ほしいカードやスキルを買ったり、いらないカードを消したりできるお店です。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '上手な買い物のコツ',
+        bullets: [
+          '<strong>購入と削除</strong>：クレジットがあればカード・スキルは何個でも買えます。カード削除は1店舗1回まで（デッキ1枚以下は不可）、スキル削除は何回でもできます。',
+          '<strong>まずはデッキのスリム化</strong>：新しいカードを買うだけでなく、使わない初期カードやイベントで増えた状態異常を「削除」すると、強いカードを引きやすくなります。'
+        ]
+      }
+    ],
+    euclidTip: '出撃前にショップ割引の支援をつけていれば全品 30% OFF になります。クレジットをためてから立ち寄るとお得です！'
+  },
+  {
+    id: 'guide_rest_node',
+    categoryId: 'cat_map',
+    title: 'セーフゾーン',
+    lead: 'バトルのあいだにひと休みして、体力を直したりデッキを整えたりできる場所です。5つのメニューから 1 つだけ選べます。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '迷ったときの選び方',
+        bullets: [
+          '<strong>HPが減っているとき</strong>：「HP回復（端末修復）」で安全に立て直しましょう。',
+          '<strong>HPが十分なとき</strong>：「スキル獲得」で戦力を増やすか、「カード削除」でデッキを強くするのがおすすめです。',
+          '<strong>スキル枠を空けたいとき</strong>：「スキル削除」や、そのまま進む「何もしない」も選べます。'
+        ]
+      }
+    ],
+    euclidTip: 'ボス戦のすぐ手前には必ずセーフゾーンがあります。ボス戦に向けてHPを回復するか、最後の仕上げにスキルを増やすか考えて選びましょう！'
+  },
+  {
+    id: 'guide_event_node',
+    categoryId: 'cat_map',
+    title: 'イベント（未確認信号）',
+    lead: '何が起こるかわからないランダムイベントです。3つの選択肢から 1 つを選んで進みます。',
+    triggerId: 'on_first_event',
+    triggerLabel: '初回 イベント入場時',
+    priority: 25,
+    sections: [
+      {
+        heading: 'イベントの注意点',
+        bullets: [
+          '<strong>スキップ・取り消しは不可</strong>：入ったら必ず 3 つのうちどれか 1 つを選びます（条件に合わない選択肢は選べません）。',
+          '<strong>リスクとリターン</strong>：良い効果がある一方、HPが減ったり、<strong>ずっと残る状態異常カード</strong>が入る選択肢もあります。'
+        ]
+      }
+    ],
+    euclidTip: '状態異常カードをもらう選択肢を選ぶときは、「この先にショップやセーフゾーンがあるか？」をヘッダーのマップアイコンで確認しておくと安全です！'
+  },
+  {
+    id: 'guide_boss_node',
+    categoryId: 'cat_map',
+    title: '最深部ボス戦のルールとコツ',
+    lead: '依頼のいちばん奥で待つ最終バトルです！通常のステージとはちがい、ボスのHPを 0 にすれば勝利となります。',
+    triggerId: 'on_first_boss',
+    triggerLabel: '初回 ラストノード（ボス戦）開始時',
+    priority: 15,
+    sections: [
+      {
+        heading: 'ボスの倒しかたと連続ゴールコンボ',
+        bullets: [
+          '<strong>ボスのHP</strong>：難易度に応じて <strong>7〜12</strong> あります。パネルを 1 枚穴に入れると <strong>1 ダメージ</strong>です。',
+          '<strong>同じターンに連続ゴールでダメージ上昇！</strong>：1ターン中に <em>N</em> 回目のゴールを決めると <strong>1 + (N − 1) ダメージ</strong>（1回目 <strong>1</strong>、2回目 <strong>2</strong>［合計3］、3回目 <strong>3</strong>［合計6］…）を与えられます！',
+          '<strong>パネルの補充と特殊条件</strong>：3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充されます。撃破すると <strong>MISSION COMPLETED</strong> のロゴとともに依頼クリアです！'
+        ]
+      }
+    ],
+    euclidTip: '1枚ずつ入れるより、「1ターン目に穴の近くまで寄せて、次のターンに2〜3枚まとめてゴール！」を狙うと、コンボでダメージが大きく伸びて少ない手数でボスを倒せます！'
+  },
+  {
+    id: 'guide_special_floor',
+    categoryId: 'cat_map',
+    title: '特殊床（ダメージ・エラーグリッド）',
+    keywords: ['特殊床', 'ダメージグリッド', 'エラーグリッド', '床', 'ターン終了', '状態異常', 'ペナルティ'],
+    lead: 'ハードやボスの特殊ルールで盤面に出現する危険な床マスです。パネルを乗せたままターンを終えるとペナルティを受けます。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '特殊床とは？',
+        paragraphs: [
+          'ハードノードやボス戦の特殊ルールによって、盤面の床に色のついたパネル状のマスが設置されることがあります。妨害フィールドと違い、パネルが上を通過したり止まったりすること自体は可能です。'
+        ]
+      },
+      {
+        heading: '2種類の特殊床とペナルティ',
+        bullets: [
+          '<strong>ダメージグリッド（赤系）</strong>：パネルが乗った状態でターンを終了すると、パネル1枚につきHPを1失います。',
+          '<strong>エラーグリッド（紫系）</strong>：パネルが乗った状態でターンを終了すると、パネル1枚につきランダムな状態異常カード（temporary）が1枚山札に混入します。'
+        ]
+      },
+      {
+        heading: '判定のルール（ここがポイント！）',
+        bullets: [
+          '移動の途中で上を通過するだけならペナルティは発生しません。',
+          '辺や頂点がぴったり接しているだけの状態もセーフです（少しでも面積が重なっているとアウト）。',
+          '1枚のパネルが複数の特殊床に同時にまたがっていても、ペナルティはパネル1枚につき1回だけです。'
+        ]
+      }
+    ],
+    euclidTip: '通過するだけなら問題ありません。ターンを終える前に、パネルを安全なマスへ逃がすか、一気にゴールへ運んでしまいましょう。'
+  },
+
+  /* ---------- 4. 依頼・支援・成長 ---------- */
+  {
+    id: 'guide_contracts_meta',
+    categoryId: 'cat_meta',
+    title: '依頼の選び方・シミュレーター・ランクと実績',
+    lead: '依頼をクリアしてハッカーランクや実績を伸ばすと、新しいカード・スキル・支援・UIテーマがどんどん解放されます！',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '依頼の4枠と練習用シミュレーター',
+        bullets: [
+          '<strong>4つの依頼から選ぶ</strong>：現在挑戦できる最高難易度（枠1）、標準（枠2・3）、安全・基礎（枠4）の4つが並びます。ボスの条件や報酬を事前に見てから選べます。',
+          '<strong>シミュレーター（難易度 0）</strong>：移動後の位置が見えるスキル『プレディクション』を最初から持っていて、特殊条件なしで練習できるモードです（XPや実績には影響しません）。'
+        ]
+      },
+      {
+        heading: 'ハッカーランク・ボーナスクレジット・実績',
+        bullets: [
+          '<strong>XPとランク</strong>：クリアするとXPがもらえます（各難易度の初回クリアはボーナスつき／リトライ1回につき最終XPが30%減少）。ランクが上がって支援ポイントが増えたときは報酬画面のパッケージ演出で受け取れます。',
+          '<strong>ボーナスクレジット</strong>：クリア報酬でもらえ、次の難易度 1〜10 の出撃時に最初の所持CRへ全額プラスされます（1回で使い切り）。',
+          '<strong>実績（全50件）</strong>：条件を達成すると、新カード・新スキル・新支援・高難度（8〜10）・UIテーマ 11 種などが解放されます。'
+        ]
+      }
+    ],
+    euclidTip: 'ゲームオーバーになっても、結果画面で「ユークリッド解法リキャップ」が見られます。次はどう動かせばよかったか振り返ってみよう！'
+  },
+  {
+    id: 'guide_support_upgrades',
+    categoryId: 'cat_meta',
+    title: '支援アップグレード編成',
+    lead: '依頼を選んだあとの準備画面（Step 2）で、支援ポイントの範囲内に好きな強化を装備して出撃できます！',
+    triggerId: 'on_first_support_briefing',
+    triggerLabel: '初回 支援アップグレード編成到達時',
+    priority: 20,
+    sections: [
+      {
+        heading: '支援のつけ方と注意点',
+        bullets: [
+          '<strong>ポイント内なら自由に組み合わせOK</strong>：同じ系統の通常版と「+」版、通常と闇取引を重ねてつけることもできます。',
+          '<strong>マス追加系はしっかり保証</strong>：「ハード+1」「ショップ+1」「セーフゾーン+1」をつけると、一番多く通れるルートに必ず +1 マス追加されます。',
+          '<strong>闇取引系は状態異常に注意</strong>：とても強力ですが、1ターン目のあとや山札の混ぜ直し後に状態異常カードが混ざります（ステージが終われば消えます）。'
+        ]
+      }
+    ],
+    euclidTip: 'ハッカーランクが上がると使えるポイント（pt）が増えていきます。ボスの特殊条件に合わせて支援を組み替えるのが上級者への近道です！'
+  },
+  {
+    id: 'guide_achievements',
+    categoryId: 'cat_meta',
+    title: 'アチーブメント（実績）とアンロック報酬',
+    lead: '依頼のクリアや特別な動かし方を達成すると「アチーブメント（全50件）」が解除され、新しいカード・スキル・機能が続々と解放されます！',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: 'どんな条件があるの？',
+        bullets: [
+          '<strong>攻略・進行系</strong>：各難易度のクリアや、無傷クリア・短ターン勝利などで解除されます。',
+          '<strong>技巧（テクニック）系</strong>：「平行移動だけでクリア」「1ターンに3種類の移動をすべて使う」「対称移動で連続ゴール」など、図形の動かし方を工夫すると達成できるお題もたくさんあります。',
+          '<strong>対象モード</strong>：難易度 1〜10 の依頼が対象です（練習用のシミュレーター難易度 0 では進みません）。'
+        ]
+      },
+      {
+        heading: '進み具合の確認と報酬の受け取り方',
+        bullets: [
+          '<strong>カタログで確認</strong>：ホーム画面の<strong>「アチーブメント（実績確認）」</strong>を開くと、全50件の達成状況・累計ゲージ・解放される報酬内容（カードやUIテーマのプレビュー）をいつでも見られます。',
+          '<strong>ギャラリーと依頼遂行履歴</strong>：ホーム画面の<strong>「アーカイブ」</strong>では遭遇したカード・スキル・特殊条件の図鑑を、<strong>「プロフィール」</strong>では直近20戦の依頼遂行履歴や戦績を確認できます。',
+          '<strong>報酬パッケージの開封</strong>：依頼終了後のリザルトから報酬画面へ進むと、新しく解除された要素（やランク上昇で増えた支援ポイント）をパッケージ演出で受け取れます。'
+        ]
+      }
+    ],
+    euclidTip: 'いつもと違う動かし方（回転や対称移動のコンボなど）を試すと、思わぬ技巧アチーブメントが解除されることがありますよ！'
+  },
+  {
+    id: 'guide_save_load',
+    categoryId: 'cat_meta',
+    title: 'セーブ・引き継ぎとシステム設定',
+    lead: 'プレイ記録や依頼の途中経過はブラウザに自動セーブされます。さらに、ファイルに書き出せば学校のPCと自宅の端末でデータを引き継げます！',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: 'ふだんのセーブと再開のしかた',
+        bullets: [
+          '<strong>自動セーブ</strong>：ハッカーランク・実績・解放要素・依頼遂行履歴は自動で保存されます。',
+          '<strong>依頼の途中再開</strong>：マップ進行中やノードの合間に画面を閉じても、次回ホーム画面の<strong>「依頼を再開する」</strong>から続きを遊べます（バトル中の場合は、そのステージの開始時から再開します）。',
+          '<strong>消える原因に注意</strong>：ブラウザの「閲覧履歴・サイトデータの削除」を行うと自動セーブも消えてしまいます。'
+        ]
+      },
+      {
+        heading: '別の端末へ引き継ぐ（書き出し・読み込み）',
+        bullets: [
+          '<strong>セーブデータの書き出し</strong>：ホーム画面の<strong>「システム」→「セーブ（JSON書き出し）」</strong>を押すと、現在のデータを <code>.json</code> ファイルとして端末にダウンロードできます。',
+          '<strong>セーブデータの読み込み</strong>：別の端末で<strong>「システム」→「ロード（JSON読み込み）」</strong>を押し、保存した <code>.json</code> ファイルを選んで確認画面で「読み込む」を押すとデータが復元されます。',
+          '<strong>バックアップにもおすすめ</strong>：大切な記録が消えないよう、たくさん遊んだあとはファイルを保存しておくと安心です。'
+        ]
+      },
+      {
+        heading: 'システム画面でできる便利な調整',
+        bullets: [
+          '<strong>描画品質（標準 ／ 軽量）</strong>：タブレットやChromebookで動きが重く感じるときは、システム画面で<strong>「Lite描画（軽量描画モード）」</strong>に切り替えると演出が軽くなり快適に遊べます。',
+          '<strong>音量・チュートリアル再確認</strong>：BGM・SEの音量調整や、基本操作をやり直せるタイトル画面からいつでもチュートリアル（「遊び方」）の再確認が行えます。'
+        ]
+      }
+    ],
+    euclidTip: '学校のChromebookで進めたデータをGoogleドライブ等に保存しておけば、家のタブレットやPCでも続きから遊べますよ！'
+  }
+];

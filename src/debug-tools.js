@@ -226,7 +226,7 @@ export function initDebugTools(hooks = {}) {
     SKILL_MASTER,
     ['common', 'strange', 'rare'],
     (s) => s['レアリティ'],
-    (r) => r.toUpperCase(),
+    (r) => (r === 'strange' ? 'UNCOMMON' : r.toUpperCase()),
     (s) => `No.${s.id} ${s['スキル名']}`
   );
 

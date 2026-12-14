@@ -29,3 +29,11 @@ description: 日本語での回答方針および Node.js (Vite / Three.js) 開�
 - `node_modules/`、`dist/`、環境変数ファイル（`.env*`）、ログファイル、一時バックアップフォルダ（`.backup-*` など）はコミットしない。
 - `.agents/rules/` や `docs/` はチーム・プロジェクト共有資産として Git で管理する。
 - 破壊的な変更や大規模なリファクタリングを行う前は、変更範囲を明確にしてから進める。
+
+## 5. バージョン更新時の変更箇所
+
+バージョン番号を更新する際は、探索せずに以下の3箇所をまとめて更新し、`npm run build` で確認する。
+
+- `package.json`：`"version"`
+- `package-lock.json`：ルート直下の `"version"` および `packages[""].version`
+- `index.html`：タイトル画面の `.title-flavor-tag` 内にあるバージョン表記（例：`QUANTUM GEOMETRY INTRUSION PROTOCOL // v0.1.1(BETA)`）

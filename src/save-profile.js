@@ -71,9 +71,9 @@ export const SUPPORT_EFFECT_TABLE = {
   sup_06: { mulliganBonus: 5 },
   sup_07: { creditBonus: 40 },
   sup_08: { creditBonus: 60 },
-  sup_09: { maxTurnBonus: 1 },
-  sup_10: { turn1DrawBonus: 1 },
-  sup_11: { turn1EnergyBonus: 1 },
+  sup_09: { maxTurnBonus: 2 },
+  sup_10: { turn1DrawBonus: 2 },
+  sup_11: { turn1EnergyBonus: 2 },
   sup_12: { cardChoiceBonus: 1 },
   sup_13: { skillChoiceBonus: 1 },
   sup_14: { shopDiscountRate: 0.3, shopNodeBonus: 1 },
@@ -85,8 +85,8 @@ export const SUPPORT_EFFECT_TABLE = {
   sup_20: { hardRareSkillGuarantee: true, hardNodeBonus: 1 },
   sup_21: { startCardRemove: 1 },
   sup_22: { xpMult: 1.2, maxHpBonus: -4 },
-  sup_23: { turn1DrawBonus: 1, injectStatusOnReshuffle: 'ノイズ' },
-  sup_24: { turn1EnergyBonus: 1, injectStatusOnReshuffle: '過負荷' },
+  sup_23: { turn1DrawBonus: 2, injectStatusOnReshuffle: 'ノイズ' },
+  sup_24: { turn1EnergyBonus: 2, injectStatusOnReshuffle: '過負荷' },
   sup_25: { endTurnHandLimitBonus: 1, injectStatusOnReshuffle: 'ウイルス' },
 };
 
@@ -165,11 +165,27 @@ export const RUN_SAVE_STATE_KEYS = [
   'runTotalFloors',
   'runMapSeed',
   'runContractId',
+  'runContractCity',
+  'runContractCategoryLabel',
+  'runBonusCr',
   'runBossRules',
   'runContractXpMult',
   'freePlayRun',
   'retryCount',
+  'usedRebootContractInRun',
   'runPlayHistory',
+  'runTrickRecords',
+  'supplyCapsules',
+  'supplyCapsuleSeq',
+  'runTotalGoals',
+  'runTotalMoveCards',
+  'runTotalHpHealed',
+  'runTotalUnderPar',
+  'runTotalEvents',
+  'runTotalShopCr',
+  'runTotalStatusDrawn',
+  'activeRestState',
+  'pendingRestSkillIds',
 ];
 
 function deepClone(value) {
@@ -224,6 +240,8 @@ export function createDefaultProfileSave() {
     seVolume: 1.0,
     stats: createDefaultStats(),
     runHistory: [],
+    autoPlayGuide: true,
+    seenPlayGuideIds: [],
     freePlayUnlockAll: false,
     updatedAt: null,
   };
@@ -287,12 +305,12 @@ export function getProfileRankInfo(profile) {
 }
 
 /**
- * ハッカーランクに基づく出現ミッションの最大難易度を算出する。
- * 式: Math.min(10, Math.floor(rank / 2) + 2)
+ * ハッカーランクに基づく出現ミッションの最大難易度を算出する（3ランクごとに+1、初期上限1）。
+ * 式: Math.min(10, Math.floor((rank - 1) / 3) + 1)
  */
 export function getRankMaxMissionDifficulty(rank) {
   const safeRank = Math.max(1, Math.floor(Number(rank) || 1));
-  return Math.min(10, Math.floor(safeRank / 2) + 2);
+  return Math.min(10, Math.floor((safeRank - 1) / 3) + 1);
 }
 
 /**
@@ -455,9 +473,23 @@ function compareValue(actual, term) {
 }
 
 /**
+ * アーカイブ（遭遇図鑑）上で発見済みの状態異常カード種別数（ID 100〜108 の重複なし件数）を返す
+ */
+export function countDiscoveredStatusCards(profile) {
+  const statusIds = new Set(CARD_MASTER.filter(isStatusCard).map((c) => c.id));
+  const encountered = Array.isArray(profile?.encounteredCardIds) ? profile.encounteredCardIds : [];
+  const seen = new Set();
+  for (const rawId of encountered) {
+    const id = Number(rawId);
+    if (statusIds.has(id)) seen.add(id);
+  }
+  return seen.size;
+}
+
+/**
  * 実績1件の達成可否を判定する（ACHIEVEMENT_MASTER の conditionType / conditionParam 準拠）
  * - clear_diff / rank_reach / clear_diff_and_rank：難易度・ランクの通算統計
- * - cumulative：CUMULATIVE_STAT_MAP の累計統計
+ * - cumulative：CUMULATIVE_STAT_MAP の累計統計および discovered_all_status（状態異常発見数）
  * - battle_trick / run_trick：ラン結果で報告された trickRecords（max/min）
  */
 export function isAchievementSatisfied(ach, profile) {
@@ -470,13 +502,16 @@ export function isAchievementSatisfied(ach, profile) {
     if (term.key === 'diff') return compareValue(stats.maxClearedDifficulty || 0, term);
     if (term.key === 'rank') return compareValue(rank, term);
     if (ach.conditionType === 'cumulative') {
+      if (term.key === 'discovered_all_status') {
+        return compareValue(countDiscoveredStatusCards(profile), term);
+      }
       const field = CUMULATIVE_STAT_MAP[term.key];
       return field ? compareValue(stats[field] || 0, term) : false;
     }
     if (ach.conditionType === 'battle_trick' || ach.conditionType === 'run_trick') {
       const rec = stats.trickRecords?.[term.key];
       if (!rec) return false;
-      if (!term.op) return true;
+      if (!term.op) return rec.max > 0; // 値が1以上（達成）のときのみtrueを返す
       return compareValue(term.op === '<=' ? rec.min : rec.max, term);
     }
     return false;
@@ -615,7 +650,10 @@ export function calculateGameOverXp(params = {}) {
     GAMEOVER_XP_CONFIG.maxRate,
     Math.round((floorRate + hardRate + underParRate) * 1e9) / 1e9
   );
-  const gainedXp = Math.max(0, Math.floor(targetClearXp * appliedRate));
+  const safeRetryCount = Math.max(0, Math.floor(Number(params?.retryCount) || 0));
+  const retryPct = safeRetryCount >= 4 ? 0 : Math.max(0, 100 - safeRetryCount * 30);
+  const rawGameOverXp = Math.max(0, Math.floor(targetClearXp * appliedRate));
+  const gainedXp = safeRetryCount >= 4 ? 0 : Math.max(0, Math.floor((rawGameOverXp * retryPct) / 100));
 
   return {
     isSimulator: false,
@@ -631,6 +669,8 @@ export function calculateGameOverXp(params = {}) {
     supportXpMult: 1.0,
     firstClearBonusXp: 0,
     bonusCredits: 0,
+    rawGameOverXp,
+    retryCount: safeRetryCount,
     gainedXp,
   };
 }
@@ -705,6 +745,7 @@ export function calculateRunXpBreakdown({
       clearedHardCount,
       clearedBattleCount,
       underParBattleCount,
+      retryCount: safeRetryCount,
     });
     const floorDenom = Math.max(1, Math.floor(Number(totalFloors) || cfg?.totalFloors || 12) - 1);
     const safeClearedFloors = Math.max(0, Math.floor(Number(clearedFloors) || 0));
@@ -767,8 +808,15 @@ export function calculateRunXpBreakdown({
         key: 'applied_rate',
         label: '敗北評価レート',
         valueText: `×${(go.appliedRate * 100).toFixed(1)}%`,
-        note: `目標 ${go.targetClearXp} XP × 上限40.0%（支援/初回非適用）→ +${go.gainedXp} XP`,
-        highlight: go.gainedXp > 0,
+        note: `目標 ${go.targetClearXp} XP × 上限40.0%（支援/初回非適用）→ ${go.rawGameOverXp} XP`,
+        highlight: go.rawGameOverXp > 0,
+      },
+      {
+        key: 'retry',
+        label: 'リトライ',
+        valueText: `×${retryMult.toFixed(2)}`,
+        note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * 30)}%)` : 'ペナルティなし',
+        highlight: false,
       },
     );
 
@@ -781,8 +829,8 @@ export function calculateRunXpBreakdown({
       hardMult: 1,
       supportMult: 1,
       retryCount: safeRetryCount,
-      retryMult: 1,
-      gameOverXp: go,
+      retryMult,
+      gameOverXp: { ...go },
       items,
     };
   }
@@ -918,6 +966,9 @@ export function applyRunConfigToGameState(config = {}, profile = null) {
   gameState.runTotalFloors = Math.max(6, Math.floor(Number(config.totalFloors ?? diffCfg?.totalFloors ?? 12)));
   gameState.runMapSeed = Number(config.mapSeed) || Date.now();
   gameState.runContractId = config.contractId || null;
+  gameState.runContractCity = isPractice ? '' : String(config.contractCity || '');
+  gameState.runContractCategoryLabel = isPractice ? '' : String(config.contractCategoryLabel || '');
+  gameState.runBonusCr = bonusCr;
   gameState.runBossRules = isPractice ? [] : (Array.isArray(config.bossRules) ? config.bossRules.map((r) => ({ ...r })) : []);
   gameState.runContractXpMult = isPractice ? 1 : (Number(config.contractXpMult) || 1);
   gameState.freePlayRun = Boolean(config.freeplay);
@@ -966,7 +1017,9 @@ export function applyRunResultToProfile(
   const base = normalizeProfileSave(profile);
   const prevXp = base.xp;
   const prevOvercapUnlocked = Boolean(base.rankOvercapUnlocked);
-  const prevRank = getProfileRankInfo(base).rank;
+  const prevRankInfo = getProfileRankInfo(base);
+  const prevRank = prevRankInfo.rank;
+  const prevResourceCap = prevRankInfo.resourceCap;
   const isCleared = Boolean(cleared ?? isVictory);
   const numericDiff = Number.isFinite(Number(difficulty)) ? Number(difficulty) : null;
 
@@ -979,6 +1032,9 @@ export function applyRunResultToProfile(
       newOvercapUnlocked: prevOvercapUnlocked,
       prevRank,
       newRank: prevRank,
+      prevResourceCap,
+      newResourceCap: prevResourceCap,
+      supportPointDelta: 0,
       rankedUp: false,
       newlyUnlocked: [],
       unlockedRewardItems: [],
@@ -1034,10 +1090,17 @@ export function applyRunResultToProfile(
 
   const { profile: updatedProfile, newlyUnlocked } = evaluateAndUnlockAchievements(base);
   const newRankInfo = getProfileRankInfo(updatedProfile);
+  const newResourceCap = newRankInfo.resourceCap;
+  const supportPointDelta = Math.max(0, newResourceCap - prevResourceCap);
   const unlockedRewardItems = buildUnlockedRewardItems({
     newlyUnlocked,
     isCleared,
     difficulty: numericDiff,
+    prevRank,
+    newRank: newRankInfo.rank,
+    prevResourceCap,
+    newResourceCap,
+    supportPointDelta,
   });
   const resultSummary = {
     prevXp,
@@ -1046,6 +1109,9 @@ export function applyRunResultToProfile(
     newOvercapUnlocked: Boolean(updatedProfile.rankOvercapUnlocked),
     prevRank,
     newRank: newRankInfo.rank,
+    prevResourceCap,
+    newResourceCap,
+    supportPointDelta,
     rankedUp: newRankInfo.rank > prevRank,
     newlyUnlocked,
     unlockedRewardItems,
@@ -1057,8 +1123,41 @@ export function applyRunResultToProfile(
 /**
  * 実績新規解除によるアンロック報酬と制圧報酬を3D報酬ボックス一覧へ変換する
  */
-export function buildUnlockedRewardItems({ newlyUnlocked = [], isCleared = false, difficulty = 1 } = {}) {
+export function buildUnlockedRewardItems({
+  newlyUnlocked = [],
+  isCleared = false,
+  difficulty = 1,
+  prevRank = null,
+  newRank = null,
+  prevResourceCap = null,
+  newResourceCap = null,
+  supportPointDelta = 0,
+} = {}) {
   const items = [];
+  const resolvedSpDelta = Number.isFinite(Number(supportPointDelta)) && Number(supportPointDelta) > 0
+    ? Math.floor(Number(supportPointDelta))
+    : (Number.isFinite(Number(newResourceCap)) && Number.isFinite(Number(prevResourceCap))
+      ? Math.max(0, Math.floor(Number(newResourceCap) - Number(prevResourceCap)))
+      : 0);
+  if (resolvedSpDelta > 0) {
+    const fromCap = Number.isFinite(Number(prevResourceCap)) ? Math.floor(Number(prevResourceCap)) : null;
+    const toCap = Number.isFinite(Number(newResourceCap)) ? Math.floor(Number(newResourceCap)) : null;
+    const reachedRank = Number.isFinite(Number(newRank)) ? Math.floor(Number(newRank)) : null;
+    const capTransitionText = (fromCap !== null && toCap !== null)
+      ? `支援枠上限: ${fromCap} → ${toCap} pt`
+      : '出撃時の支援枠が増加';
+    items.push({
+      boxType: 'support_point',
+      id: `rank_sp_${fromCap ?? 'prev'}_${toCap ?? resolvedSpDelta}`,
+      title: `支援ポイント +${resolvedSpDelta} pt`,
+      itemRar: 'rare',
+      supportPointDelta: resolvedSpDelta,
+      prevResourceCap: fromCap,
+      newResourceCap: toCap,
+      desc: capTransitionText,
+      sourceAchName: reachedRank !== null ? `HACKER RANK ${reachedRank}` : 'ランク上昇',
+    });
+  }
   for (const ach of newlyUnlocked || []) {
     if (ach?.systemUnlock?.type === 'difficulty_cap') {
       items.push({
@@ -1172,6 +1271,41 @@ export function normalizeProfileSave(raw) {
     }
   }
 
+  const unlockedAchievements = Array.isArray(raw.unlockedAchievements)
+    ? Array.from(new Set(raw.unlockedAchievements.filter((id) => typeof id === 'string')))
+    : [];
+  const unlockedCardSet = new Set(
+    Array.isArray(raw.unlockedCardIds)
+      ? raw.unlockedCardIds.filter((id) => validCardIds.has(id))
+      : []
+  );
+  const unlockedSkillSet = new Set(
+    Array.isArray(raw.unlockedSkillIds)
+      ? raw.unlockedSkillIds.filter((id) => validSkillIds.has(id))
+      : []
+  );
+  const unlockedUpgradeSet = new Set([
+    ...def.unlockedUpgradeIds,
+    ...(Array.isArray(raw.unlockedUpgradeIds)
+      ? raw.unlockedUpgradeIds.filter((id) => validUpgradeIds.has(id))
+      : []),
+  ]);
+
+  // 既存セーブ互換：解除済み実績に後から追加された報酬（ID 76/77 等）をロード時に冪等補完する
+  const unlockedAchSet = new Set(unlockedAchievements);
+  for (const ach of ACHIEVEMENT_MASTER) {
+    if (!unlockedAchSet.has(ach.id)) continue;
+    for (const rw of ach.rewards || []) {
+      if (rw.type === 'card' && validCardIds.has(Number(rw.id))) {
+        unlockedCardSet.add(Number(rw.id));
+      } else if (rw.type === 'skill' && validSkillIds.has(Number(rw.id))) {
+        unlockedSkillSet.add(Number(rw.id));
+      } else if (rw.type === 'support' && validUpgradeIds.has(rw.id)) {
+        unlockedUpgradeSet.add(rw.id);
+      }
+    }
+  }
+
   return {
     version: SAVE_SCHEMA_VERSION,
     xp,
@@ -1183,15 +1317,9 @@ export function normalizeProfileSave(raw) {
       : ['normal'],
     difficultyCap: Math.max(BASE_DIFFICULTY_CAP, Math.floor(Number(raw.difficultyCap) || 0)),
     rankOvercapUnlocked,
-    unlockedAchievements: Array.isArray(raw.unlockedAchievements)
-      ? Array.from(new Set(raw.unlockedAchievements.filter((id) => typeof id === 'string')))
-      : [],
-    unlockedCardIds: Array.isArray(raw.unlockedCardIds)
-      ? Array.from(new Set(raw.unlockedCardIds.filter((id) => validCardIds.has(id))))
-      : [],
-    unlockedSkillIds: Array.isArray(raw.unlockedSkillIds)
-      ? Array.from(new Set(raw.unlockedSkillIds.filter((id) => validSkillIds.has(id))))
-      : [],
+    unlockedAchievements,
+    unlockedCardIds: Array.from(unlockedCardSet),
+    unlockedSkillIds: Array.from(unlockedSkillSet),
     encounteredCardIds: Array.isArray(raw.encounteredCardIds)
       ? Array.from(new Set(raw.encounteredCardIds.map(Number).filter((id) => validAllCardIds.has(id))))
       : [],
@@ -1201,12 +1329,7 @@ export function normalizeProfileSave(raw) {
     encounteredRuleIds: Array.isArray(raw.encounteredRuleIds)
       ? Array.from(new Set(raw.encounteredRuleIds.filter((id) => typeof id === 'string' && validRuleIds.has(id))))
       : [],
-    unlockedUpgradeIds: Array.isArray(raw.unlockedUpgradeIds)
-      ? Array.from(new Set([
-        ...def.unlockedUpgradeIds,
-        ...raw.unlockedUpgradeIds.filter((id) => validUpgradeIds.has(id)),
-      ]))
-      : def.unlockedUpgradeIds,
+    unlockedUpgradeIds: Array.from(unlockedUpgradeSet),
     lastLoadout: {
       difficulty: Number.isFinite(Number(raw.lastLoadout?.difficulty))
         ? Math.max(0, Math.min(10, Math.floor(Number(raw.lastLoadout.difficulty))))
@@ -1234,6 +1357,10 @@ export function normalizeProfileSave(raw) {
         earnedXp: Math.max(0, Math.floor(Number(h?.earnedXp) || 0)),
         contractTitle: String(h?.contractTitle || ''),
       }))
+      : [],
+    autoPlayGuide: raw.autoPlayGuide !== undefined ? Boolean(raw.autoPlayGuide) : true,
+    seenPlayGuideIds: Array.isArray(raw.seenPlayGuideIds)
+      ? Array.from(new Set(raw.seenPlayGuideIds.filter((id) => typeof id === 'string')))
       : [],
     freePlayUnlockAll: Boolean(raw.freePlayUnlockAll),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
@@ -1299,6 +1426,9 @@ export function createRunSaveSnapshot({
 export function validateRunSave(raw) {
   if (!raw || typeof raw !== 'object') return { valid: false, reason: 'データが空または不正です' };
   if (!raw.state || typeof raw.state !== 'object') return { valid: false, reason: 'ゲーム状態データ（state）が欠落しています' };
+  if (Number(raw.state.runDifficulty) === 0 || raw.state.gameMode === 'tutorial') {
+    return { valid: false, reason: '練習モード・チュートリアルのデータは中断再開対象外です' };
+  }
   if (!Array.isArray(raw.state.persistentDeck)) return { valid: false, reason: 'デッキデータが不正です' };
   if (!Array.isArray(raw.state.ownedSkills)) return { valid: false, reason: 'スキルデータが不正です' };
   if (typeof raw.state.currentHP !== 'number' || typeof raw.state.maxHP !== 'number') {
@@ -1307,7 +1437,35 @@ export function validateRunSave(raw) {
   if (!raw.seeds || typeof raw.seeds.gameSeed !== 'number') {
     return { valid: false, reason: '乱数シードデータが欠落しています' };
   }
+  if (
+    raw.state.pendingRestSkillIds !== undefined &&
+    raw.state.pendingRestSkillIds !== null &&
+    !Array.isArray(raw.state.pendingRestSkillIds)
+  ) {
+    return { valid: false, reason: 'セーフゾーンのスキル候補データが不正です' };
+  }
   return { valid: true, reason: null };
+}
+
+/**
+ * 中断データ（runSave）の表示用サマリーを取得する（無効・SIM-00は null）
+ */
+export function summarizeRunSave(runSave) {
+  if (!runSave || !validateRunSave(runSave).valid) return null;
+  const diffNum = Number(runSave.state?.runDifficulty ?? 1);
+  if (diffNum === 0) return null;
+  const diffCfg = getDifficultyConfig(diffNum);
+  const code = diffCfg?.code || `SEC-${String(diffNum).padStart(2, '0')}`;
+  const floor = Math.max(1, Math.floor(Number(runSave.state?.currentMapFloor) || 1));
+  const totalFloors = Math.max(1, Math.floor(Number(runSave.state?.runTotalFloors || runSave.map?.totalFloors) || 12));
+  return {
+    difficulty: diffNum,
+    code,
+    floor,
+    totalFloors,
+    location: runSave.location || 'map',
+    label: `${code} / ${floor}F`,
+  };
 }
 
 /**
@@ -1332,8 +1490,55 @@ export function applyRunSaveToGameState(runSave) {
   if (typeof gameState.runDifficulty !== 'number') gameState.runDifficulty = 1;
   if (typeof gameState.retryCount !== 'number') gameState.retryCount = 0;
   if (!Array.isArray(gameState.stageStartBossRules)) gameState.stageStartBossRules = [];
+  if (!Array.isArray(gameState.runBossRules)) gameState.runBossRules = [];
   if (!Array.isArray(gameState.activeUpgradeIds)) gameState.activeUpgradeIds = [];
+  const validCapsuleTypes = new Set(['hp', 'energy', 'draw', 'undo']);
+  gameState.supplyCapsules = Array.isArray(gameState.supplyCapsules)
+    ? gameState.supplyCapsules
+      .filter(c => c && validCapsuleTypes.has(c.type) && Number.isFinite(Number(c.x)) && Number.isFinite(Number(c.z)))
+      .map((c, idx) => ({
+        uid: typeof c.uid === 'string' && c.uid ? c.uid : `cap_restored_${idx + 1}`,
+        type: c.type,
+        x: Math.floor(Number(c.x)),
+        z: Math.floor(Number(c.z)),
+      }))
+    : [];
+  if (!Number.isFinite(Number(gameState.supplyCapsuleSeq))) {
+    gameState.supplyCapsuleSeq = gameState.supplyCapsules.length;
+  }
+  if (typeof gameState.runContractCity !== 'string') gameState.runContractCity = '';
+  if (typeof gameState.runContractCategoryLabel !== 'string') gameState.runContractCategoryLabel = '';
+  if (!Number.isFinite(Number(gameState.runBonusCr))) {
+    const fallbackContract = gameState.runContractId ? getContractFlavorById(gameState.runContractId) : null;
+    gameState.runBonusCr = Math.max(0, Math.floor(Number(fallbackContract?.rewardMod?.bonusCr) || 0));
+  }
   gameState.activeEventState = null;
+
+  const validSkillIdSet = new Set(SKILL_MASTER.map((s) => s.id));
+  if (Array.isArray(gameState.pendingRestSkillIds)) {
+    const sanitizedIds = gameState.pendingRestSkillIds
+      .map((id) => Number(id))
+      .filter((id) => validSkillIdSet.has(id));
+    gameState.pendingRestSkillIds = sanitizedIds.length > 0 ? sanitizedIds : null;
+  } else {
+    gameState.pendingRestSkillIds = null;
+  }
+
+  if (runSave.location === 'rest') {
+    if (!gameState.activeRestState || typeof gameState.activeRestState !== 'object') {
+      gameState.activeRestState = {
+        floor: Math.max(1, Math.floor(Number(gameState.currentMapFloor) || 1)),
+        used: Boolean(gameState.pendingRestSkillIds),
+        chosenId: gameState.pendingRestSkillIds ? 'skill_draft' : null,
+      };
+    } else if (gameState.pendingRestSkillIds) {
+      gameState.activeRestState.used = true;
+      gameState.activeRestState.chosenId = 'skill_draft';
+    }
+  } else {
+    gameState.activeRestState = null;
+    gameState.pendingRestSkillIds = null;
+  }
 
   setStageStartSeed(runSave.seeds.stageStartSeed ?? runSave.seeds.gameSeed, false);
   setGameSeed(runSave.seeds.gameSeed);
@@ -1505,7 +1710,7 @@ export function resetAllSaveData(storageOverride = null) {
  */
 export function exportSaveToJsonString({
   profile = null,
-  runSave = null,
+  runSave = undefined,
   storageOverride = null,
 } = {}) {
   const resolvedProfile = normalizeProfileSave(
@@ -1527,7 +1732,7 @@ export function exportSaveToJsonString({
 }
 
 /**
- * JSONファイル読み込み・スキーマ検証（反映は呼び出し側確認後に実行可能）
+ * JSONファイル読み込み・スキーマ検証（パターンA：中断データのみ破損・非互換時はプロフィールのみ復元可能とする）
  */
 export function parseAndValidateSaveJson(rawText) {
   if (typeof rawText !== 'string' || !rawText.trim()) {
@@ -1555,18 +1760,21 @@ export function parseAndValidateSaveJson(rawText) {
 
   const normalizedProfile = normalizeProfileSave(parsed.profile);
   let validatedRun = null;
+  let runWarning = null;
 
   if (parsed.run !== null && parsed.run !== undefined) {
     const runCheck = validateRunSave(parsed.run);
     if (!runCheck.valid) {
-      return { valid: false, error: `進行データ（run）が破損しています: ${runCheck.reason}` };
+      runWarning = runCheck.reason;
+    } else {
+      validatedRun = parsed.run;
     }
-    validatedRun = parsed.run;
   }
 
   return {
     valid: true,
     error: null,
+    runWarning,
     data: {
       schemaVersion: parsed.schemaVersion || SAVE_SCHEMA_VERSION,
       exportedAt: parsed.exportedAt || null,
@@ -1584,13 +1792,42 @@ export function importValidatedSaveBundle(bundleData, storageOverride = null) {
     throw new Error('Invalid save bundle');
   }
   const savedProfile = saveProfileToStorage(bundleData.profile, storageOverride);
-  if (bundleData.run) {
-    saveRunToStorage(bundleData.run, storageOverride);
+  const validRun = bundleData.run && validateRunSave(bundleData.run).valid ? bundleData.run : null;
+  if (validRun) {
+    saveRunToStorage(validRun, storageOverride);
   } else {
     clearRunFromStorage(storageOverride);
   }
   return {
     profile: savedProfile,
-    hasRun: Boolean(bundleData.run),
+    hasRun: Boolean(validRun),
+    runSummary: summarizeRunSave(validRun),
   };
+}
+
+/**
+ * 累積系実績の進捗（現在値と目標値）を取得する
+ */
+export function getAchievementProgress(achId, profile) {
+  const ach = ACHIEVEMENT_MASTER.find((a) => a.id === achId);
+  if (!ach || ach.conditionType !== 'cumulative') return null;
+
+  const stats = profile?.stats || {};
+  const terms = String(ach.conditionParam ?? '').split('&').map(parseConditionTerm);
+  if (terms.length === 0) return null;
+  
+  const term = terms[0];
+  if (term.key === 'discovered_all_status') {
+    const statusTotal = CARD_MASTER.filter(isStatusCard).length;
+    return {
+      current: countDiscoveredStatusCards(profile),
+      target: term.value || statusTotal,
+    };
+  }
+  const field = CUMULATIVE_STAT_MAP[term.key];
+  if (!field) return null;
+
+  const current = stats[field] || 0;
+  const target = term.value || 1;
+  return { current, target };
 }

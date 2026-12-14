@@ -27,8 +27,7 @@ globalThis.document = {
 globalThis.window = { innerWidth: 1280, innerHeight: 720 };
 
 const { defaultState, gameState } = await import('../src/state.js');
-const { createCardInstance } = await import('../src/ui-overlays.js');
-const { getCardCostDisplayState } = await import('../src/battle-rules.js');
+const { createCardInstance, getCardCostDisplayState } = await import('../src/battle-rules.js');
 const { playComboHoleInSound, playBossSpawnSound } = await import('../src/audio.js');
 
 let failures = 0;

@@ -74,8 +74,9 @@ test('検収2: 難易度 1 の 1F で敗北（clearedFloors = 0）時は gainedX
   assert.equal(res.gainedXp, 0);
 });
 
-test('検収3: 難易度 10 最終階層到達後敗北（ctr_23 + 極高/高/中ボス条件 + sup_19/sup_22無視）で gainedXp === 555', () => {
+test('検収3: 難易度 10 最終階層到達後敗北（ctr_23 + 極高/高/中ボス条件 + sup_19/sup_22無視）で gainedXp === 815', () => {
   // ctr_23: xpMult 1.08, rule_02(極高:1.30), rule_01(高:1.20), rule_04(中:1.10)
+  // SEC-10 baseClearXp: 1100 -> targetClearXp = floor(1100 * 1.08 * 1.716) = 2038 -> floor(2038 * 0.40) = 815
   const goRes = calculateGameOverXp({
     difficulty: 10,
     contractId: 'ctr_23',
@@ -88,10 +89,10 @@ test('検収3: 難易度 10 最終階層到達後敗北（ctr_23 + 極高/高/�
   });
 
   assert.equal(goRes.isSimulator, false);
-  assert.equal(goRes.baseClearXp, 750);
+  assert.equal(goRes.baseClearXp, 1100);
   assert.equal(goRes.flavorXpMult, 1.08);
   assert.ok(Math.abs(goRes.bossRuleMult - 1.716) < 1e-9);
-  assert.equal(goRes.targetClearXp, 1389);
+  assert.equal(goRes.targetClearXp, 2038);
   assert.equal(goRes.floorRate, GAMEOVER_XP_CONFIG.floorWeight);
   assert.equal(goRes.hardRate, GAMEOVER_XP_CONFIG.hardMaxWeight);
   assert.equal(goRes.underParRate, GAMEOVER_XP_CONFIG.underParMaxWeight);
@@ -99,9 +100,9 @@ test('検収3: 難易度 10 最終階層到達後敗北（ctr_23 + 極高/高/�
   assert.equal(goRes.supportXpMult, 1.0);
   assert.equal(goRes.firstClearBonusXp, 0);
   assert.equal(goRes.bonusCredits, 0);
-  assert.equal(goRes.gainedXp, 555);
+  assert.equal(goRes.gainedXp, 815);
 
-  // calculateRunXpBreakdown 経由でも sup_19・sup_22 や初回ボーナスを無視して 555 XP となること
+  // calculateRunXpBreakdown 経由でも sup_19・sup_22 や初回ボーナスを無視して 815 XP となること
   const breakdown = calculateRunXpBreakdown({
     isVictory: false,
     difficulty: 10,
@@ -116,10 +117,10 @@ test('検収3: 難易度 10 最終階層到達後敗北（ctr_23 + 極高/高/�
     profile: { stats: { maxClearedDifficulty: 0 } },
   });
 
-  assert.equal(breakdown.totalXp, 555);
+  assert.equal(breakdown.totalXp, 815);
   assert.equal(breakdown.supportMult, 1);
   assert.equal(breakdown.firstBonus, 0);
-  assert.equal(breakdown.gameOverXp.gainedXp, 555);
+  assert.equal(breakdown.gameOverXp.gainedXp, 815);
   assert.equal(breakdown.items.some((row) => row.key === 'boss'), true);
 });
 
@@ -138,7 +139,7 @@ test('ボス到達前敗北時はボス目標倍率を計算・リザルト内�
 
   assert.equal(preBoss.reachedBoss, false);
   assert.equal(preBoss.bossRuleMult, 1);
-  assert.equal(preBoss.targetClearXp, 810);
+  assert.equal(preBoss.targetClearXp, 1188);
 
   const preBossBreakdown = calculateRunXpBreakdown({
     isVictory: false,
@@ -210,28 +211,36 @@ test('hasBrowserSaveData: ストレージのセーブ有無およびリセット
   assert.equal(hasBrowserSaveData(mockStorage), false);
 });
 
-test('出現ミッション最大難易度は floor(ランク / 2) + 2（最大10）かつ実績開放上限でクランプされること', () => {
-  assert.equal(getRankMaxMissionDifficulty(1), 2);
-  assert.equal(getRankMaxMissionDifficulty(2), 3);
-  assert.equal(getRankMaxMissionDifficulty(3), 3);
-  assert.equal(getRankMaxMissionDifficulty(4), 4);
-  assert.equal(getRankMaxMissionDifficulty(10), 7);
-  assert.equal(getRankMaxMissionDifficulty(15), 9);
-  assert.equal(getRankMaxMissionDifficulty(16), 10);
+test('出現ミッション最大難易度は floor((ランク - 1) / 3) + 1（最大10）かつ実績開放上限でクランプされること', () => {
+  assert.equal(getRankMaxMissionDifficulty(1), 1);
+  assert.equal(getRankMaxMissionDifficulty(2), 1);
+  assert.equal(getRankMaxMissionDifficulty(3), 1);
+  assert.equal(getRankMaxMissionDifficulty(4), 2);
+  assert.equal(getRankMaxMissionDifficulty(10), 4);
+  assert.equal(getRankMaxMissionDifficulty(15), 5);
+  assert.equal(getRankMaxMissionDifficulty(16), 6);
+  assert.equal(getRankMaxMissionDifficulty(28), 10);
   assert.equal(getRankMaxMissionDifficulty(30), 10);
 
   const pRank1 = createDefaultProfileSave();
   pRank1.xp = 0; // Rank 1
-  assert.equal(getMissionDifficultyCap(pRank1), 2);
+  assert.equal(getMissionDifficultyCap(pRank1), 1);
 
   const pRank10 = createDefaultProfileSave();
-  pRank10.xp = HACKER_RANK_TABLE.ranks[9].requiredTotalXp; // Rank 10
-  assert.equal(getMissionDifficultyCap(pRank10), 7);
+  pRank10.xp = HACKER_RANK_TABLE.ranks[9].requiredTotalXp; // Rank 10 -> rankCap 4
+  assert.equal(getMissionDifficultyCap(pRank10), 4);
 
   const pRank20NoUnlock = createDefaultProfileSave();
-  pRank20NoUnlock.xp = HACKER_RANK_TABLE.ranks[19].requiredTotalXp; // Rank 20, difficultyCap = 7
+  pRank20NoUnlock.xp = HACKER_RANK_TABLE.ranks[19].requiredTotalXp; // Rank 20 -> rankCap 7, difficultyCap = 7
   assert.equal(getMissionDifficultyCap(pRank20NoUnlock), 7);
 
-  const pRank20Unlocked = { ...pRank20NoUnlock, difficultyCap: 10 };
-  assert.equal(getMissionDifficultyCap(pRank20Unlocked), 10);
+  const pRank20Unlocked = { ...pRank20NoUnlock, difficultyCap: 10 }; // Rank 20 -> rankCap 7 でクランプ
+  assert.equal(getMissionDifficultyCap(pRank20Unlocked), 7);
+
+  const pRank28Unlocked = {
+    ...createDefaultProfileSave(),
+    xp: HACKER_RANK_TABLE.ranks[27].requiredTotalXp, // Rank 28 -> rankCap 10
+    difficultyCap: 10,
+  };
+  assert.equal(getMissionDifficultyCap(pRank28Unlocked), 10);
 });

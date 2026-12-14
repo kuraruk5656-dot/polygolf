@@ -974,3 +974,7 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 1024px) {
+  #shop-screen, #rest-screen, #event-screen { top: 104px; }
+}

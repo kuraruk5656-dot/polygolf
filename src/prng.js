@@ -2,7 +2,11 @@
 // prng.js - シード付き擬似乱数生成器（PRNG）＆配列シャッフル（無依存モジュール）
 // ============================================================================
 
-let gameSeed = Date.now();
+function normalizeSeed(seed) {
+  return (Math.floor(seed) >>> 0) || 0x9e3779b9;
+}
+
+let gameSeed = normalizeSeed(Date.now());
 let stageStartSeed = gameSeed;
 
 /**
@@ -19,7 +23,7 @@ export function getGameSeed() {
  */
 export function setGameSeed(seed) {
   if (typeof seed === 'number' && Number.isFinite(seed)) {
-    gameSeed = seed;
+    gameSeed = normalizeSeed(seed);
   }
 }
 
@@ -38,9 +42,10 @@ export function getStageStartSeed() {
  */
 export function setStageStartSeed(seed, syncCurrent = true) {
   if (typeof seed === 'number' && Number.isFinite(seed)) {
-    stageStartSeed = seed;
+    const normalized = normalizeSeed(seed);
+    stageStartSeed = normalized;
     if (syncCurrent) {
-      gameSeed = seed;
+      gameSeed = normalized;
     }
   }
 }

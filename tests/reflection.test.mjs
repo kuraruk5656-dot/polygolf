@@ -39,8 +39,9 @@ const {
   snapRotation,
   checkReflectCollision,
   isSamePolygonPlacement,
+  computeCardMoveTransform,
 } = await import('../src/geometry.js');
-const { parseCardAttributes } = await import('../src/ui-overlays.js');
+const { parseCardAttributes } = await import('../src/battle-rules.js');
 
 const PI = Math.PI;
 const V2 = (x, y) => new THREE.Vector2(x, y);
@@ -215,11 +216,70 @@ for (const shapeKey of SHAPE_KEYS) {
     isSamePolygonPlacement(isoMesh, isoEndPos, isoMirror.endQuat, isoMirror.endScale) === true,
     '対称軸が図形の対称軸と一致する場合は isSamePolygonPlacement === true となること'
   );
+
+  // 3-2. 対称移動の開集合ベース衝突判定（頂点・辺接触許可、凹窪み噛み合い許可、部分/完全重なり拒否）
+  const sqPts = [V2(0, 0), V2(2, 0), V2(2, 2), V2(0, 2)];
+  const makeSqMesh = (x, z) => {
+    const m = new THREE.Object3D();
+    m.rotation.set(PI / 2, 0, 0);
+    m.position.set(x, 0, z);
+    m.userData = { localPoints: sqPts };
+    m.visible = true;
+    m.updateMatrixWorld(true);
+    return m;
+  };
+  const sqMover = makeSqMesh(0, 0);
+  const sqEdgeNeighbor = makeSqMesh(2, 2); // (-)軸 z=2 で [0,2]x[2,4] と辺接触
+  const sqVertexNeighbor = makeSqMesh(4, 2); // (|)軸 x=2 で [2,4]x[0,2] と頂点1点接触
+  assert(
+    checkReflectCollision(sqMover, V3(0, 0, 2), '-', [sqMover, sqEdgeNeighbor]) === false,
+    '対称移動後に辺でぴったり隣接する配置が許可されること'
+  );
+  assert(
+    checkReflectCollision(sqMover, V3(2, 0, 0), '|', [sqMover, sqVertexNeighbor]) === false,
+    '対称移動後に頂点1点で接する配置が許可されること'
+  );
+
+  // 凹L字の窪みへ別のL字が対称移動で辺接触噛み合いする配置（許可）と一部重なり（拒否）
+  const lHost = new THREE.Object3D();
+  lHost.rotation.set(PI / 2, 0, PI);
+  lHost.position.set(4, 0, 2); // [1,4]x[1,2] U [3,4]x[0,1]（窪み [1,3]x[0,1]）
+  lHost.userData = { localPoints: pts };
+  lHost.visible = true;
+  lHost.updateMatrixWorld(true);
+
+  const lInterlockMover = makeTestMesh(0, 3); // (-)軸 z=2 で [0,3]x[0,1] U [0,1]x[-1,0]
+  assert(
+    checkReflectCollision(lInterlockMover, V3(0, 0, 2), '-', [lInterlockMover, lHost]) === false,
+    '凹多角形を対称移動させて他パネルの窪みに辺接触で噛み合う配置が許可されること'
+  );
+  assert(
+    computeCardMoveTransform(
+      lInterlockMover,
+      { type: 'reflect', axisType: '-', hasPierce: true },
+      { rotCenter: V3(0, 0, 2), blockers: [lInterlockMover, lHost] }
+    ).isValid === true,
+    'computeCardMoveTransform でも対称移動の凹窪み辺接触噛み合いが isValid === true となること'
+  );
+
+  const lPartialMover = makeTestMesh(0, 2); // (-)軸 z=2 で [0,3]x[1,2] が lHost と一部重なる
+  assert(
+    checkReflectCollision(lPartialMover, V3(0, 0, 2), '-', [lPartialMover, lHost]) === true,
+    '対称移動後に他パネルと一部重なる配置が拒否されること'
+  );
+  assert(
+    computeCardMoveTransform(
+      lPartialMover,
+      { type: 'reflect', axisType: '-', hasPierce: true },
+      { rotCenter: V3(0, 0, 2), blockers: [lPartialMover, lHost] }
+    ).isValid === false,
+    'computeCardMoveTransform でも対称移動の一部重複が拒否されること'
+  );
 }
 
 // 4. CARD_MASTER の対称移動・平行移動記号パース検証
 const reflectCards = CARD_MASTER.filter((c) => c['種類'] === '対称移動');
-assert(reflectCards.length === 16, `対称移動カードが16枚存在すること (actual=${reflectCards.length})`);
+assert(reflectCards.length === 18, `対称移動カードが18枚存在すること (actual=${reflectCards.length})`);
 for (const c of reflectCards) {
   const p = parseCardAttributes(c);
   const name = c['カード名'];
