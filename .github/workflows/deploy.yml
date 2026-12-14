@@ -1,0 +1,61 @@
+# GitHub Pages への自動テスト・ビルド・デプロイワークフロー
+name: Deploy to GitHub Pages
+
+on:
+  # main ブランチへの push 時に自動実行
+  push:
+    branches: ['main']
+  # GitHub Actions 画面からの手動実行にも対応
+  workflow_dispatch:
+
+# GitHub Pages へのデプロイに必要な最小限の権限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 進行中のデプロイを中断させず順番に処理する
+concurrency:
+  group: 'pages'
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: リポジトリをチェックアウト
+        uses: actions/checkout@v4
+
+      - name: Node.js をセットアップ
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 依存パッケージをインストール
+        run: npm ci
+
+      - name: マスター検証および自動テストを実行
+        run: npm test
+
+      - name: 本番用ビルドを実行
+        run: npm run build
+
+      - name: GitHub Pages 設定を初期化
+        uses: actions/configure-pages@v5
+
+      - name: ビルド成果物 (dist) をアップロード
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: GitHub Pages へデプロイ
+        id: deployment
+        uses: actions/deploy-pages@v4
