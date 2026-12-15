@@ -1052,8 +1052,8 @@ export function openProfileScreen(profileOverride = null) {
   const totalCardsPlayed = Math.max(0, Number(st.totalCardsPlayed) || 0);
   const totalDamageTaken = Math.max(0, Number(st.totalDamageTaken) || 0);
 
-  const goalsPerCardText = totalCardsPlayed > 0
-    ? (totalGoals / totalCardsPlayed).toFixed(2)
+  const cardsPerGoalText = totalGoals > 0
+    ? (totalCardsPlayed / totalGoals).toFixed(2)
     : '0.00';
   const clearRateText = totalRuns > 0
     ? `${Math.min(100, (clearCount / totalRuns) * 100).toFixed(1)}%`
@@ -1088,7 +1088,7 @@ export function openProfileScreen(profileOverride = null) {
         <div class="home-stat-chip"><span class="profile-stat-label">ノーUNDO突破</span><strong>${st.noUndoStageClears || 0}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">累計ゴール数</span><strong>${totalGoals}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">累計カード使用</span><strong>${totalCardsPlayed}</strong></div>
-        <div class="home-stat-chip"><span class="profile-stat-label">ゴール数/使用カード枚数</span><strong>${goalsPerCardText}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">使用カード枚数/ゴール数</span><strong>${cardsPerGoalText}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">規定未満クリア</span><strong>${st.totalUnderPar || 0}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">平均被ダメージ（依頼毎）</span><strong>${avgDamagePerRunText}</strong></div>
       </div>
