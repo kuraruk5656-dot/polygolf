@@ -88,7 +88,63 @@ const viewHooks = {
   playBossImpactSound: null,
   onBossBeamImpact: null,
   findValidRandomTeleportTransform: null,
+  onTutorialDragFailed: null,
+  onTutorialDragStateChange: null,
+  onTutorialWaitSkip: null,
 };
+
+export const BOSS_COMBO_TUNING_DEFAULTS = Object.freeze({
+  timeScale: 1.0,
+  textScale: 1.0,
+  durationFrames: 72,
+  riseY: 2.8,
+  riseZ: 1.15,
+  ringScaleMult: 1.0,
+  particleMult: 1.0,
+  beamDurationMult: 1.0,
+  orbRadiusMult: 1.0,
+  waveAmpMult: 1.0,
+  explosionSparkMult: 1.0,
+  shockwaveMult: 1.0,
+  shakeEnabled: true,
+  hitStopMs: 34,
+});
+
+const bossComboTuning = { ...BOSS_COMBO_TUNING_DEFAULTS };
+
+function clampFinite(val, minVal, maxVal, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return min(maxVal, max(minVal, n));
+}
+
+export function getBossComboTuning() {
+  return { ...bossComboTuning };
+}
+
+export function setBossComboTuning(patch = {}) {
+  if (!patch || typeof patch !== 'object') return getBossComboTuning();
+  if ('timeScale' in patch) bossComboTuning.timeScale = clampFinite(patch.timeScale, 0.1, 3.0, BOSS_COMBO_TUNING_DEFAULTS.timeScale);
+  if ('textScale' in patch) bossComboTuning.textScale = clampFinite(patch.textScale, 0.3, 2.5, BOSS_COMBO_TUNING_DEFAULTS.textScale);
+  if ('durationFrames' in patch) bossComboTuning.durationFrames = round(clampFinite(patch.durationFrames, 12, 240, BOSS_COMBO_TUNING_DEFAULTS.durationFrames));
+  if ('riseY' in patch) bossComboTuning.riseY = clampFinite(patch.riseY, 0, 8.0, BOSS_COMBO_TUNING_DEFAULTS.riseY);
+  if ('riseZ' in patch) bossComboTuning.riseZ = clampFinite(patch.riseZ, -4.0, 6.0, BOSS_COMBO_TUNING_DEFAULTS.riseZ);
+  if ('ringScaleMult' in patch) bossComboTuning.ringScaleMult = clampFinite(patch.ringScaleMult, 0.2, 3.0, BOSS_COMBO_TUNING_DEFAULTS.ringScaleMult);
+  if ('particleMult' in patch) bossComboTuning.particleMult = clampFinite(patch.particleMult, 0, 3.5, BOSS_COMBO_TUNING_DEFAULTS.particleMult);
+  if ('beamDurationMult' in patch) bossComboTuning.beamDurationMult = clampFinite(patch.beamDurationMult, 0.2, 3.0, BOSS_COMBO_TUNING_DEFAULTS.beamDurationMult);
+  if ('orbRadiusMult' in patch) bossComboTuning.orbRadiusMult = clampFinite(patch.orbRadiusMult, 0.3, 3.0, BOSS_COMBO_TUNING_DEFAULTS.orbRadiusMult);
+  if ('waveAmpMult' in patch) bossComboTuning.waveAmpMult = clampFinite(patch.waveAmpMult, 0, 3.5, BOSS_COMBO_TUNING_DEFAULTS.waveAmpMult);
+  if ('explosionSparkMult' in patch) bossComboTuning.explosionSparkMult = clampFinite(patch.explosionSparkMult, 0, 3.5, BOSS_COMBO_TUNING_DEFAULTS.explosionSparkMult);
+  if ('shockwaveMult' in patch) bossComboTuning.shockwaveMult = clampFinite(patch.shockwaveMult, 0.2, 3.0, BOSS_COMBO_TUNING_DEFAULTS.shockwaveMult);
+  if ('shakeEnabled' in patch) bossComboTuning.shakeEnabled = Boolean(patch.shakeEnabled);
+  if ('hitStopMs' in patch) bossComboTuning.hitStopMs = round(clampFinite(patch.hitStopMs, 0, 200, BOSS_COMBO_TUNING_DEFAULTS.hitStopMs));
+  return getBossComboTuning();
+}
+
+export function resetBossComboTuning() {
+  Object.assign(bossComboTuning, BOSS_COMBO_TUNING_DEFAULTS);
+  return getBossComboTuning();
+}
 
 export function bindBattleViewHooks(hooks = {}) {
   Object.assign(viewHooks, hooks);
@@ -98,6 +154,9 @@ export function bindBattleViewHooks(hooks = {}) {
     spawnBossDamageBeamEffect,
     waitForAllBossBeams,
     cancelAllBossDamageBeams,
+    getBossComboTuning,
+    setBossComboTuning,
+    resetBossComboTuning,
     playBossSpawnEffect,
     playBossClearPurifyWave,
     prepareReward3dStage,
@@ -1285,20 +1344,23 @@ function spawnEdgeTwinkleParticles(worldVertices, colorHex, countPerEdge, size, 
 }
 
 function updateTwinkleParticles() {
+  const ts = bossComboTuning.timeScale;
   for (let i = activeTwinkleParticles.length - 1; i >= 0; i--) {
     const pt = activeTwinkleParticles[i];
     const pos = pt.mesh.geometry.attributes.position.array;
-    pt.age++;
+    pt.age += ts;
+    const dragFactor = ts === 1 ? pt.drag : M.pow(pt.drag, ts);
+    const gravStep = pt.gravity * ts;
     for (let j = 0; j < pt.velocities.length; j++) {
       const v = pt.velocities[j];
-      pos[j * 3] += v.x;
-      pos[j * 3 + 1] += v.y;
-      pos[j * 3 + 2] += v.z;
-      v.multiplyScalar(pt.drag);
-      v.y += pt.gravity;
+      pos[j * 3] += v.x * ts;
+      pos[j * 3 + 1] += v.y * ts;
+      pos[j * 3 + 2] += v.z * ts;
+      v.multiplyScalar(dragFactor);
+      v.y += gravStep;
     }
     pt.mesh.geometry.attributes.position.needsUpdate = true;
-    pt.mesh.material.uniforms.uProgress.value = pt.age / pt.maxAge;
+    pt.mesh.material.uniforms.uProgress.value = min(1, pt.age / pt.maxAge);
     pt.mesh.material.uniforms.uTime.value = gameState.clock || 0;
     if (pt.age >= pt.maxAge) {
       cleanupTempEffect(pt.mesh);
@@ -1311,16 +1373,19 @@ let lastAnimTime = 0;
 export function updateAnimations() {
   const now = performance.now();
   const dt = lastAnimTime ? min((now - lastAnimTime) / 1000, 0.05) : (1 / 60);
+  const ts = bossComboTuning.timeScale;
   lastAnimTime = now;
   for (let i = gameState.animations.length - 1; i >= 0; i--) {
     const a = gameState.animations[i];
     let p;
     if (a.useRealTime) {
-      a.elapsed = (a.elapsed || 0) + dt;
+      const scaledDt = dt * ts;
+      a.elapsed = (a.elapsed || 0) + scaledDt;
       p = min(a.elapsed / a.durationSec, 1.0);
-      a.update(p, a.elapsed, dt);
+      a.update(p, a.elapsed, scaledDt);
     } else {
-      p = min(++a.age / a.duration, 1.0);
+      a.age += ts;
+      p = min(a.age / a.duration, 1.0);
       a.update(p);
     }
     if (p >= 1.0) {
@@ -1348,6 +1413,7 @@ export function clearAllTempEffects(options = {}) {
   const preserveClearEffects = Boolean(options?.preserveClearEffects);
   clearPredictionGhost();
   clearGeometricMoveHighlight();
+  if (!preserveClearEffects) clearTutorialGuide();
   const keptTempEntries = [];
   while (gameState.tempEffectObjects.length > 0) {
     const entry = gameState.tempEffectObjects.pop();
@@ -3180,6 +3246,11 @@ function createNeon3DTextVisual({
   height = 1.14,
   lines = [],
   muted = false,
+  glowOpacityFactor = null,
+  glowColorScalar = null,
+  baseColorScalar = null,
+  coreOpacityFactor = null,
+  coreColorScalar = null,
 } = {}) {
   const mkCanvas = () => {
     const c = document.createElement('canvas');
@@ -3198,30 +3269,57 @@ function createNeon3DTextVisual({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.miterLimit = 2;
     const cx = canvasWidth * 0.5;
 
     for (const line of lines) {
       const y = line.y ?? canvasHeight * 0.5;
       ctx.font = line.font;
+      if ('letterSpacing' in ctx) {
+        ctx.letterSpacing = line.letterSpacing || '0px';
+      }
       if (mode === 'glow') {
+        const gStrokeW = line.glowStrokeWidth ?? 6;
         ctx.shadowColor = line.glowColor;
         ctx.shadowBlur = line.glowBlur ?? (muted ? 8 : 20);
-        ctx.lineWidth = line.glowStrokeWidth ?? 6;
-        ctx.strokeStyle = line.glowColor;
         ctx.fillStyle = line.glowColor;
-        ctx.strokeText(line.text, cx, y);
+        if (gStrokeW > 0) {
+          ctx.lineWidth = gStrokeW;
+          ctx.strokeStyle = line.glowColor;
+          ctx.strokeText(line.text, cx, y);
+        }
         ctx.fillText(line.text, cx, y);
         ctx.shadowBlur = 0;
       } else if (mode === 'base') {
-        // 極太の暗色アウトラインで背後の盤面・光粒子を遮蔽して文字輪郭を際立たせる
-        ctx.shadowColor = 'rgba(2, 6, 23, 0.95)';
-        ctx.shadowBlur = 10;
+        // 広域の暗いシャドウハローで背後の盤面・光粒子・リングを遮蔽し白飛びを防ぐ
+        if (line.backdropShadowBlur || line.darkHaloWidth) {
+          ctx.save();
+          ctx.shadowColor = line.dropShadowColor ?? 'rgba(1, 4, 14, 0.98)';
+          ctx.shadowBlur = line.backdropShadowBlur ?? 22;
+          ctx.shadowOffsetX = line.dropShadowOffsetX ?? 0;
+          ctx.shadowOffsetY = line.dropShadowOffsetY ?? 5;
+          ctx.lineWidth = line.darkHaloWidth ?? ((line.outerStrokeWidth ?? 16) + 8);
+          ctx.strokeStyle = 'rgba(2, 6, 20, 0.94)';
+          ctx.strokeText(line.text, cx, y);
+          ctx.fillStyle = 'rgba(2, 6, 20, 0.9)';
+          ctx.fillText(line.text, cx, y);
+          ctx.restore();
+        }
+
+        // 暗色アウトラインで文字輪郭をくっきり縁取る
+        ctx.shadowColor = line.dropShadowColor ?? 'rgba(2, 6, 23, 0.95)';
+        ctx.shadowBlur = line.dropShadowBlur ?? 10;
+        ctx.shadowOffsetX = line.dropShadowOffsetX ?? 0;
+        ctx.shadowOffsetY = line.dropShadowOffsetY ?? (line.backdropShadowBlur ? 2 : 0);
         ctx.lineWidth = line.outerStrokeWidth ?? 16;
-        ctx.strokeStyle = '#030816';
+        ctx.strokeStyle = line.outerStrokeColor ?? '#030816';
         ctx.strokeText(line.text, cx, y);
         ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
 
-        if (line.neonStrokeColor) {
+        if (line.neonStrokeColor && (line.innerStrokeWidth ?? 6) > 0) {
           ctx.lineWidth = line.innerStrokeWidth ?? 6;
           ctx.strokeStyle = line.neonStrokeColor;
           ctx.strokeText(line.text, cx, y);
@@ -3241,10 +3339,13 @@ function createNeon3DTextVisual({
       } else if (mode === 'core') {
         // 前面ネオン管コア層：滲みを抑え、文字芯だけを控えめに加算発光させる
         ctx.shadowColor = line.glowColor;
-        ctx.shadowBlur = muted ? 2 : 5;
+        ctx.shadowBlur = muted ? 2 : (line.coreBlur ?? 5);
         ctx.fillStyle = line.coreColor || '#ffffff';
         ctx.fillText(line.text, cx, y);
         ctx.shadowBlur = 0;
+      }
+      if ('letterSpacing' in ctx) {
+        ctx.letterSpacing = '0px';
       }
     }
   };
@@ -3264,10 +3365,16 @@ function createNeon3DTextVisual({
   const baseTex = mkTex(baseCanvas);
   const coreTex = mkTex(coreCanvas);
 
+  const resolvedGlowOp = glowOpacityFactor ?? (muted ? 0.25 : 0.45);
+  const resolvedGlowCol = glowColorScalar ?? (muted ? 0.45 : 0.88);
+  const resolvedBaseCol = baseColorScalar ?? (muted ? 0.85 : 0.92);
+  const resolvedCoreOp = coreOpacityFactor ?? (muted ? 0.18 : 0.34);
+  const resolvedCoreCol = coreColorScalar ?? (muted ? 0.25 : 0.68);
+
   const planeGeo = new THREE.PlaneGeometry(width, height);
   const glowMat = new THREE.MeshBasicMaterial({
     map: glowTex,
-    color: new THREE.Color(0xffffff).multiplyScalar(muted ? 0.45 : 0.88),
+    color: new THREE.Color(0xffffff).multiplyScalar(resolvedGlowCol),
     transparent: true,
     opacity: 0,
     depthTest: false,
@@ -3278,7 +3385,7 @@ function createNeon3DTextVisual({
   });
   const baseMat = new THREE.MeshBasicMaterial({
     map: baseTex,
-    color: new THREE.Color(0xffffff).multiplyScalar(muted ? 0.85 : 0.92),
+    color: new THREE.Color(0xffffff).multiplyScalar(resolvedBaseCol),
     transparent: true,
     opacity: 0,
     depthTest: false,
@@ -3288,7 +3395,7 @@ function createNeon3DTextVisual({
   });
   const coreMat = new THREE.MeshBasicMaterial({
     map: coreTex,
-    color: new THREE.Color(0xffffff).multiplyScalar(muted ? 0.25 : 0.68),
+    color: new THREE.Color(0xffffff).multiplyScalar(resolvedCoreCol),
     transparent: true,
     opacity: 0,
     depthTest: false,
@@ -3320,12 +3427,12 @@ function createNeon3DTextVisual({
   return {
     group,
     setVisual: (opacity, spike = 1.0) => {
-      glowMat.opacity = opacity * (muted ? 0.25 : 0.45);
-      glowMat.color.setScalar((muted ? 0.45 : 0.88) * spike);
+      glowMat.opacity = opacity * resolvedGlowOp;
+      glowMat.color.setScalar(resolvedGlowCol * spike);
       baseMat.opacity = opacity;
-      baseMat.color.setScalar(muted ? 0.85 : (0.92 + (spike - 1.0) * 0.12));
-      coreMat.opacity = opacity * (muted ? 0.18 : 0.34);
-      coreMat.color.setScalar((muted ? 0.25 : 0.68) * spike);
+      baseMat.color.setScalar(muted ? resolvedBaseCol : (resolvedBaseCol + (spike - 1.0) * 0.08));
+      coreMat.opacity = opacity * resolvedCoreOp;
+      coreMat.color.setScalar(resolvedCoreCol * spike);
     },
     dispose: () => {
       planeGeo.dispose();
@@ -3940,7 +4047,8 @@ function triggerBossHpCardImpactVisual(targetEl, tier = 1) {
 function spawnBossImpactExplosion2D(x, y, tier = 1) {
   const lite = isLiteRenderActive();
   const baseCount = tier >= 4 ? 84 : (tier === 3 ? 56 : (tier === 2 ? 34 : 18));
-  const count = lite ? max(8, Math.ceil(baseCount * 0.4)) : baseCount;
+  const scaledBase = round(baseCount * bossComboTuning.explosionSparkMult);
+  const count = scaledBase <= 0 ? 0 : (lite ? max(6, Math.ceil(scaledBase * 0.4)) : scaledBase);
   const speedScale = 1 + (tier - 1) * 0.26;
 
   // 放射状火花ストリーク（緑〜エメラルド〜白熱コア）
@@ -3982,7 +4090,7 @@ function spawnBossImpactExplosion2D(x, y, tier = 1) {
       ageMs: 0,
       maxAgeMs: 280 + tier * 45 + r * 50,
       startR: 8 + r * 4,
-      endR: (48 + tier * 24) * (1 + r * 0.28),
+      endR: (48 + tier * 24) * (1 + r * 0.28) * bossComboTuning.shockwaveMult,
       lineWidth: (3.2 + tier * 0.7) * (1 - r * 0.2),
       rgb: r === 0 ? '220, 255, 240' : '16, 255, 160',
     });
@@ -3999,7 +4107,7 @@ function spawnBossImpactExplosion2D(x, y, tier = 1) {
   });
 
   // 高コンボ時は軽微カメラシェイク＋短時間ヒットストップ
-  if (tier >= 3 && !lite) {
+  if (tier >= 3 && !lite && bossComboTuning.shakeEnabled) {
     document.body.classList.remove('boss-spawn-shake');
     void document.body.offsetWidth;
     document.body.classList.add('boss-spawn-shake');
@@ -4008,8 +4116,8 @@ function spawnBossImpactExplosion2D(x, y, tier = 1) {
       document.body.classList.remove('boss-spawn-shake');
     }, 420);
   }
-  if (tier >= 4 && !lite && typeof performance !== 'undefined') {
-    bossBeamHitStopUntil = performance.now() + 34;
+  if (tier >= 4 && !lite && bossComboTuning.hitStopMs > 0 && typeof performance !== 'undefined') {
+    bossBeamHitStopUntil = performance.now() + bossComboTuning.hitStopMs;
   }
 }
 
@@ -4053,7 +4161,7 @@ function tickBossBeamOverlay(now) {
   const rawDtMs = bossBeamLastTime ? min(48, max(1, now - bossBeamLastTime)) : 16.67;
   bossBeamLastTime = now;
   const isHitStopped = now < bossBeamHitStopUntil;
-  const dtMs = isHitStopped ? rawDtMs * 0.15 : rawDtMs;
+  const dtMs = (isHitStopped ? rawDtMs * 0.15 : rawDtMs) * bossComboTuning.timeScale;
   const dtFrames = dtMs / 16.67;
   const lite = isLiteRenderActive();
 
@@ -4086,7 +4194,7 @@ function tickBossBeamOverlay(now) {
     const nx = -ty / tLen;
     const ny = tx / tLen;
 
-    const waveAmp = b.tier >= 2 ? (8 + b.tier * 4) * M.sin(p * PI) : 0;
+    const waveAmp = b.tier >= 2 ? (8 + b.tier * 4) * (b.waveAmpMult ?? 1) * M.sin(p * PI) : 0;
     const wave = waveAmp * M.sin(p * PI * (2 + b.tier * 0.7) + b.phase);
     const x = baseX + nx * wave;
     const y = baseY + ny * wave;
@@ -4370,8 +4478,9 @@ export function spawnBossDamageBeamEffect(options = {}) {
     ctrlOffsetX,
     ctrlOffsetY,
     elapsedMs: 0,
-    durationMs: durationByTier[tier],
-    orbRadius: orbRadiusByTier[tier],
+    durationMs: max(60, round(durationByTier[tier] * bossComboTuning.beamDurationMult)),
+    orbRadius: max(2, orbRadiusByTier[tier] * bossComboTuning.orbRadiusMult),
+    waveAmpMult: bossComboTuning.waveAmpMult,
     tier,
     comboCount,
     damage,
@@ -4445,46 +4554,85 @@ function createThinNeonRingItem({
   return { mesh: line, mat, startScale, endScale, maxOpacity, fadeRate };
 }
 
+function lerpHexColorCss(hexA, hexB, t) {
+  const c = new THREE.Color(hexA).lerp(new THREE.Color(hexB), t);
+  return `#${c.getHexString()}`;
+}
+
+function lerpHexColorInt(hexA, hexB, t) {
+  return new THREE.Color(hexA).lerp(new THREE.Color(hexB), t).getHex();
+}
+
+function getBossComboVisualTheme(comboCount) {
+  const t = THREE.MathUtils.clamp((comboCount - 2) / 3, 0, 1);
+  return {
+    fillColor: lerpHexColorCss('#fbbf24', '#f8fafc', t),
+    glowColor: lerpHexColorCss('#f59e0b', '#e2e8f0', t),
+    neonStrokeColor: lerpHexColorCss('#fcd34d', '#ffffff', t),
+    coreColor: lerpHexColorCss('#fde68a', '#ffffff', t),
+    primaryHex: lerpHexColorInt(0xffd166, 0xffffff, t),
+    secondaryHex: lerpHexColorInt(0x00ffff, 0xe2e8f0, t),
+    dashedHex: lerpHexColorInt(0xe0ffff, 0xffffff, t),
+  };
+}
+
 export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) {
   if (comboCount < 2) return;
+  const tuning = { ...bossComboTuning };
   const cx = THREE.MathUtils.clamp(worldPos?.x ?? 0, -7.2, 7.2);
   const cz = THREE.MathUtils.clamp(worldPos?.z ?? 0, -7.2, 7.2);
 
-  const isMega = comboCount >= 3;
   const isLite = isLiteRenderActive();
-  const mainColor = isMega ? '#ff6bff' : '#ffd166';
-  const strokeGlow = isMega ? '#00ffff' : '#ff6b35';
+  const theme = getBossComboVisualTheme(comboCount);
+  // 盤面横の軸ラベル（addBoardCoordLabel）やHUDと統一した等幅フォント
+  const comboFontFamily = '"Orbitron", "Consolas", ui-monospace, monospace, "Noto Sans JP", sans-serif';
+  const axisLabelFontFamily = '"Orbitron", monospace, sans-serif';
 
   const comboLines = [
     {
-      text: `Combo x${comboCount}!`,
-      font: 'italic 900 92px "Orbitron", "Noto Sans JP", sans-serif',
-      fontSize: 92,
-      y: comboDamage > 0 ? 136 : 192,
-      glowColor: strokeGlow,
+      text: `COMBO x${comboCount}`,
+      font: `500 78px ${comboFontFamily}`,
+      fontSize: 78,
+      letterSpacing: '2px',
+      y: comboDamage > 0 ? 156 : 192,
+      glowColor: theme.glowColor,
       glowBlur: 22,
-      glowStrokeWidth: 8,
-      outerStrokeWidth: 20,
-      neonStrokeColor: mainColor,
-      innerStrokeWidth: 6,
-      gradColors: isMega ? ['#f5ffff', '#7ef9ff', '#ff70ff'] : ['#fffce0', '#ffe066', '#ff9f43'],
-      coreColor: isMega ? '#e0ffff' : '#fff7c2',
+      glowStrokeWidth: 5,
+      backdropShadowBlur: 20,
+      dropShadowBlur: 9,
+      dropShadowOffsetY: 5,
+      dropShadowColor: 'rgba(1, 4, 14, 0.98)',
+      darkHaloWidth: 21,
+      outerStrokeWidth: 13,
+      outerStrokeColor: '#020612',
+      neonStrokeColor: theme.neonStrokeColor,
+      innerStrokeWidth: 1.0,
+      fillColor: theme.fillColor,
+      coreColor: theme.coreColor,
+      coreBlur: 4,
     },
   ];
   if (comboDamage > 0) {
     comboLines.push({
-      text: `BOSS DAMAGE +${comboDamage}!`,
-      font: '900 40px "Orbitron", "Noto Sans JP", sans-serif',
-      fontSize: 40,
-      y: 244,
-      glowColor: mainColor,
-      glowBlur: 16,
-      glowStrokeWidth: 6,
-      outerStrokeWidth: 13,
-      neonStrokeColor: '#00f0ff',
-      innerStrokeWidth: 4,
-      gradColors: ['#f0ffff', '#99f6ff'],
-      coreColor: '#bdf8ff',
+      text: `BOSS DAMAGE +${comboDamage}`,
+      font: `400 28px ${axisLabelFontFamily}`,
+      fontSize: 28,
+      letterSpacing: '2.5px',
+      y: 218,
+      glowColor: '#00f0ff',
+      glowBlur: 20,
+      glowStrokeWidth: 2,
+      backdropShadowBlur: 14,
+      dropShadowBlur: 6,
+      dropShadowOffsetY: 3,
+      dropShadowColor: 'rgba(1, 4, 14, 0.98)',
+      darkHaloWidth: 14,
+      outerStrokeWidth: 8,
+      outerStrokeColor: '#020612',
+      innerStrokeWidth: 0,
+      fillColor: '#67e8f9',
+      coreColor: '#a5f3fc',
+      coreBlur: 5,
     });
   }
 
@@ -4494,6 +4642,11 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
     width: 7.4,
     height: 3.7,
     lines: comboLines,
+    glowOpacityFactor: 0.30,
+    glowColorScalar: 0.78,
+    baseColorScalar: 0.84,
+    coreOpacityFactor: 0.12,
+    coreColorScalar: 0.50,
   });
 
   const comboGroup = new THREE.Group();
@@ -4510,23 +4663,23 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
   const comboRings = [
     createThinNeonRingItem({
       baseGeo: baseRingGeo,
-      colorHex: isMega ? 0xff6bff : 0xffd166,
+      colorHex: theme.primaryHex,
       intensity: 2.8,
       y: 0.02,
       renderOrder: 105,
-      startScale: 0.28,
-      endScale: 3.4,
+      startScale: 0.28 * tuning.ringScaleMult,
+      endScale: 3.4 * tuning.ringScaleMult,
       maxOpacity: 0.96,
       fadeRate: 1.0,
     }),
     createThinNeonRingItem({
       baseGeo: baseRingGeo,
-      colorHex: 0x00ffff,
+      colorHex: theme.secondaryHex,
       intensity: 3.0,
       y: 0.04,
       renderOrder: 106,
-      startScale: 0.18,
-      endScale: 4.3,
+      startScale: 0.18 * tuning.ringScaleMult,
+      endScale: 4.3 * tuning.ringScaleMult,
       maxOpacity: 0.92,
       fadeRate: 1.12,
     }),
@@ -4535,12 +4688,12 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
     comboRings.push(
       createThinNeonRingItem({
         baseGeo: baseRingGeo,
-        colorHex: 0xe0ffff,
+        colorHex: theme.dashedHex,
         intensity: 2.6,
         y: 0.06,
         renderOrder: 107,
-        startScale: 0.22,
-        endScale: 2.7,
+        startScale: 0.22 * tuning.ringScaleMult,
+        endScale: 2.7 * tuning.ringScaleMult,
         maxOpacity: 0.88,
         fadeRate: 1.32,
         dashed: true,
@@ -4552,30 +4705,36 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
   comboRings.forEach(rg => comboGroup.add(rg.mesh));
 
   // 文字中心を避けて外周へ放つ細かい明るく瞬くパーティクル
-  spawnSupplyTwinkleParticles(V3(cx, 0.32, cz), isMega ? 0xff6bff : 0xffd166, 38, 0.080, 0.13, {
-    minRadius: 0.72,
-    spread: 0.95,
-    radialOut: 1.45,
-    upwardBias: 0.025,
-    vyScale: 0.7,
-    maxAge: 62,
-    drag: 0.948,
-    gravity: -0.0005,
-    brightness: 2.0,
-    renderOrder: 110,
-  });
-  spawnSupplyTwinkleParticles(V3(cx, 0.35, cz), 0x00ffff, 26, 0.068, 0.11, {
-    minRadius: 0.58,
-    spread: 0.85,
-    radialOut: 1.30,
-    upwardBias: 0.03,
-    vyScale: 0.75,
-    maxAge: 56,
-    drag: 0.948,
-    gravity: -0.0005,
-    brightness: 2.0,
-    renderOrder: 110,
-  });
+  const pCountPrimary = round(38 * tuning.particleMult);
+  const pCountSecondary = round(26 * tuning.particleMult);
+  if (pCountPrimary > 0) {
+    spawnSupplyTwinkleParticles(V3(cx, 0.32, cz), theme.primaryHex, pCountPrimary, 0.080, 0.13, {
+      minRadius: 0.72,
+      spread: 0.95,
+      radialOut: 1.45,
+      upwardBias: 0.025,
+      vyScale: 0.7,
+      maxAge: 62,
+      drag: 0.948,
+      gravity: -0.0005,
+      brightness: 2.0,
+      renderOrder: 110,
+    });
+  }
+  if (pCountSecondary > 0) {
+    spawnSupplyTwinkleParticles(V3(cx, 0.35, cz), theme.secondaryHex, pCountSecondary, 0.068, 0.11, {
+      minRadius: 0.58,
+      spread: 0.85,
+      radialOut: 1.30,
+      upwardBias: 0.03,
+      vyScale: 0.75,
+      maxAge: 56,
+      drag: 0.948,
+      gravity: -0.0005,
+      brightness: 2.0,
+      renderOrder: 110,
+    });
+  }
 
   registerTempEffect(comboGroup, scene, () => {
     textVisual.dispose();
@@ -4585,7 +4744,7 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
 
   gameState.animations.push({
     age: 0,
-    duration: 72,
+    duration: max(12, round(tuning.durationFrames)),
     update: p => {
       if (!comboGroup.parent) return;
       const pop = p < 0.22
@@ -4593,10 +4752,10 @@ export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) 
         : (p < 0.40 ? 1.26 - 0.20 * ((p - 0.22) / 0.18) : 1.06 + (p - 0.40) * 0.14);
       const fade = p < 0.68 ? 1.0 : max(0, 1 - (p - 0.68) / 0.32);
       const opacity = min(1, p / 0.09) * fade;
-      const spike = p < 0.18 ? 1.0 + 0.22 * M.sin((p / 0.18) * PI) : 1.0;
+      const spike = p < 0.18 ? 1.0 + 0.08 * M.sin((p / 0.18) * PI) : 1.0;
 
-      textGroup.scale.setScalar(pop);
-      textGroup.position.set(0, 1.45 + p * 2.8, -p * 1.15);
+      textGroup.scale.setScalar(pop * tuning.textScale);
+      textGroup.position.set(0, 1.45 + p * tuning.riseY, -p * tuning.riseZ);
       textVisual.setVisual(opacity, spike);
 
       const easeOut = 1 - M.pow(1 - p, 2.2);
@@ -6792,8 +6951,12 @@ export const predictionGhostGroup = new THREE.Group();
 predictionGhostGroup.renderOrder = 22;
 scene.add(predictionGhostGroup);
 let predictionGhostDisposables = [];
+let tutorialMatchedHole = null;
+let lastTutorialSnapMatch = false;
 
 export function clearPredictionGhost() {
+  tutorialMatchedHole = null;
+  lastTutorialSnapMatch = false;
   while (predictionGhostGroup.children.length > 0) {
     predictionGhostGroup.remove(predictionGhostGroup.children[0]);
   }
@@ -6802,29 +6965,70 @@ export function clearPredictionGhost() {
   }
 }
 
-export function updatePredictionGhost() {
-  clearPredictionGhost();
+function findMatchingVisibleHoleForVerts(endVerts) {
+  if (!Array.isArray(endVerts) || endVerts.length < 3) return null;
+  return (gameState.holeMeshes || []).find(hMesh => {
+    if (!hMesh || !hMesh.visible) return false;
+    const hVerts = getPanelVertices(hMesh);
+    return endVerts.length === hVerts.length && endVerts.every(pv => hVerts.some(hv => hypot2D(pv.x - hv.x, pv.z - hv.z) < 0.1));
+  }) || null;
+}
+
+export function updatePredictionGhost(hoverGridOverride = null) {
+  while (predictionGhostGroup.children.length > 0) {
+    predictionGhostGroup.remove(predictionGhostGroup.children[0]);
+  }
+  while (predictionGhostDisposables.length > 0) {
+    predictionGhostDisposables.pop().dispose();
+  }
   if (gameState.currentPhase !== PHASE.TARGETING || !gameState.selectedCard || !gameState.selectedPanel) {
+    tutorialMatchedHole = null;
+    lastTutorialSnapMatch = false;
     return;
   }
   const u = gameState.selectedCard.userData;
-  if (!isPredictionActiveForMoveCard(u)) return;
+  if (!isPredictionActiveForMoveCard(u)) {
+    tutorialMatchedHole = null;
+    lastTutorialSnapMatch = false;
+    return;
+  }
 
+  const isTut = Boolean(gameState.isTutorialMode);
+  const rotCenterResolved = gameState.rotCenter || (isTut ? hoverGridOverride : null);
+  const rotDirResolved = gameState.selectedRotDir || (isTut ? 'cw' : null);
+
+  let translateValid = true;
   if (u.type === 'translate') {
-    if (!gameState.pendingVec || !isValidTranslateVector(u, gameState.pendingVec)) return;
+    const dist = gameState.pendingVec ? (abs(round(gameState.pendingVec.x)) + abs(round(gameState.pendingVec.z))) : 0;
+    translateValid = Boolean(gameState.pendingVec && isValidTranslateVector(u, gameState.pendingVec));
+    if (!gameState.pendingVec || (!isTut && !translateValid) || (isTut && dist <= 0)) {
+      tutorialMatchedHole = null;
+      lastTutorialSnapMatch = false;
+      return;
+    }
   } else if (u.type === 'rotate') {
-    if (!gameState.rotCenter || !gameState.selectedRotDir) return;
+    if (!rotCenterResolved || !rotDirResolved) {
+      tutorialMatchedHole = null;
+      lastTutorialSnapMatch = false;
+      return;
+    }
   } else if (u.type === 'reflect') {
-    if (!gameState.rotCenter) return;
+    if (!rotCenterResolved) {
+      tutorialMatchedHole = null;
+      lastTutorialSnapMatch = false;
+      return;
+    }
   } else {
+    tutorialMatchedHole = null;
+    lastTutorialSnapMatch = false;
     return;
   }
 
   const blockers = [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])];
   const moveRes = computeCardMoveTransform(gameState.selectedPanel, u, {
     pendingVec: gameState.pendingVec,
-    rotCenter: gameState.rotCenter,
-    selectedRotDir: gameState.selectedRotDir,
+    rotCenter: rotCenterResolved,
+    selectedRotDir: rotDirResolved,
     blockers,
   });
 
@@ -6838,13 +7042,29 @@ export function updatePredictionGhost() {
   );
   if (endVerts.length < 3) return;
 
-  const ghostHex = !moveRes.isValid
+  const isOverallValid = moveRes.isValid && (u.type !== 'translate' || translateValid);
+  const matchedHole = (isTut && isOverallValid) ? findMatchingVisibleHoleForVerts(endVerts) : null;
+  if (isTut) {
+    tutorialMatchedHole = matchedHole;
+    const nowMatched = Boolean(matchedHole);
+    if (nowMatched && !lastTutorialSnapMatch) {
+      playClickSound();
+    }
+    lastTutorialSnapMatch = nowMatched;
+  } else {
+    tutorialMatchedHole = null;
+    lastTutorialSnapMatch = false;
+  }
+
+  const ghostHex = !isOverallValid
     ? 0xff4757
-    : u.type === 'rotate'
-      ? 0xf472b6
-      : u.type === 'reflect'
-        ? 0xffe066
-        : 0x00ffff;
+    : matchedHole
+      ? 0x2ee59d
+      : u.type === 'rotate'
+        ? 0xf472b6
+        : u.type === 'reflect'
+          ? 0xffe066
+          : 0x00ffff;
 
   const shape = new THREE.Shape(endVerts.map((v) => V2(v.x, -v.z)));
   const fillGeo = new THREE.ShapeGeometry(shape);
@@ -6852,7 +7072,7 @@ export function updatePredictionGhost() {
   const fillMat = new THREE.MeshBasicMaterial({
     color: ghostHex,
     transparent: true,
-    opacity: 0.24,
+    opacity: matchedHole ? 0.36 : 0.24,
     side: THREE.DoubleSide,
     depthTest: false,
     depthWrite: false,
@@ -6866,9 +7086,9 @@ export function updatePredictionGhost() {
   const loopPts = endVerts.map((v) => V3(v.x, 0.095, v.z));
   const lineGeo = new THREE.BufferGeometry().setFromPoints(loopPts);
   const lineMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
+    color: matchedHole ? 0xb7ffdd : 0xffffff,
     transparent: true,
-    opacity: 0.92,
+    opacity: matchedHole ? 0.98 : 0.92,
     depthTest: false,
     depthWrite: false,
   });
@@ -6881,7 +7101,7 @@ export function updatePredictionGhost() {
   const innerLineMat = new THREE.LineBasicMaterial({
     color: ghostHex,
     transparent: true,
-    opacity: 0.85,
+    opacity: matchedHole ? 0.95 : 0.85,
     depthTest: false,
     depthWrite: false,
   });
@@ -7735,7 +7955,8 @@ export function updateTranslateDistanceHUD(cardData, vec) {
       : '移動距離（縦＋横）';
   const unitText = (cardData.distMode === 'lte' || cardData.distMode === 'x_max') ? 'マス以下' : 'マス';
   const valid = Boolean(vec && isValidTranslateVector(cardData, vec));
-  hud.innerHTML = `<span class="tdist-label" id="tdist-mode-label">${modeLabel}</span><div class="tdist-numbers"><span id="tdist-current">${dist}</span><span class="tdist-sep">/</span><span id="tdist-max">${limit}</span><span class="tdist-unit">${unitText}</span></div>`;
+  const okBadge = (gameState.isTutorialMode && valid) ? '<span class="tdist-ok-badge">OK!</span>' : '';
+  hud.innerHTML = `<span class="tdist-label" id="tdist-mode-label">${modeLabel}</span><div class="tdist-numbers"><span id="tdist-current">${dist}</span><span class="tdist-sep">/</span><span id="tdist-max">${limit}</span><span class="tdist-unit">${unitText}</span>${okBadge}</div>`;
   hud.classList.toggle('valid', valid);
   hud.classList.toggle('invalid', !valid && dist > 0);
   hud.style.display = 'flex';
@@ -7860,6 +8081,12 @@ export function initBattlePointerListeners() {
       clearTimeout(gameState.pendingTouchCard.timer);
       gameState.pendingTouchCard = null;
     }
+    if (gameState.isTutorialMode && gameState.tutorialInputLocked) {
+      if (gameState.hoveredCard?.userData?.innerGlow) gameState.hoveredCard.userData.innerGlow.material.opacity = 0;
+      gameState.hoveredCard = null;
+      gameState.hoveredPanel = null;
+      return;
+    }
     if (gameState.currentPhase === PHASE.TITLE || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
     if ($('pile-modal')?.style.display === 'flex' || $('card-select-modal')?.style.display === 'flex' || $('skill-select-modal')?.style.display === 'flex') return;
     mouse.set((e.clientX / window.innerWidth) * 2 - 1, - (e.clientY / window.innerHeight) * 2 + 1);
@@ -7932,6 +8159,9 @@ export function initBattlePointerListeners() {
         } else arrowHelper.visible = false;
         gameState.pendingVec = vec;
         updateTranslateDistanceHUD(u, vec);
+        if (gameState.isTutorialMode) {
+          updatePredictionGhost();
+        }
       }
     } else if (u.type === 'rotate' && !gameState.rotCenter) {
       const cur = getMouseGrid(e, true);
@@ -7939,6 +8169,9 @@ export function initBattlePointerListeners() {
         markerMesh.position.set(cur.x, 0.45, cur.z);
         markerMesh.visible = true;
         updateRotAxes(cur.x, cur.z, false);
+        if (gameState.isTutorialMode) {
+          updatePredictionGhost(cur);
+        }
       }
     } else if (u.type === 'reflect' && !gameState.rotCenter) {
       const cur = getMouseGrid(e, true);
@@ -7946,11 +8179,20 @@ export function initBattlePointerListeners() {
         markerMesh.position.set(cur.x, 0.45, cur.z);
         markerMesh.visible = true;
         updateReflectAxes(cur.x, cur.z, u.axisType);
+        if (gameState.isTutorialMode) {
+          updatePredictionGhost(cur);
+        }
       }
     }
   });
 
   window.addEventListener('pointerdown', e => {
+    if (gameState.isTutorialMode && gameState.tutorialInputLocked) {
+      if (!e.target.closest('#tut-retry-btn') && !e.target.closest('#tut-quit-btn') && !e.target.closest('#system-menu-wrapper')) {
+        viewHooks.onTutorialWaitSkip?.();
+      }
+      return;
+    }
     if (e.target.closest('button') || e.target.closest('#action-ui') || e.target.closest('#tutorial-dialog') || e.target.closest('#debug-container') || e.target.closest('#pile-modal') || e.target.closest('#card-select-modal') || e.target.closest('#skill-select-modal') || e.target.closest('#system-menu-wrapper') || e.target.closest('#skill-hud') || gameState.currentPhase === PHASE.TITLE || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
     if (e.isPrimary) {
       gameState.pointerDownInfo = {
@@ -8077,6 +8319,9 @@ export function initBattlePointerListeners() {
             markerMesh.position.copy(gameState.dragStartGrid);
             markerMesh.position.y = 0.45;
             markerMesh.visible = true;
+            if (gameState.isTutorialMode && gameState.tutorialStep === 1) {
+              viewHooks.onTutorialDragStateChange?.('start');
+            }
           }
         }
       } else if (u.type === 'rotate' || u.type === 'reflect') {
@@ -8089,6 +8334,15 @@ export function initBattlePointerListeners() {
   }, true);
 
   window.addEventListener('pointerup', e => {
+    if (gameState.isTutorialMode && gameState.tutorialInputLocked) {
+      if (gameState.pendingTouchCard) {
+        clearTimeout(gameState.pendingTouchCard.timer);
+        gameState.pendingTouchCard = null;
+      }
+      gameState.pendingGridSelect = null;
+      gameState.pointerDownInfo = null;
+      return;
+    }
     if (e.pointerType === 'touch' && gameState.pendingTouchCard && e.pointerId === gameState.pendingTouchCard.pointerId) {
       clearTimeout(gameState.pendingTouchCard.timer);
       const { card, triggeredLongPress } = gameState.pendingTouchCard;
@@ -8114,13 +8368,25 @@ export function initBattlePointerListeners() {
         syncActionUiPosition();
         updatePredictionGhost();
         viewHooks.showMessage('移動先を確定してください');
+        if (gameState.isTutorialMode && gameState.tutorialStep === 1) {
+          viewHooks.onTutorialDragStateChange?.('valid');
+        }
       } else {
+        const attemptedDist = gameState.pendingVec ? (abs(round(gameState.pendingVec.x)) + abs(round(gameState.pendingVec.z))) : 0;
         playErrorSound();
         clearPredictionGhost();
         arrowHelper.visible = markerMesh.visible = false;
         gameState.pendingVec = null;
         showCancelOnlyActionUI();
         updateTranslateDistanceHUD(u, null);
+        if (gameState.isTutorialMode && gameState.tutorialStep === 1) {
+          if (attemptedDist === 0) {
+            viewHooks.showMessage('頂点を押したまま、ワクに向かってドラッグしてください', true);
+          } else {
+            viewHooks.onTutorialDragFailed?.(u, attemptedDist);
+          }
+          return;
+        }
         if (u?.isAllEnergy) viewHooks.showMessage(`条件不一致：縦横合計${getEffectiveTranslateLimit(u)}マス以下になるようにドラッグしてください`, true);
         else if (u?.dirMode === 'horizontal') viewHooks.showMessage(`条件不一致：横${u.limit}マスちょうどドラッグしてください`, true);
         else if (u?.dirMode === 'vertical') viewHooks.showMessage(`条件不一致：縦${u.limit}マスちょうどドラッグしてください`, true);
@@ -8182,6 +8448,9 @@ export function initBattlePointerListeners() {
       if (gameState.currentPhase === PHASE.TARGETING && gameState.selectedCard?.userData?.type === 'translate') {
         showCancelOnlyActionUI();
         updateTranslateDistanceHUD(gameState.selectedCard.userData, null);
+        if (gameState.isTutorialMode && gameState.tutorialStep === 1) {
+          viewHooks.onTutorialDragStateChange?.('cancel');
+        }
       }
     }
     if (gameState.pointerDownInfo && e.pointerId === gameState.pointerDownInfo.pointerId) {
@@ -8209,6 +8478,7 @@ export function initBattlePointerListeners() {
   viewHooks.updateCardPositions();
   syncActionUiPosition();
   if (gameState.active3dKw) update3dKwTooltipPosition();
+  updateTutorialBubblePosition();
 });
 }
 
@@ -8262,7 +8532,11 @@ export function applyRotateCenterSelectionUI(cur, u) {
     $('ccw-btn').classList.remove('selected');
     setDisp('rotate-buttons', 'flex');
     setDisp('confirm-btn', 'inline-block');
-    clearPredictionGhost();
+    if (gameState.isTutorialMode) {
+      updatePredictionGhost();
+    } else {
+      clearPredictionGhost();
+    }
     viewHooks.showMessage('回転方向（初期値：時計回り）を選択し、確定してください');
   }
 }
@@ -8280,6 +8554,522 @@ export function applyReflectCenterSelectionUI(cur, u) {
   syncActionUiPosition();
   updatePredictionGhost();
   viewHooks.showMessage('対称軸の基準点を確定してください');
+}
+
+// --- チュートリアル専用：赤いネオン枠エフェクト＆吹き出しガイド制御 ---
+const tutorialCardNeonGroup = new THREE.Group();
+tutorialCardNeonGroup.visible = false;
+tutorialCardNeonGroup.renderOrder = 1005;
+uiScene.add(tutorialCardNeonGroup);
+
+const tutorialBoardNeonGroup = new THREE.Group();
+tutorialBoardNeonGroup.visible = false;
+tutorialBoardNeonGroup.renderOrder = 30;
+scene.add(tutorialBoardNeonGroup);
+
+const tutorialHintRingGroup = new THREE.Group();
+tutorialHintRingGroup.visible = false;
+tutorialHintRingGroup.renderOrder = 36;
+scene.add(tutorialHintRingGroup);
+(() => {
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.44, 32), ringMat);
+  innerRing.rotation.x = -PI / 2;
+  const outerRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const outerRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.70, 32), outerRingMat);
+  outerRing.rotation.x = -PI / 2;
+  tutorialHintRingGroup.add(innerRing, outerRing);
+  tutorialHintRingGroup.userData = { innerRing, outerRing, ringMat, outerRingMat };
+})();
+
+export function showTutorialHintRing(x, z) {
+  tutorialHintRingGroup.position.set(x, 0.12, z);
+  tutorialHintRingGroup.visible = true;
+}
+
+export function hideTutorialHintRing() {
+  tutorialHintRingGroup.visible = false;
+}
+
+let tutorialCardNeonRefs = null;
+let tutorialBoardNeonDisposables = [];
+let tutorialBoardNeonRefs = null;
+let tutorialHandNeonBounds = null;
+
+const tutorialGuideState = {
+  type: null, // 'card' | 'panel' | 'hole' | 'dom' | 'hand' | null
+  mesh: null,
+  domElements: [],
+  preferBelow: false,
+  bubbleVisible: false,
+  activatedAtMs: 0,
+};
+
+function ensureTutorialCardNeonRefs() {
+  if (tutorialCardNeonRefs) return tutorialCardNeonRefs;
+  const hw = CARD_WIDTH * 0.5 + 0.08;
+  const hh = CARD_HEIGHT * 0.5 + 0.08;
+  const rectPts = [V2(-hw, -hh), V2(hw, -hh), V2(hw, hh), V2(-hw, hh)];
+  const outerRibbon = createNeonFrameRibbon(rectPts, 0.28, 0, 0xff1744, 0.62);
+  const innerRibbon = createNeonFrameRibbon(rectPts, 0.085, 0, 0xff2e55, 0.98);
+  const echoRibbon = createNeonFrameRibbon(rectPts, 0.095, 0, 0xff5c7c, 0.0);
+  const loopPts = [V3(-hw, -hh, 0.02), V3(hw, -hh, 0.02), V3(hw, hh, 0.02), V3(-hw, hh, 0.02)];
+  const coreGeo = new THREE.BufferGeometry().setFromPoints(loopPts);
+  const coreMat = new THREE.LineBasicMaterial({
+    color: 0xffe0e6,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const coreLoop = new THREE.LineLoop(coreGeo, coreMat);
+  outerRibbon.renderOrder = 1005;
+  innerRibbon.renderOrder = 1006;
+  echoRibbon.renderOrder = 1004;
+  coreLoop.renderOrder = 1007;
+  outerRibbon.material.depthTest = false;
+  innerRibbon.material.depthTest = false;
+  echoRibbon.material.depthTest = false;
+  tutorialCardNeonGroup.add(echoRibbon, outerRibbon, innerRibbon, coreLoop);
+  tutorialCardNeonRefs = { outerRibbon, innerRibbon, echoRibbon, coreLoop };
+  return tutorialCardNeonRefs;
+}
+
+function disposeTutorialBoardNeon() {
+  while (tutorialBoardNeonGroup.children.length > 0) {
+    tutorialBoardNeonGroup.remove(tutorialBoardNeonGroup.children[0]);
+  }
+  while (tutorialBoardNeonDisposables.length > 0) {
+    tutorialBoardNeonDisposables.pop().dispose();
+  }
+  tutorialBoardNeonRefs = null;
+  tutorialBoardNeonGroup.visible = false;
+  tutorialBoardNeonGroup.scale.set(1, 1, 1);
+}
+
+function buildTutorialBoardNeonForMesh(mesh, targetType) {
+  disposeTutorialBoardNeon();
+  if (!mesh || !mesh.visible) return false;
+  const worldVerts = getPanelVertices(mesh);
+  if (!worldVerts || worldVerts.length < 3) return false;
+
+  const cx = worldVerts.reduce((s, v) => s + v.x, 0) / worldVerts.length;
+  const cz = worldVerts.reduce((s, v) => s + v.z, 0) / worldVerts.length;
+  const pts2D = worldVerts.map(v => V2(v.x - cx, v.z - cz));
+  const yElev = targetType === 'panel' ? 0.41 : 0.075;
+
+  tutorialBoardNeonGroup.position.set(cx, 0, cz);
+  const ribbonHolder = new THREE.Group();
+  ribbonHolder.rotation.x = PI / 2;
+
+  const outerRibbon = createNeonFrameRibbon(pts2D, 0.26, yElev - 0.01, 0xff1744, 0.60);
+  const innerRibbon = createNeonFrameRibbon(pts2D, 0.095, yElev, 0xff2e55, 0.98);
+  const echoRibbon = createNeonFrameRibbon(pts2D, 0.085, yElev + 0.005, 0xff6b81, 0.0);
+  [outerRibbon, innerRibbon, echoRibbon].forEach((r, idx) => {
+    r.material.depthTest = false;
+    r.renderOrder = 30 + idx;
+    tutorialBoardNeonDisposables.push(r.geometry, r.material);
+  });
+  ribbonHolder.add(echoRibbon, outerRibbon, innerRibbon);
+
+  const loopPts = worldVerts.map(v => V3(v.x - cx, yElev + 0.015, v.z - cz));
+  const coreGeo = new THREE.BufferGeometry().setFromPoints(loopPts);
+  const coreMat = new THREE.LineBasicMaterial({
+    color: 0xffe4e9,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const coreLoop = new THREE.LineLoop(coreGeo, coreMat);
+  coreLoop.renderOrder = 34;
+  tutorialBoardNeonDisposables.push(coreGeo, coreMat);
+
+  const cornerMat = new THREE.MeshBasicMaterial({
+    color: 0xff4d6d,
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  tutorialBoardNeonDisposables.push(cornerMat);
+
+  const cornerDots = worldVerts.map(v => {
+    const dot = new THREE.Mesh(sharedDotGeo, cornerMat);
+    dot.rotation.x = -PI / 2;
+    dot.position.set(v.x - cx, yElev + 0.02, v.z - cz);
+    dot.scale.setScalar(1.35);
+    dot.renderOrder = 35;
+    tutorialBoardNeonGroup.add(dot);
+    return dot;
+  });
+
+  tutorialBoardNeonGroup.add(ribbonHolder, coreLoop);
+  tutorialBoardNeonGroup.visible = true;
+  tutorialBoardNeonRefs = { outerRibbon, innerRibbon, echoRibbon, coreLoop, cornerDots, cornerMat, worldVerts };
+  return true;
+}
+
+export function setTutorialGuideBubble({
+  text = null,
+  badge = null,
+  isLocked = null,
+  lockLabel = null,
+  lockDurationMs = null,
+  isError = null,
+  visible = null,
+} = {}) {
+  const bubbleEl = $('tutorial-guide-bubble');
+  if (!bubbleEl) return;
+  const textEl = $('tgb-text');
+  const badgeEl = $('tgb-badge');
+  const lockPillEl = $('tgb-lock-pill');
+  const progressBarEl = $('tgb-progress-bar');
+  if (typeof text === 'string' && textEl) textEl.textContent = text;
+  if (typeof badge === 'string' && badgeEl) badgeEl.textContent = badge;
+  if (typeof lockLabel === 'string' && lockPillEl) lockPillEl.textContent = lockLabel;
+  if (typeof isLocked === 'boolean') {
+    bubbleEl.classList.toggle('is-locked', isLocked);
+    if (!isLocked && progressBarEl) {
+      progressBarEl.style.transition = 'none';
+      progressBarEl.style.width = '0%';
+    }
+  }
+  if (progressBarEl && Number.isFinite(lockDurationMs) && lockDurationMs > 0) {
+    progressBarEl.style.transition = 'none';
+    progressBarEl.style.width = '0%';
+    void progressBarEl.offsetWidth;
+    progressBarEl.style.transition = `width ${Math.round(lockDurationMs)}ms linear`;
+    progressBarEl.style.width = '100%';
+  }
+  if (typeof isError === 'boolean') bubbleEl.classList.toggle('is-error', isError);
+  if (typeof visible === 'boolean') {
+    tutorialGuideState.bubbleVisible = visible;
+    if (visible) {
+      bubbleEl.classList.remove('is-visible');
+      void bubbleEl.offsetWidth;
+      bubbleEl.classList.add('is-visible');
+      bubbleEl.setAttribute('aria-hidden', 'false');
+      updateTutorialBubblePosition();
+    } else {
+      bubbleEl.classList.remove('is-visible');
+      bubbleEl.setAttribute('aria-hidden', 'true');
+    }
+  } else if (tutorialGuideState.bubbleVisible) {
+    updateTutorialBubblePosition();
+  }
+}
+
+export function setTutorialGuideTarget({
+  type,
+  mesh = null,
+  element = null,
+  elements = null,
+  preferBelow = false,
+  text = '',
+  badge = 'STEP 1',
+  isLocked = false,
+  lockLabel = '説明中（クリックでスキップ）',
+  lockDurationMs = null,
+  isError = false,
+  spawnBurst = true,
+  showBubble = true,
+} = {}) {
+  tutorialCardNeonGroup.visible = false;
+  tutorialHandNeonBounds = null;
+  disposeTutorialBoardNeon();
+  tutorialGuideState.domElements.forEach(el => el?.classList.remove('tutorial-neon-highlight'));
+
+  const resolvedDomEls = Array.isArray(elements)
+    ? elements.filter(Boolean)
+    : (element ? [element] : []);
+
+  tutorialGuideState.type = type || null;
+  tutorialGuideState.mesh = mesh || null;
+  tutorialGuideState.domElements = resolvedDomEls;
+  tutorialGuideState.preferBelow = Boolean(preferBelow);
+  tutorialGuideState.activatedAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  if (type === 'card' && mesh && gameState.handCards.includes(mesh)) {
+    ensureTutorialCardNeonRefs();
+    tutorialCardNeonGroup.visible = true;
+    if (spawnBurst) {
+      const p = V3(mesh.position.x, mesh.position.y, mesh.position.z + 0.6);
+      spawnParticles(p, 0xff2e55, 34, 0.20, 0.16, uiScene, 0.96, 42);
+      spawnParticles(p, 0xffb3c1, 16, 0.14, 0.12, uiScene, 0.9, 32);
+    }
+  } else if (type === 'hand' && gameState.handCards.length > 0) {
+    ensureTutorialCardNeonRefs();
+    tutorialCardNeonGroup.visible = true;
+    if (spawnBurst) {
+      const midCard = gameState.handCards[Math.floor(gameState.handCards.length / 2)];
+      if (midCard) {
+        const p = V3(midCard.position.x, midCard.position.y, midCard.position.z + 0.6);
+        spawnParticles(p, 0xff2e55, 36, 0.22, 0.18, uiScene, 0.96, 42);
+      }
+    }
+  } else if ((type === 'panel' || type === 'hole') && mesh) {
+    const built = buildTutorialBoardNeonForMesh(mesh, type);
+    if (built && spawnBurst && tutorialBoardNeonRefs?.worldVerts) {
+      spawnEdgeParticles(tutorialBoardNeonRefs.worldVerts, 0xff2e55, 11, 0.095, 0.24, 44, 0.06);
+      spawnEdgeParticles(tutorialBoardNeonRefs.worldVerts, 0xffb3c1, 5, 0.06, 0.16, 32, 0.05);
+    }
+  } else if (type === 'dom' && resolvedDomEls.length > 0) {
+    resolvedDomEls.forEach(el => {
+      el.classList.add('tutorial-neon-highlight');
+      if (spawnBurst) {
+        const p = getElementUiWorldPos(el, 6);
+        spawnParticles(p, 0xff2e55, 24, 0.18, 0.15, uiScene, 0.96, 40);
+      }
+    });
+  }
+
+  setTutorialGuideBubble({
+    text,
+    badge,
+    isLocked,
+    lockLabel,
+    lockDurationMs,
+    isError,
+    visible: Boolean(showBubble && text),
+  });
+}
+
+export function clearTutorialGuide() {
+  tutorialCardNeonGroup.visible = false;
+  tutorialHandNeonBounds = null;
+  disposeTutorialBoardNeon();
+  hideTutorialHintRing();
+  tutorialGuideState.domElements.forEach(el => el?.classList.remove('tutorial-neon-highlight'));
+  tutorialGuideState.type = null;
+  tutorialGuideState.mesh = null;
+  tutorialGuideState.domElements = [];
+  tutorialGuideState.preferBelow = false;
+  tutorialGuideState.bubbleVisible = false;
+  const bubbleEl = $('tutorial-guide-bubble');
+  if (bubbleEl) {
+    bubbleEl.classList.remove('is-visible', 'is-locked', 'is-error', 'is-below');
+    bubbleEl.setAttribute('aria-hidden', 'true');
+  }
+  const progressBarEl = $('tgb-progress-bar');
+  if (progressBarEl) {
+    progressBarEl.style.transition = 'none';
+    progressBarEl.style.width = '0%';
+  }
+}
+
+export function updateTutorialBubblePosition() {
+  const bubbleEl = $('tutorial-guide-bubble');
+  if (!bubbleEl || !tutorialGuideState.bubbleVisible) return;
+  if (!tutorialGuideState.mesh && tutorialGuideState.domElements.length === 0 && tutorialGuideState.type !== 'hand') return;
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const w = window.innerWidth || 1280;
+  const h = window.innerHeight || 720;
+
+  if (tutorialGuideState.type === 'card') {
+    const card = tutorialGuideState.mesh;
+    if (!card || !gameState.handCards.includes(card)) return;
+    card.updateMatrixWorld();
+    const hw = CARD_WIDTH * 0.5;
+    const hh = CARD_HEIGHT * 0.5;
+    const zf = CARD_DEPTH * 0.5 + 0.02;
+    [V3(-hw, -hh, zf), V3(hw, -hh, zf), V3(hw, hh, zf), V3(-hw, hh, zf)].forEach(lp => {
+      const p = lp.applyMatrix4(card.matrixWorld).project(uiCamera);
+      const sx = (p.x + 1) * 0.5 * w;
+      const sy = (1 - p.y) * 0.5 * h;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    });
+  } else if (tutorialGuideState.type === 'hand') {
+    if (!gameState.handCards.length) return;
+    const hw = CARD_WIDTH * 0.5;
+    const hh = CARD_HEIGHT * 0.5;
+    const zf = CARD_DEPTH * 0.5 + 0.02;
+    gameState.handCards.forEach(card => {
+      card.updateMatrixWorld();
+      [V3(-hw, -hh, zf), V3(hw, -hh, zf), V3(hw, hh, zf), V3(-hw, hh, zf)].forEach(lp => {
+        const p = lp.applyMatrix4(card.matrixWorld).project(uiCamera);
+        const sx = (p.x + 1) * 0.5 * w;
+        const sy = (1 - p.y) * 0.5 * h;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+      });
+    });
+  } else if (tutorialGuideState.type === 'panel' || tutorialGuideState.type === 'hole') {
+    if (!tutorialGuideState.mesh?.visible) return;
+    camera.updateMatrixWorld();
+    const verts = getPanelVertices(tutorialGuideState.mesh);
+    if (!verts.length) return;
+    verts.forEach(v => {
+      const p = v.clone().project(camera);
+      const sx = (p.x + 1) * 0.5 * w;
+      const sy = (1 - p.y) * 0.5 * h;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    });
+  } else if (tutorialGuideState.type === 'dom') {
+    const visibleEls = tutorialGuideState.domElements.filter(el => el && el.style.display !== 'none');
+    if (visibleEls.length === 0) return;
+    visibleEls.forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      if (r.left < minX) minX = r.left;
+      if (r.right > maxX) maxX = r.right;
+      if (r.top < minY) minY = r.top;
+      if (r.bottom > maxY) maxY = r.bottom;
+    });
+  } else {
+    return;
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return;
+
+  const anchorX = (minX + maxX) * 0.5;
+  const br = bubbleEl.getBoundingClientRect();
+  const bw = br.width || 240;
+  const bh = br.height || 74;
+
+  const canFitAbove = (minY - bh - 18) >= 74;
+  const canFitBelow = (maxY + 18 + bh) <= (h - 14);
+  const placeBelow = tutorialGuideState.preferBelow
+    ? (canFitBelow || !canFitAbove)
+    : !canFitAbove;
+  bubbleEl.classList.toggle('is-below', placeBelow);
+  const topY = placeBelow
+    ? min(h - bh - 14, maxY + 18)
+    : max(74, minY - bh - 16);
+
+  let maxRight = w - 12;
+  const dialogEl = $('tutorial-dialog');
+  if (dialogEl && dialogEl.style.display !== 'none') {
+    const dr = dialogEl.getBoundingClientRect();
+    const overlapsVert = topY < dr.bottom && (topY + bh) > dr.top;
+    if (overlapsVert && dr.left > bw + 36) {
+      maxRight = min(maxRight, dr.left - 12);
+    }
+  }
+
+  const idealLeft = anchorX - bw * 0.5;
+  const clampedLeft = max(12, min(maxRight - bw, idealLeft));
+  const maxArrowShift = max(0, bw * 0.5 - 22);
+  const arrowOffset = max(-maxArrowShift, min(maxArrowShift, anchorX - (clampedLeft + bw * 0.5)));
+
+  bubbleEl.style.left = `${round(clampedLeft)}px`;
+  bubbleEl.style.top = `${round(topY)}px`;
+  bubbleEl.style.setProperty('--arrow-offset', `${round(arrowOffset)}px`);
+}
+
+function updateTutorialGuideFrame(liteActive) {
+  if (tutorialHintRingGroup.visible && tutorialHintRingGroup.userData) {
+    const { innerRing, outerRing, ringMat, outerRingMat } = tutorialHintRingGroup.userData;
+    const p = 0.5 + 0.5 * M.sin(gameState.clock * 6.0);
+    innerRing.scale.setScalar(0.95 + 0.16 * p);
+    outerRing.scale.setScalar(1.0 + 0.28 * (1 - p));
+    ringMat.opacity = 0.65 + 0.35 * p;
+    outerRingMat.opacity = 0.45 + 0.40 * (1 - p);
+  }
+  if (!tutorialGuideState.type || (!tutorialGuideState.mesh && tutorialGuideState.domElements.length === 0 && tutorialGuideState.type !== 'hand')) return;
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const elapsed = max(0, nowMs - tutorialGuideState.activatedAtMs);
+  const lockInT = min(1, elapsed / 260);
+  const lockInScale = 1 + 0.32 * M.pow(1 - lockInT, 3);
+  const pulse = 0.5 + 0.5 * M.sin(gameState.clock * 5.2);
+  const echoT = (elapsed % 1100) / 1100;
+  const echoEase = 1 - M.pow(1 - echoT, 2.2);
+
+  if (tutorialGuideState.type === 'card') {
+    const card = tutorialGuideState.mesh;
+    if (!gameState.handCards.includes(card) || !tutorialCardNeonRefs) {
+      tutorialCardNeonGroup.visible = false;
+      return;
+    }
+    tutorialCardNeonGroup.visible = true;
+    tutorialCardNeonGroup.position.copy(card.position);
+    tutorialCardNeonGroup.rotation.copy(card.rotation);
+    tutorialCardNeonGroup.translateZ(CARD_DEPTH * 0.5 + 0.09);
+    const pulseScale = lockInScale * (1 + (liteActive ? 0.01 : 0.018 * pulse));
+    tutorialCardNeonGroup.scale.set(
+      card.scale.x * pulseScale,
+      card.scale.y * pulseScale,
+      card.scale.z
+    );
+    tutorialCardNeonRefs.outerRibbon.material.opacity = 0.45 + 0.42 * pulse;
+    tutorialCardNeonRefs.innerRibbon.material.opacity = 0.78 + 0.22 * pulse;
+    tutorialCardNeonRefs.echoRibbon.scale.setScalar(1 + echoEase * 0.14);
+    tutorialCardNeonRefs.echoRibbon.material.opacity = (1 - echoT) * 0.65;
+  } else if (tutorialGuideState.type === 'hand') {
+    if (!gameState.handCards.length || !tutorialCardNeonRefs) {
+      tutorialCardNeonGroup.visible = false;
+      return;
+    }
+    let minCx = Infinity, maxCx = -Infinity, minCy = Infinity, maxCy = -Infinity, maxCz = -Infinity;
+    gameState.handCards.forEach(c => {
+      const hw = (CARD_WIDTH * c.scale.x) * 0.5;
+      const hh = (CARD_HEIGHT * c.scale.y) * 0.5;
+      if (c.position.x - hw < minCx) minCx = c.position.x - hw;
+      if (c.position.x + hw > maxCx) maxCx = c.position.x + hw;
+      if (c.position.y - hh < minCy) minCy = c.position.y - hh;
+      if (c.position.y + hh > maxCy) maxCy = c.position.y + hh;
+      if (c.position.z > maxCz) maxCz = c.position.z;
+    });
+    const spanW = max(CARD_WIDTH, maxCx - minCx + 0.4);
+    const spanH = max(CARD_HEIGHT, maxCy - minCy + 0.3);
+    tutorialCardNeonGroup.visible = true;
+    tutorialCardNeonGroup.position.set((minCx + maxCx) * 0.5, (minCy + maxCy) * 0.5, maxCz + CARD_DEPTH * 0.5 + 0.15);
+    tutorialCardNeonGroup.rotation.set(0, 0, 0);
+    const pulseScale = lockInScale * (1 + (liteActive ? 0.008 : 0.014 * pulse));
+    tutorialCardNeonGroup.scale.set(
+      (spanW / (CARD_WIDTH + 0.16)) * pulseScale,
+      (spanH / (CARD_HEIGHT + 0.16)) * pulseScale,
+      1
+    );
+    tutorialCardNeonRefs.outerRibbon.material.opacity = 0.45 + 0.42 * pulse;
+    tutorialCardNeonRefs.innerRibbon.material.opacity = 0.78 + 0.22 * pulse;
+    tutorialCardNeonRefs.echoRibbon.scale.setScalar(1 + echoEase * 0.08);
+    tutorialCardNeonRefs.echoRibbon.material.opacity = (1 - echoT) * 0.55;
+  } else if (tutorialGuideState.type === 'panel' || tutorialGuideState.type === 'hole') {
+    const mesh = tutorialGuideState.mesh;
+    if (!mesh.visible || !tutorialBoardNeonRefs) {
+      tutorialBoardNeonGroup.visible = false;
+      return;
+    }
+    tutorialBoardNeonGroup.visible = true;
+    const pulseScale = lockInScale * (1 + (liteActive ? 0.01 : 0.02 * pulse));
+    tutorialBoardNeonGroup.scale.set(pulseScale, 1, pulseScale);
+    tutorialBoardNeonRefs.outerRibbon.material.opacity = 0.45 + 0.40 * pulse;
+    tutorialBoardNeonRefs.innerRibbon.material.opacity = 0.78 + 0.22 * pulse;
+    tutorialBoardNeonRefs.echoRibbon.scale.setScalar(1 + echoEase * 0.18);
+    tutorialBoardNeonRefs.echoRibbon.material.opacity = (1 - echoT) * 0.62;
+    tutorialBoardNeonRefs.cornerMat.opacity = 0.72 + 0.28 * pulse;
+  }
+  if (tutorialGuideState.bubbleVisible) {
+    updateTutorialBubblePosition();
+  }
 }
 
 let prevIsTitleFrame = null;
@@ -8322,14 +9112,27 @@ export function renderBattleFrame() {
     (gameState.supplyCapsuleMeshes || []).forEach(cap => {
       updateSupplyCapsuleIdleAnimation(cap, gameState.clock);
     });
-    if (!liteActive) {
-      const pulse = 0.78 + M.sin(gameState.clock * 2.25) * 0.2;
-      gameState.holeMeshes.forEach((h, i) => {
-        if (h.visible && h.userData?.outerRibbon) {
-          h.userData.outerRibbon.material.opacity = pulse;
-          h.userData.innerRibbon.material.opacity = 0.4 + M.sin(gameState.clock * 2.25 + 1.0 + i) * 0.18;
+    const holePulse = 0.78 + M.sin(gameState.clock * 2.25) * 0.2;
+    gameState.holeMeshes.forEach((h, i) => {
+      if (h.visible && h.userData?.outerRibbon) {
+        const isSnapped = Boolean(gameState.isTutorialMode && h === tutorialMatchedHole);
+        if (isSnapped) {
+          const snapPulse = 0.5 + 0.5 * M.sin(gameState.clock * 10);
+          h.userData.outerRibbon.material.color.setHex(0xb7ffdd);
+          h.userData.innerRibbon.material.color.setHex(0xffffff);
+          h.userData.outerRibbon.material.opacity = 0.9 + 0.1 * snapPulse;
+          h.userData.innerRibbon.material.opacity = 0.75 + 0.25 * snapPulse;
+        } else {
+          h.userData.outerRibbon.material.color.setHex(0x00ffaa);
+          h.userData.innerRibbon.material.color.setHex(0x00d2d3);
+          if (!liteActive) {
+            h.userData.outerRibbon.material.opacity = holePulse;
+            h.userData.innerRibbon.material.opacity = 0.4 + M.sin(gameState.clock * 2.25 + 1.0 + i) * 0.18;
+          }
         }
-      });
+      }
+    });
+    if (!liteActive) {
       if (vertexMarkersGroup.visible) {
         const s = 1.0 + M.sin(gameState.clock * 8) * 0.25;
         vertexMarkersGroup.children.forEach(m => m.scale.set(s, s, 1));
@@ -8502,6 +9305,7 @@ export function renderBattleFrame() {
     });
   }
   if (gameState.active3dKw) update3dKwTooltipPosition();
+  updateTutorialGuideFrame(liteActive);
   renderer.clear();
   if (liteActive) {
     renderer.render(scene, camera);

@@ -32,6 +32,8 @@ import {
   playErrorSound,
   playStageClearFanfare,
   playGameOverSequenceSE,
+  playHoleInSound,
+  playComboHoleInSound,
   playBossImpactExplosionSound,
   playCreditCountUpSound,
   playSkillAcquireSound,
@@ -304,6 +306,11 @@ import {
   applyRotateCenterSelectionUI,
   applyReflectCenterSelectionUI,
   playBoardShatterEffect,
+  spawnBossComboEffect,
+  spawnBossDamageBeamEffect,
+  getBossComboTuning,
+  setBossComboTuning,
+  resetBossComboTuning,
   playBossSpawnEffect,
   waitForAllBossBeams,
   cancelAllBossDamageBeams,
@@ -317,6 +324,11 @@ import {
   prepareReward3dStage,
   leaveReward3dStage,
   playRewardBoxUnlockEffect,
+  setTutorialGuideTarget,
+  setTutorialGuideBubble,
+  clearTutorialGuide,
+  showTutorialHintRing,
+  hideTutorialHintRing,
 } from './battle-view.js';
 
 const $ = id => document.getElementById(id);
@@ -335,6 +347,7 @@ let pendingBattleTempCards = [];
 let tempCardVisualBatchScheduled = false;
 let tempCardVisualChain = Promise.resolve();
 let bossDisplayHP = null;
+let debugBossInvincible = false;
 
 function getCurrentAvailableCardPool() {
   const effectiveProfile = (isFreeplayModeActive() || gameState.freePlayRun)
@@ -910,10 +923,25 @@ $('clear-screen')?.addEventListener('click', e => {
   activeClearSkipHandler?.(e);
 });
 
+let tutorialWaitAdvanceFn = null;
+let tutorialStep4TourTimer = null;
+let tutorialSeenBoardGuides = {};
+
+function clearTutorialStep4TourTimer() {
+  if (tutorialStep4TourTimer !== null) {
+    clearInterval(tutorialStep4TourTimer);
+    tutorialStep4TourTimer = null;
+  }
+}
+
 function clearStageTimers(options = {}) {
   const preserveClearEffects = Boolean(options?.preserveClearEffects);
   gameState.stageGeneration++;
   gameState.isGameOverTransitioning = false;
+  tutorialWaitAdvanceFn = null;
+  clearTutorialStep4TourTimer();
+  setTutorialInputLocked(false);
+  if (!preserveClearEffects) clearTutorialGuide();
   activeClearSkipHandler = null;
   clearAutoEndTurnTimer();
   gameState.stageTransitionTimers.forEach(id => clearTimeout(id));
@@ -1146,8 +1174,16 @@ function showStageClear() {
     syncSupplyCapsulesFromState([]);
     if (gameState.isTutorialMode) {
       gameState.tutorialStep++;
+      gameState.tutorialStepFailCount = 0;
       setupTutorialStep();
     } else if (gameState.isBossStage) {
+      if (isSimPracticeRun()) {
+        clearHandCards();
+        resetTargetingUI();
+        gameState.currentStageIdx = 0;
+        returnToHomeMenu({ bgmOptions: { fadeOutMs: 1200, fadeInMs: 800 } });
+        return;
+      }
       playBgm('result', { fadeMs: 0 });
       const runResult = finalizeRunAndRecordResult(true);
       const reachedFloor = gameState.currentMapFloor || mapCore.totalFloors || 12;
@@ -1472,7 +1508,8 @@ function showGameOver(options = {}) {
     }
   }
 
-  const shouldOpenResult = !gameState.isTutorialMode;
+  const isSimMode = isSimPracticeRun();
+  const shouldOpenResult = !gameState.isTutorialMode && !isSimMode;
   const defeatContext = shouldOpenResult ? buildDefeatResultContext() : null;
   const resolvedReason = reason || (abortedByPlayer ? '作戦放棄（リタイア）' : 'HP 0（作戦失敗）');
 
@@ -1511,6 +1548,8 @@ function showGameOver(options = {}) {
     gameState.isGameOverTransitioning = false;
     if (shouldOpenResult) {
       transitionToDefeatResultScreen(defeatContext, resolvedReason);
+    } else if (isSimMode) {
+      returnToHomeMenu();
     } else {
       showMessage('HPが0になりました。左上のメニューからリトライしてください', true);
     }
@@ -1622,6 +1661,10 @@ function showGameOver(options = {}) {
             stopGameOverOverlayEffect();
           },
         });
+      } else if (isSimMode) {
+        gameState.isGameOverTransitioning = false;
+        returnToHomeMenu();
+        stopGameOverOverlayEffect();
       } else {
         stopGameOverOverlayEffect();
         gameState.isGameOverTransitioning = false;
@@ -1763,6 +1806,7 @@ function startNewRunFromBriefing(config) {
   if (!config.freeplay && config.difficulty >= 1) {
     currentProfile = saveProfileToStorage({
       ...currentProfile,
+      pendingBonusCr: 0,
       lastLoadout: {
         difficulty: config.difficulty,
         activeUpgradeIds: [...validUpgradeIds],
@@ -2098,7 +2142,26 @@ $('btn-sys-retire')?.addEventListener('click', () => {
     returnToTitle();
     return;
   }
+  if (isSimPracticeRun()) {
+    setDisp('confirm-sim-abort-modal', 'flex');
+    return;
+  }
   setDisp('confirm-retire-modal', 'flex');
+});
+$('confirm-sim-abort-cancel')?.addEventListener('click', () => {
+  playClickSound();
+  setDisp('confirm-sim-abort-modal', 'none');
+});
+$('confirm-sim-abort-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('confirm-sim-abort-modal')) {
+    playClickSound();
+    setDisp('confirm-sim-abort-modal', 'none');
+  }
+});
+$('confirm-sim-abort-ok')?.addEventListener('click', () => {
+  playSelectSound();
+  setDisp('confirm-sim-abort-modal', 'none');
+  returnToHomeMenu();
 });
 $('confirm-retire-cancel')?.addEventListener('click', () => {
   playClickSound();
@@ -2257,6 +2320,9 @@ function startGame() {
 function returnToTitle(options = {}) {
   const { skipBgm = false } = options || {};
   closeMapPeekOverlay({ silent: true });
+  gameState.isTutorialMode = false;
+  gameState.tutorialStepFailCount = 0;
+  tutorialSeenBoardGuides = {};
   gameState.isBossStage = false;
   gameState.isMapMode = false;
   gameState.currentMapNodeId = null;
@@ -2280,10 +2346,14 @@ function returnToTitle(options = {}) {
   closeMetaScreens();
   updateBossHUD();
   clearStageTimers();
+  stopGameOverOverlayEffect();
+  gameState.isGameOverTransitioning = false;
   stopAllLoopSE();
   clearBoardMeshes();
   clearHandCards();
   closeAllOverlays();
+  setTutorialInputLocked(false);
+  clearTutorialGuide();
   resetTargetingUI();
   hideEuclidCommBox();
   gameState.currentPhase = PHASE.TITLE;
@@ -2293,6 +2363,15 @@ function returnToTitle(options = {}) {
   setDisp('tutorial-dialog', 'none');
   setupTitleBackdrop();
   if (!skipBgm) playBgm('title');
+}
+
+function isSimPracticeRun() {
+  return !gameState.isTutorialMode && Number(gameState.runDifficulty ?? 1) === 0;
+}
+
+function returnToHomeMenu(options = {}) {
+  returnToTitle({ skipBgm: true });
+  openHomeScreen(options);
 }
 
 function formatStageHeaderLabel(stage) {
@@ -2427,6 +2506,8 @@ function loadStage(stageIdx, isRetry = false, options = {}) {
   setBattleHudVisible(true);
   window.dispatchEvent(new Event('resize'));
   clearStageTimers();
+  stopGameOverOverlayEffect();
+  gameState.isGameOverTransitioning = false;
   stopAllLoopSE();
   clearBoardMeshes();
   resetTargetingUI();
@@ -2640,6 +2721,8 @@ function startTutorial() {
   clearStageTimers();
   gameState.isTutorialMode = true;
   gameState.tutorialStep = 1;
+  gameState.tutorialStepFailCount = 0;
+  tutorialSeenBoardGuides = {};
   gameState.specialFloors = [];
   gameState.supplyCapsules = [];
   gameState.supplyCapsuleSeq = 0;
@@ -2675,7 +2758,7 @@ function startTutorial() {
 
 function generateTutorialStage(step) {
   clearBoardMeshes();
-  const posP = step === 1 ? { x: -2, z: 2 } : step === 2 ? { x: 0, z: -2 } : { x: -6, z: -1 };
+  const posP = step === 1 ? { x: -2, z: 2 } : step === 2 ? { x: -5, z: 2 } : { x: -6, z: -1 };
   const posH = step === 1 ? { x: 1, z: 4 } : posP;
   const { pMesh, hMesh } = createPanelAndHole(getShapePoints('TRI_ISO'), posP, 0, posH, 0, false, 'tutorial_panel');
   if (step === 2 || step === 3) {
@@ -2697,10 +2780,366 @@ function generateTutorialStage(step) {
   }
 }
 
+function setTutorialInputLocked(locked) {
+  const isLocked = Boolean(locked);
+  gameState.tutorialInputLocked = isLocked;
+  $('ui-layer')?.classList.toggle('tutorial-input-locked', isLocked);
+  if (typeof controls !== 'undefined' && controls) {
+    controls.enabled = !isLocked && !gameState.isDraggingPanel;
+  }
+  setTutorialGuideBubble({ isLocked });
+}
+
+const TUTORIAL_STEP_GUIDES = {
+  1: {
+    badge: 'STEP 1',
+    cardText: 'カードを選択',
+    cardMessage: '赤い枠のカードを選択してください',
+    panelText: '頂点をドラッグして',
+    panelMessage: '赤い枠の図形の頂点（光る点）をドラッグしてください',
+    holeText: 'このワクにはまるように重ねてください',
+    holeHintText: 'ヒント：右に3マス・下に2マス（合計5マス）動かして重ねよう',
+    holeMessage: '赤い枠の穴にはまるように重ねてください',
+    confirmText: '移動を確定させてください',
+    confirmMessage: '赤い枠の確定パネルから「この移動で確定する」を押してください',
+  },
+  2: {
+    badge: 'STEP 2',
+    cardText: 'カードを選択',
+    cardMessage: '赤い枠のカードを選択してください',
+    panelText: '回転の中心となる格子点をクリック',
+    panelMessage: '赤い枠の図形を回す中心（格子点）をクリックしてください',
+    holeText: 'このワクにはまるように回転させてください',
+    holeHintText: 'ヒント：中央の青い丸 (0, 0) をクリックして -90° で確定しよう',
+    holeMessage: '赤い枠の穴にはまる回転中心を選んでください',
+    hintGrid: [0, 0],
+    confirmText: '回転方向を選んで移動を確定させてください',
+    confirmSingleDirText: '移動を確定させてください',
+    confirmMessage: '赤い枠の確定パネルから回転方向を選び「この移動で確定する」を押してください',
+  },
+  3: {
+    badge: 'STEP 3',
+    cardText: 'カードを選択',
+    cardMessage: '赤い枠のカードを選択してください',
+    panelText: '対称軸（縦線）を通る格子点をクリック',
+    panelMessage: '赤い枠の図形を裏返す対称軸（格子点）をクリックしてください',
+    holeText: 'このワクにはまるように裏返してください',
+    holeHintText: 'ヒント：中央の青い縦線 (x = 0) 上の格子点をクリックしよう',
+    holeMessage: '赤い枠の穴にはまる対称軸の位置を選んでください',
+    hintGrid: [0, -1],
+    confirmText: '移動を確定させてください',
+    confirmMessage: '赤い枠の確定パネルから「この移動で確定する」を押してください',
+  },
+};
+
+function getTutorialStepHoleGuideText(step) {
+  const guide = TUTORIAL_STEP_GUIDES[step];
+  if (!guide) return '';
+  return (gameState.tutorialStepFailCount >= 2 && guide.holeHintText) ? guide.holeHintText : guide.holeText;
+}
+
+function applyTutorialStepHintRing(step) {
+  const guide = TUTORIAL_STEP_GUIDES[step];
+  if (gameState.tutorialStepFailCount >= 2 && Array.isArray(guide?.hintGrid)) {
+    showTutorialHintRing(guide.hintGrid[0], guide.hintGrid[1]);
+  } else {
+    hideTutorialHintRing();
+  }
+}
+
+function startTutorialCardGuide(step = gameState.tutorialStep, { skipWait = false } = {}) {
+  const guide = TUTORIAL_STEP_GUIDES[step];
+  if (!gameState.isTutorialMode || !guide || gameState.tutorialStep !== step) return;
+  const cardMesh = gameState.handCards[0];
+  if (!cardMesh) return;
+  const gen = gameState.stageGeneration;
+  const isRepeat = gameState.tutorialStepFailCount > 0 || Boolean(tutorialSeenBoardGuides[step]);
+  if (skipWait) {
+    tutorialWaitAdvanceFn = null;
+    setTutorialInputLocked(false);
+    setTutorialGuideTarget({
+      type: 'card',
+      mesh: cardMesh,
+      text: guide.cardText,
+      badge: guide.badge,
+      isLocked: false,
+      spawnBurst: true,
+    });
+    showMessage(guide.cardMessage);
+    return;
+  }
+  const waitMs = isRepeat ? 320 : 900;
+  let activeToken = 0;
+  const unlock = () => {
+    activeToken++;
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+    tutorialWaitAdvanceFn = null;
+    setTutorialInputLocked(false);
+  };
+  setTutorialInputLocked(true);
+  playSubmarinePingSound();
+  setTutorialGuideTarget({
+    type: 'card',
+    mesh: cardMesh,
+    text: guide.cardText,
+    badge: guide.badge,
+    isLocked: true,
+    lockDurationMs: waitMs,
+    spawnBurst: true,
+  });
+  showMessage(guide.cardMessage);
+  tutorialWaitAdvanceFn = unlock;
+  const myToken = ++activeToken;
+  scheduleStageTimer(() => {
+    if (myToken !== activeToken) return;
+    unlock();
+  }, waitMs);
+}
+
+function startTutorialBoardGuide(step = gameState.tutorialStep) {
+  const guide = TUTORIAL_STEP_GUIDES[step];
+  if (!gameState.isTutorialMode || !guide || gameState.tutorialStep !== step) return;
+  const pMesh = gameState.selectedPanel;
+  const hMesh = gameState.holeMeshes.find(h => h && h.visible);
+  if (!pMesh || !hMesh) return;
+  const gen = gameState.stageGeneration;
+  const isRepeat = gameState.tutorialStepFailCount > 0 || Boolean(tutorialSeenBoardGuides[step]);
+  const panelWaitMs = isRepeat ? 550 : 1800;
+  const holeWaitMs = isRepeat ? 550 : 1500;
+  let activeToken = 0;
+
+  clearTutorialGuide();
+  setTutorialInputLocked(true);
+
+  const finishGuide = () => {
+    activeToken++;
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+    tutorialWaitAdvanceFn = null;
+    setTutorialInputLocked(false);
+    applyTutorialStepHintRing(step);
+  };
+
+  const showHolePhase = () => {
+    const token = ++activeToken;
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+    tutorialSeenBoardGuides[step] = true;
+    playSubmarinePingSound();
+    setTutorialGuideTarget({
+      type: 'hole',
+      mesh: hMesh,
+      text: getTutorialStepHoleGuideText(step),
+      badge: gameState.tutorialStepFailCount >= 2 ? `${guide.badge} HINT` : guide.badge,
+      isLocked: true,
+      lockDurationMs: holeWaitMs,
+      spawnBurst: true,
+    });
+    showMessage(guide.holeMessage);
+    tutorialWaitAdvanceFn = finishGuide;
+    scheduleStageTimer(() => {
+      if (token !== activeToken) return;
+      finishGuide();
+    }, holeWaitMs);
+  };
+
+  const showPanelPhase = () => {
+    const token = ++activeToken;
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+    playSubmarinePingSound();
+    setTutorialGuideTarget({
+      type: 'panel',
+      mesh: pMesh,
+      text: guide.panelText,
+      badge: guide.badge,
+      isLocked: true,
+      lockDurationMs: panelWaitMs,
+      spawnBurst: true,
+    });
+    showMessage(guide.panelMessage);
+    tutorialWaitAdvanceFn = showHolePhase;
+    scheduleStageTimer(() => {
+      if (token !== activeToken) return;
+      showHolePhase();
+    }, panelWaitMs);
+  };
+
+  const introToken = ++activeToken;
+  tutorialWaitAdvanceFn = showPanelPhase;
+  scheduleStageTimer(() => {
+    if (introToken !== activeToken) return;
+    showPanelPhase();
+  }, isRepeat ? 140 : 240);
+}
+
+function startTutorialConfirmGuide(step = gameState.tutorialStep, { skipWait = false, customText = null } = {}) {
+  const guide = TUTORIAL_STEP_GUIDES[step];
+  if (!gameState.isTutorialMode || !guide || gameState.tutorialStep !== step) return;
+  const actionUi = $('action-ui');
+  if (!actionUi || actionUi.style.display === 'none') return;
+  const text = customText || guide.confirmText;
+  const gen = gameState.stageGeneration;
+  const isRepeat = gameState.tutorialStepFailCount > 0;
+  clearTutorialGuide();
+  if (skipWait) {
+    tutorialWaitAdvanceFn = null;
+    setTutorialInputLocked(false);
+    setTutorialGuideTarget({
+      type: 'dom',
+      element: actionUi,
+      preferBelow: true,
+      text,
+      badge: guide.badge,
+      isLocked: false,
+      spawnBurst: true,
+    });
+    showMessage(guide.confirmMessage);
+    return;
+  }
+  const waitMs = isRepeat ? 300 : 750;
+  let activeToken = 0;
+  const unlock = () => {
+    activeToken++;
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+    tutorialWaitAdvanceFn = null;
+    setTutorialInputLocked(false);
+  };
+  setTutorialInputLocked(true);
+  playSubmarinePingSound();
+  setTutorialGuideTarget({
+    type: 'dom',
+    element: actionUi,
+    preferBelow: true,
+    text,
+    badge: guide.badge,
+    isLocked: true,
+    lockDurationMs: waitMs,
+    spawnBurst: true,
+  });
+  showMessage(guide.confirmMessage);
+  tutorialWaitAdvanceFn = unlock;
+  const myToken = ++activeToken;
+  scheduleStageTimer(() => {
+    if (myToken !== activeToken) return;
+    unlock();
+  }, waitMs);
+}
+
+function triggerTutorialAutoRetry({ mode = 'step', reason = '失敗しました！自動でやり直します…', targetMesh = null } = {}) {
+  if (!gameState.isTutorialMode) return;
+  const gen = gameState.stageGeneration;
+  const step = gameState.tutorialStep;
+  gameState.tutorialStepFailCount = (gameState.tutorialStepFailCount || 0) + 1;
+  tutorialWaitAdvanceFn = null;
+  setTutorialInputLocked(true);
+  playErrorSound();
+  showMessage(reason, true);
+  if (targetMesh) animateShake(targetMesh);
+
+  if (mode === 'drag' && step === 1) {
+    const hMesh = gameState.holeMeshes.find(h => h && h.visible);
+    if (hMesh) {
+      setTutorialGuideTarget({
+        type: 'hole',
+        mesh: hMesh,
+        text: '距離が違います！自動でやり直します…',
+        badge: 'RETRY',
+        isLocked: true,
+        lockLabel: 'やり直し中...',
+        lockDurationMs: 1150,
+        isError: true,
+        spawnBurst: false,
+      });
+    }
+    scheduleStageTimer(() => {
+      if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+      setTutorialInputLocked(false);
+      if (hMesh) {
+        setTutorialGuideTarget({
+          type: 'hole',
+          mesh: hMesh,
+          text: getTutorialStepHoleGuideText(step),
+          badge: gameState.tutorialStepFailCount >= 2 ? 'STEP 1 HINT' : 'STEP 1',
+          isLocked: false,
+          isError: false,
+          spawnBurst: true,
+        });
+      }
+      showMessage('縦横合計5マスになるように頂点をドラッグしてください');
+    }, 1150);
+    return;
+  }
+
+  clearTutorialGuide();
+  scheduleStageTimer(() => {
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== step) return;
+    setupTutorialStep();
+  }, 1250);
+}
+
+const STEP4_HUD_HIGHLIGHTS = [
+  {
+    key: 'hand',
+    buildTarget: () => ({
+      type: 'hand',
+      text: '手札（最初5枚／毎ターン+1枚）',
+      badge: 'STEP 4',
+    }),
+  },
+  {
+    key: 'energy',
+    buildTarget: () => ({
+      type: 'dom',
+      element: $('energy-hud'),
+      text: 'カード使用にエナジーを消費',
+      badge: 'STEP 4',
+    }),
+  },
+  {
+    key: 'turn_hp',
+    buildTarget: () => ({
+      type: 'dom',
+      elements: [$('turn-display'), $('hp-display')],
+      preferBelow: true,
+      text: '規定ターン超過でHP-1／HP 0で敗北',
+      badge: 'STEP 4',
+    }),
+  },
+];
+
+function focusStep4HudHighlight(idx) {
+  if (!gameState.isTutorialMode || gameState.tutorialStep !== 4) return;
+  const spec = STEP4_HUD_HIGHLIGHTS[idx % STEP4_HUD_HIGHLIGHTS.length];
+  if (!spec) return;
+  document.querySelectorAll('.tut-step4-item').forEach(el => {
+    el.classList.toggle('is-active', el.dataset.tutHud === spec.key);
+  });
+  setTutorialGuideTarget({
+    ...spec.buildTarget(),
+    isLocked: false,
+    spawnBurst: true,
+  });
+}
+
+function startStep4HudTour() {
+  clearTutorialStep4TourTimer();
+  const gen = gameState.stageGeneration;
+  let idx = 0;
+  focusStep4HudHighlight(idx);
+  tutorialStep4TourTimer = setInterval(() => {
+    if (gen !== gameState.stageGeneration || !gameState.isTutorialMode || gameState.tutorialStep !== 4) {
+      clearTutorialStep4TourTimer();
+      return;
+    }
+    idx = (idx + 1) % STEP4_HUD_HIGHLIGHTS.length;
+    focusStep4HudHighlight(idx);
+  }, 2600);
+}
+
 function setupTutorialStep() {
   clearStageTimers();
   clearHandCards();
   resetTargetingUI();
+  setTutorialInputLocked(false);
+  clearTutorialGuide();
   $('pass-btn').disabled = false;
   const titleEl = $('tutorial-title'), textEl = $('tutorial-text'), stepEl = $('tutorial-step-indicator');
   if (gameState.tutorialStep >= 1 && gameState.tutorialStep <= 3) {
@@ -2710,7 +3149,7 @@ function setupTutorialStep() {
   const steps = {
     1: [
       `${getIconSVG('tutorial', 'inline-ui-icon')}STEP 1: 平行移動してみよう`,
-      '手札の<b>【平行移動(距離:5)】</b>カードを使って図形を動かしてみましょう。<br><br>1. カードをクリックして選択<br>2. 図形の<b>頂点（光る点）</b>をドラッグ<br>3. マンハッタン距離（縦横の移動マスの合計）が「5」になるように緑の枠に重ねて確定します。',
+      '<b>目標</b>：赤い枠の穴にぴったり重ねる<br><br><b>コツ</b>：<b>【平行移動(距離:5)】</b>を使い、頂点をドラッグして縦横の合計が<b>5マス</b>になる位置へ動かします。',
       parseCardAttributes({
         'カード名': '平行移動（チュートリアル）',
         '種類': '平行移動',
@@ -2722,7 +3161,7 @@ function setupTutorialStep() {
     ],
     2: [
       `${getIconSVG('tutorial', 'inline-ui-icon')}STEP 2: 回転移動してみよう`,
-      '次は<b>【回転移動(90°)】</b>カードを使います。<br><br>1. カードを選択<br>2. 盤面の<b>格子点（線の交点）</b>をクリックして回転の中心を決めます。<br>3. 「時計回り」か「反時計回り」を選んで緑の枠に重ねます。',
+      '<b>目標</b>：90°回転して緑の枠に重ねる<br><br><b>コツ</b>：盤面の<b>格子点（線の交点）</b>をクリックして回転中心を決め、回転方向を選んで確定します。',
       parseCardAttributes({
         'カード名': '回転移動（チュートリアル）',
         '種類': '回転移動',
@@ -2734,7 +3173,7 @@ function setupTutorialStep() {
     ],
     3: [
       `${getIconSVG('tutorial', 'inline-ui-icon')}STEP 3: 対称移動してみよう`,
-      '<b>【対称移動(|)】</b>カードを使います。<br>対称軸（縦線 | ）を基準に図形を裏返します。<br><br>1. カードを選択<br>2. 盤面の<b>格子点</b>をクリックし、対称軸が通る場所を決めます。<br>3. 確定ボタンを押して緑の枠に重ねましょう。',
+      '<b>目標</b>：縦の対称軸（|）で裏返して重ねる<br><br><b>コツ</b>：<b>対称軸が通る格子点</b>をクリックし、反対側へ鏡写しにして確定します。',
       parseCardAttributes({
         'カード名': '対称移動（チュートリアル）',
         '種類': '対称移動',
@@ -2747,8 +3186,14 @@ function setupTutorialStep() {
   };
   if (steps[gameState.tutorialStep]) {
     const [t, html, card] = steps[gameState.tutorialStep];
+    const quitBtn = $('tut-quit-btn');
     setDisp('tut-retry-btn', 'block');
-    setDisp('tut-quit-btn', 'none');
+    setDisp('tut-quit-btn', 'block');
+    if (quitBtn) {
+      quitBtn.innerText = 'タイトルへ戻る';
+      quitBtn.classList.add('is-sub');
+      quitBtn.removeAttribute('style');
+    }
     if (gameState.tutorialStep === 1) {
       card.distMode = 'exact';
       card.limit = 5;
@@ -2759,22 +3204,41 @@ function setupTutorialStep() {
     stepEl.innerText = `Step ${gameState.tutorialStep} / 4`;
     createCardMesh(card);
     gameState.currentPhase = PHASE.MAIN;
-    showMessage('カードを選択してください');
+    hideEuclidCommBox();
   } else if (gameState.tutorialStep === 4) {
     clearBoardMeshes();
     initDeck();
     titleEl.innerHTML = `${getIconSVG('tutorial', 'inline-ui-icon')}STEP 4: ゲームの基本ルール`;
-    textEl.innerHTML = formatEffectHtml(`最後に、基本ルールの説明です。<br><br><ul><li>道中で獲得できる<b>スキル（最大4個）</b>は画面左上に表示され、パッシブ効果を発揮します。</li><li>手札は最初に<b>5枚</b>配られ、ターン開始時に1枚引きます。</li><li>ターン終了時に<b>6枚以上</b>カードを持っている場合は、<b>5枚</b>になるまで捨てなければなりません。</li><li>カード使用には左下の<b>エナジー</b>を消費します。</li><li>画面上部の<b>山札・捨て札アイコン</b>をクリックすると中身を確認できます。</li><li>カードを使い切ると、<b>捨て札</b>をシャッフルして<b>山札</b>に積みなおします。</li><li>特殊な効果として<b>【貫通】【回復】【補充】【連携】【破壊】【暴走】</b>などを持つカードもあります。</li><li>${getIconSVG('turn', 'inline-ui-icon')}<b>規定ターン</b>を超えると${getIconSVG('heal', 'inline-ui-icon')}<b>HPが1減少</b>します。HPが0になるとゲームオーバーです。</li><li>各ミッションの最後に待ち受ける<b>ボスのHP</b>は、パズルを成功させるごとに減少します。ボスのHPが0になると<b>ミッションクリア</b>です。</li></ul><br>以上でチュートリアルは終了です！「チュートリアルを終了する」を押してタイトルへ戻りましょう。<br>詳しくは、ゲーム内システムコマンドから、プレイガイドを参照してください。`);
+    textEl.innerHTML = formatEffectHtml(`最後に、基本ルールの説明です。<br><br><ul class="tut-step4-list"><li class="tut-step4-item" data-tut-hud="hand">手札は最初に<b>5枚</b>配られ、ターン開始時に1枚引きます。</li><li class="tut-step4-item" data-tut-hud="energy">カード使用には左下の<b>エナジー</b>を消費します。</li><li class="tut-step4-item" data-tut-hud="turn_hp">${getIconSVG('turn', 'inline-ui-icon')}<b>規定ターン</b>を超えると${getIconSVG('heal', 'inline-ui-icon')}<b>HPが1減少</b>します。HPが0になるとゲームオーバーです。</li></ul><br>以上でチュートリアルは終了です！「チュートリアルを終了する」を押してタイトルへ戻りましょう。<br>スキルや特殊効果などの詳しいルールは、システムメニューの<b>プレイガイド</b>からいつでも確認できます。`);
+    textEl.querySelectorAll('.tut-step4-item').forEach((itemEl) => {
+      const idx = STEP4_HUD_HIGHLIGHTS.findIndex(s => s.key === itemEl.dataset.tutHud);
+      if (idx >= 0) {
+        itemEl.addEventListener('pointerenter', () => {
+          clearTutorialStep4TourTimer();
+          focusStep4HudHighlight(idx);
+        });
+        itemEl.addEventListener('click', () => {
+          playClickSound();
+          clearTutorialStep4TourTimer();
+          focusStep4HudHighlight(idx);
+        });
+      }
+    });
     stepEl.innerText = 'Step 4 / 4';
     setDisp('tut-retry-btn', 'none');
     setDisp('tut-quit-btn', 'block');
-    $('tut-quit-btn').innerText = 'チュートリアルを終了する';
-    Object.assign($('tut-quit-btn').style, { background: 'linear-gradient(45deg, #00d2d3, #0984e3)', color: '#fff' });
+    const quitBtn = $('tut-quit-btn');
+    if (quitBtn) {
+      quitBtn.innerText = 'チュートリアルを終了する';
+      quitBtn.classList.remove('is-sub');
+      Object.assign(quitBtn.style, { background: 'linear-gradient(45deg, #00d2d3, #0984e3)', color: '#fff' });
+    }
     gameState.currentPhase = PHASE.CLEARED;
-    showMessage('ルールを確認したらチュートリアルを終了してください', false);
+    hideEuclidCommBox();
+    const gen = gameState.stageGeneration;
     let drawCount = 0;
     gameState.tutorialDrawTimer = setInterval(() => {
-      if (!gameState.isTutorialMode || gameState.currentPhase === PHASE.TITLE) {
+      if (!gameState.isTutorialMode || gameState.currentPhase === PHASE.TITLE || gen !== gameState.stageGeneration) {
         clearInterval(gameState.tutorialDrawTimer);
         gameState.tutorialDrawTimer = null;
         return;
@@ -2784,10 +3248,18 @@ function setupTutorialStep() {
       if (++drawCount >= 5) {
         clearInterval(gameState.tutorialDrawTimer);
         gameState.tutorialDrawTimer = null;
+        scheduleStageTimer(() => {
+          if (gen === gameState.stageGeneration && gameState.isTutorialMode && gameState.tutorialStep === 4) {
+            startStep4HudTour();
+          }
+        }, 280);
       }
     }, 250);
   }
   updateCardPositions();
+  if (TUTORIAL_STEP_GUIDES[gameState.tutorialStep]) {
+    startTutorialCardGuide(gameState.tutorialStep);
+  }
 }
 
 // --- UNDO・デッキ切れ・ゴール判定 ---
@@ -2950,7 +3422,8 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
         gameState.bossGoalsThisTurn++;
         gameState.bossNoGoalStreak = 0;
         const dmg = 1 + (gameState.bossGoalsThisTurn - 1);
-        gameState.bossCurrentHP = max(0, gameState.bossCurrentHP - dmg);
+        const rawHpAfter = max(0, gameState.bossCurrentHP - dmg);
+        gameState.bossCurrentHP = debugBossInvincible ? max(1, rawHpAfter) : rawHpAfter;
         bossDamageDealt += dmg;
         matchedPairs.push({
           pMesh,
@@ -3103,9 +3576,20 @@ function onCardActionCompleted(usedCardData = null, extraLogs = [], movedPanel =
   }
   checkBackupPowerTrigger(logs);
   if (res.allCleared) {
+    if (gameState.isTutorialMode) {
+      clearTutorialGuide();
+      setTutorialInputLocked(false);
+    }
     gameState.currentPhase = PHASE.ANIMATING;
     updateMulliganUI();
     if (holeAnimFinished) triggerClearWithWait();
+    return;
+  } else if (gameState.isTutorialMode && gameState.tutorialStep >= 1 && gameState.tutorialStep <= 3) {
+    triggerTutorialAutoRetry({
+      mode: 'step',
+      reason: 'ワクにはまりませんでした！自動でやり直します…',
+      targetMesh: movedPanel,
+    });
     return;
   } else if (checkDeckOutDefeat()) {
     return;
@@ -3575,6 +4059,7 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
 }
 
 function handleCardClick(clicked) {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   if ((gameState.currentPhase === PHASE.SELECT_HAND_CARD || (gameState.currentPhase === PHASE.CONFIRM_CARD && gameState.selectedHandAction)) && gameState.selectedHandAction) {
     const { sourceCard, mode } = gameState.selectedHandAction;
     if (clicked === sourceCard) {
@@ -3826,7 +4311,11 @@ function handleCardClick(clicked) {
     if (u.type === 'translate') {
       updateVertexMarkers(gameState.selectedPanel);
       updateTranslateDistanceHUD(u, null);
-      showMessage('図形の頂点（光る点）をドラッグして移動距離と方向を決めてください');
+      if (gameState.isTutorialMode && TUTORIAL_STEP_GUIDES[gameState.tutorialStep]) {
+        startTutorialBoardGuide(gameState.tutorialStep);
+      } else {
+        showMessage('図形の頂点（光る点）をドラッグして移動距離と方向を決めてください');
+      }
     } else {
       const px = round(gameState.selectedPanel.position.x);
       const pz = round(gameState.selectedPanel.position.z);
@@ -3839,7 +4328,11 @@ function handleCardClick(clicked) {
         markerMesh.visible = true;
         updateReflectAxes(px, pz, u.axisType);
       }
-      showMessage('盤面の格子点（線の交点）をクリックして基準点を決めてください');
+      if (gameState.isTutorialMode && TUTORIAL_STEP_GUIDES[gameState.tutorialStep]) {
+        startTutorialBoardGuide(gameState.tutorialStep);
+      } else {
+        showMessage('盤面の格子点（線の交点）をクリックして基準点を決めてください');
+      }
     }
   } else {
     gameState.currentPhase = PHASE.SELECT_PANEL;
@@ -3851,7 +4344,9 @@ function handleCardClick(clicked) {
 }
 
 function confirmGridCenterSelection(gx, gz) {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   if (gameState.currentPhase !== PHASE.TARGETING || !gameState.selectedCard || !gameState.selectedPanel) return;
+  const hadRotCenter = Boolean(gameState.rotCenter);
   const u = gameState.selectedCard.userData;
   const cur = V3(gx, 0, gz);
   if (u.type === 'rotate') {
@@ -3859,18 +4354,35 @@ function confirmGridCenterSelection(gx, gz) {
   } else if (u.type === 'reflect') {
     applyReflectCenterSelectionUI(cur, u);
   }
+  if (gameState.isTutorialMode && (gameState.tutorialStep === 2 || gameState.tutorialStep === 3)) {
+    const confirmVisible = $('confirm-btn') && $('confirm-btn').style.display !== 'none';
+    if (!confirmVisible) {
+      clearTutorialGuide();
+      return;
+    }
+    const guide = TUTORIAL_STEP_GUIDES[gameState.tutorialStep];
+    const rotateButtonsVisible = $('rotate-buttons') && $('rotate-buttons').style.display !== 'none';
+    const customText = gameState.tutorialStep === 2 && !rotateButtonsVisible ? guide?.confirmSingleDirText : null;
+    startTutorialConfirmGuide(gameState.tutorialStep, { skipWait: hadRotCenter, customText });
+  }
 }
 
 function cancelCardSelection() {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   if (!gameState.selectedCard && gameState.currentPhase === PHASE.MAIN) return;
   playSelectSound();
   resetTargetingUI();
   $('pass-btn').disabled = false;
   gameState.currentPhase = PHASE.MAIN;
-  showMessage('カードの選択を解除しました');
+  if (gameState.isTutorialMode && TUTORIAL_STEP_GUIDES[gameState.tutorialStep]) {
+    startTutorialCardGuide(gameState.tutorialStep, { skipWait: true });
+  } else {
+    showMessage('カードの選択を解除しました');
+  }
 }
 
 $('cw-btn').onclick = () => {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   playSelectSound();
   gameState.selectedRotDir = 'cw';
   $('cw-btn').classList.add('selected');
@@ -3878,6 +4390,7 @@ $('cw-btn').onclick = () => {
   updatePredictionGhost();
 };
 $('ccw-btn').onclick = () => {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   playSelectSound();
   gameState.selectedRotDir = 'ccw';
   $('ccw-btn').classList.add('selected');
@@ -3885,9 +4398,11 @@ $('ccw-btn').onclick = () => {
   updatePredictionGhost();
 };
 $('cancel-action-btn').onclick = () => {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   cancelCardSelection();
 };
 $('confirm-btn').onclick = () => {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) return;
   if (gameState.currentPhase === PHASE.CONFIRM_CARD && gameState.pendingSpecialExec) {
     playSelectSound();
     const exec = gameState.pendingSpecialExec;
@@ -3933,22 +4448,38 @@ $('confirm-btn').onclick = () => {
     hasCollision,
   } = moveRes;
   if (outOfBounds) {
+    if (gameState.isTutorialMode) {
+      triggerTutorialAutoRetry({ mode: 'step', reason: '盤面の外にはみ出すため失敗！自動でやり直します…', targetMesh: targetPanel });
+      return;
+    }
     playErrorSound();
     showMessage('盤面の外にはみ出すため移動できません！', true);
     animateShake(targetPanel);
     return;
   }
   if (isSamePlacement) {
+    if (gameState.isTutorialMode) {
+      triggerTutorialAutoRetry({ mode: 'step', reason: '位置が変わらないため失敗！自動でやり直します…', targetMesh: targetPanel });
+      return;
+    }
     playErrorSound();
     showMessage('図形の位置・向きが変化しないため移動できません（0マス移動不可）！', true);
     animateShake(targetPanel);
     return;
   }
   if (hasCollision) {
+    if (gameState.isTutorialMode) {
+      triggerTutorialAutoRetry({ mode: 'step', reason: '移動先が有効ではありません！自動でやり直します…', targetMesh: targetPanel });
+      return;
+    }
     playErrorSound();
     showMessage(u.hasPierce ? '移動先で他の図形と重なるため移動できません！' : '他の図形とぶつかるため移動できません！', true);
     animateShake(targetPanel);
     return;
+  }
+  if (gameState.isTutorialMode) {
+    clearTutorialGuide();
+    setTutorialInputLocked(true);
   }
   const usedCard = gameState.selectedCard;
   const skillLogs = [];
@@ -4159,6 +4690,10 @@ function executeNextTurn(initialLogs = []) {
 }
 
 const showMessage = (text, isError = false) => {
+  if (gameState.isTutorialMode && gameState.tutorialStep >= 1 && gameState.tutorialStep <= 4 && !isError) {
+    hideEuclidCommBox();
+    return;
+  }
   showEuclidDirectMessage(text, { isError, layout: 'battle' });
 };
 
@@ -4195,6 +4730,7 @@ function updateBossHUD() {
         hardListEl.innerHTML = '';
       }
     }
+    debugBridge?.notifyHudSync?.('boss');
     return;
   }
   if (hardHud) {
@@ -4230,6 +4766,7 @@ function updateBossHUD() {
       return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
     }).join('');
   }
+  debugBridge?.notifyHudSync?.('boss');
 }
 
 function spawnBossPanelAndHolePair() {
@@ -4368,6 +4905,13 @@ function playLinkSound() {
 }
 
 window.addEventListener('keydown', e => {
+  if (gameState.isTutorialMode && gameState.tutorialInputLocked) {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      tutorialWaitAdvanceFn?.();
+    }
+    return;
+  }
   if (e.key === 'Escape') {
     if (handleEscapeOverlayClose()) return;
     if ([PHASE.SELECT_PANEL, PHASE.TARGETING, PHASE.SELECT_HAND_CARD, PHASE.CONFIRM_CARD].includes(gameState.currentPhase) || gameState.selectedCard) {
@@ -4377,11 +4921,11 @@ window.addEventListener('keydown', e => {
 });
 
 $('deck-view-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE) return;
+  if (gameState.currentPhase === PHASE.TITLE || (gameState.isTutorialMode && gameState.tutorialInputLocked)) return;
   openPileModal('draw');
 };
 $('discard-view-btn').onclick = () => {
-  if (gameState.currentPhase === PHASE.TITLE) return;
+  if (gameState.currentPhase === PHASE.TITLE || (gameState.isTutorialMode && gameState.tutorialInputLocked)) return;
   openPileModal('discard');
 };
 
@@ -4394,6 +4938,27 @@ viewHooks = bindBattleViewHooks({
   refreshAllHandCardVisuals,
   playBossImpactSound: playBossImpactExplosionSound,
   findValidRandomTeleportTransform: panel => findValidRandomTeleportTransform(panel, [...gameState.panelMeshes, ...(gameState.obstacleMeshes || [])], sRnd),
+  onTutorialDragFailed: (_u, attemptedDist) => {
+    if (!gameState.isTutorialMode || gameState.tutorialStep !== 1) return;
+    triggerTutorialAutoRetry({
+      mode: 'drag',
+      reason: `移動距離が ${attemptedDist} マスです（必要: 5マス）。自動でやり直します…`,
+      targetMesh: gameState.selectedPanel,
+    });
+  },
+  onTutorialDragStateChange: (phase) => {
+    if (!gameState.isTutorialMode || gameState.tutorialStep !== 1) return;
+    if (phase === 'start') {
+      setTutorialGuideBubble({ visible: false });
+    } else if (phase === 'cancel') {
+      setTutorialGuideBubble({ visible: true });
+    } else if (phase === 'valid') {
+      startTutorialConfirmGuide(1);
+    }
+  },
+  onTutorialWaitSkip: () => {
+    tutorialWaitAdvanceFn?.();
+  },
 });
 
 function flushStageStartTempCardVisual(delayMs = 180) {
@@ -4537,10 +5102,7 @@ const metaCommonHooks = {
   onOpenArchive: () => openArchiveScreen(currentProfile),
   onOpenProfile: () => openProfileScreen(currentProfile),
   onBackToTitle: () => returnToTitle(),
-  onBackToHome: () => {
-    returnToTitle({ skipBgm: true });
-    openHomeScreen();
-  },
+  onBackToHome: () => returnToHomeMenu(),
   setRenderQuality: syncRenderQuality,
   prepareReward3dStage,
   leaveReward3dStage,
@@ -4588,6 +5150,75 @@ if (import.meta.env?.DEV) {
       returnToTitle,
       setRenderQuality: syncRenderQuality,
       openResultScreen,
+      spawnBossComboEffect: (pos, comboCount, comboDamage) => spawnBossComboEffect(pos, comboCount, comboDamage),
+      spawnBossDamageBeamEffect: (opts) => spawnBossDamageBeamEffect(opts),
+      playHoleInSound,
+      playComboHoleInSound,
+      playBossImpactExplosionSound,
+      cancelAllBossDamageBeams,
+      getBossComboTuning,
+      setBossComboTuning,
+      resetBossComboTuning,
+      setBossInvincible: (enabled) => {
+        debugBossInvincible = Boolean(enabled);
+      },
+      isBossInvincible: () => debugBossInvincible,
+      restoreBossHp: () => {
+        if (!gameState.isBossStage) return false;
+        gameState.bossCurrentHP = gameState.bossMaxHP;
+        bossDisplayHP = gameState.bossMaxHP;
+        updateBossHUD();
+        return true;
+      },
+      setBossGoalsThisTurn: (count) => {
+        if (!gameState.isBossStage) return false;
+        gameState.bossGoalsThisTurn = max(0, Math.floor(Number(count) || 0));
+        return true;
+      },
+      getVisibleHoleWorldPos: (idx = 0) => {
+        const visHoles = (gameState.holeMeshes || []).filter((h) => h && h.visible);
+        if (visHoles.length === 0) return { x: 0, y: 0.3, z: 0 };
+        const hMesh = visHoles[Math.abs(Math.floor(idx)) % visHoles.length];
+        const verts = getPanelVertices(hMesh);
+        if (!verts || verts.length === 0) return { x: 0, y: 0.3, z: 0 };
+        const cx = verts.reduce((s, v) => s + v.x, 0) / verts.length;
+        const cz = verts.reduce((s, v) => s + v.z, 0) / verts.length;
+        return { x: cx, y: 0.3, z: cz };
+      },
+      triggerRealBossGoal: (targetCount = 1) => {
+        if (!gameState.isBossStage || gameState.isMapMode || gameState.currentPhase === PHASE.TITLE) {
+          showMessage('ボス戦中に実行できます', true);
+          return 0;
+        }
+        if ([PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return 0;
+        resetTargetingUI();
+        gameState.currentPhase = PHASE.MAIN;
+        const visPanels = (gameState.panelMeshes || []).filter((p) => p && p.visible);
+        const unusedHoles = (gameState.holeMeshes || []).filter((h) => h && h.visible);
+        const goalLimit = max(1, Math.floor(Number(targetCount) || 1));
+        let snapped = 0;
+        for (const pMesh of visPanels) {
+          if (snapped >= goalLimit || unusedHoles.length === 0) break;
+          let hIdx = unusedHoles.findIndex((h) => h.userData.pairId && h.userData.pairId === pMesh.userData.pairId);
+          if (hIdx === -1) {
+            const pLen = pMesh.userData.localPoints?.length;
+            hIdx = unusedHoles.findIndex((h) => h.userData.localPoints?.length === pLen);
+          }
+          if (hIdx === -1) continue;
+          const [hMesh] = unusedHoles.splice(hIdx, 1);
+          pMesh.position.copy(hMesh.position);
+          pMesh.quaternion.copy(hMesh.quaternion);
+          pMesh.scale.copy(hMesh.scale);
+          strictSnap(pMesh);
+          snapped++;
+        }
+        if (snapped === 0) {
+          showMessage('一致するパネル・ホールペアが盤面にありません', true);
+          return 0;
+        }
+        onCardActionCompleted(null, [`【DEBUG】即ゴール(${snapped}枚)`], null);
+        return snapped;
+      },
       forceStageClear: () => {
         resetTargetingUI();
         cancelAllBossDamageBeams();
@@ -4602,6 +5233,9 @@ if (import.meta.env?.DEV) {
         void runStageClearSequence();
       },
     });
+    if (typeof window !== 'undefined') {
+      window.__polygolfDebug = debugBridge;
+    }
   });
 }
 

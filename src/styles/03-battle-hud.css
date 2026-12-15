@@ -2486,3 +2486,305 @@ body.shake {
   background: linear-gradient(45deg, #ff7675, #fd79a8);
   box-shadow: 0 0 15px rgba(214, 48, 49, .5)
 }
+
+/* チュートリアル進行ガイド吹き出し（赤いネオン枠と連動） */
+#tutorial-guide-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: none;
+  z-index: 65;
+  pointer-events: none;
+  max-width: min(330px, 84vw);
+  min-width: 150px;
+  --arrow-offset: 0px;
+  transform-origin: center bottom;
+}
+
+#tutorial-guide-bubble.is-below {
+  transform-origin: center top;
+}
+
+#tutorial-guide-bubble.is-visible {
+  display: block;
+  animation: tutorialBubblePop .28s cubic-bezier(.18, 1.18, .32, 1) forwards;
+}
+
+#tutorial-guide-bubble .tgb-inner {
+  position: relative;
+  background: linear-gradient(155deg, rgba(26, 10, 22, .95), rgba(10, 14, 28, .95));
+  border: 2px solid #ff2e55;
+  border-radius: 12px;
+  padding: 10px 15px 11px;
+  box-shadow:
+    0 0 16px rgba(255, 46, 85, .65),
+    0 0 34px rgba(255, 23, 68, .28),
+    inset 0 0 12px rgba(255, 46, 85, .18);
+  backdrop-filter: blur(8px);
+  animation: tutorialBubbleNeonPulse 1.5s ease-in-out infinite;
+}
+
+#tutorial-guide-bubble.is-error .tgb-inner {
+  border-color: #ff4757;
+  background: linear-gradient(155deg, rgba(46, 10, 18, .96), rgba(22, 8, 16, .96));
+  box-shadow:
+    0 0 22px rgba(255, 71, 87, .82),
+    0 0 42px rgba(255, 46, 85, .36),
+    inset 0 0 14px rgba(255, 71, 87, .24);
+}
+
+#tutorial-guide-bubble .tgb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+#tutorial-guide-bubble .tgb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: #ffdde4;
+  background: rgba(255, 46, 85, .28);
+  border: 1px solid rgba(255, 92, 124, .75);
+  border-radius: 999px;
+  padding: 1px 8px;
+  text-shadow: 0 0 8px rgba(255, 46, 85, .85);
+}
+
+#tutorial-guide-bubble .tgb-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff4d6d;
+  box-shadow: 0 0 8px #ff2e55;
+}
+
+#tutorial-guide-bubble .tgb-lock-pill {
+  display: none;
+  align-items: center;
+  font-size: .7rem;
+  font-weight: 700;
+  color: #ffe4e8;
+  background: rgba(255, 46, 85, .2);
+  border: 1px solid rgba(255, 118, 142, .55);
+  border-radius: 999px;
+  padding: 1px 7px;
+  animation: tutorialLockBlink 1.1s ease-in-out infinite;
+}
+
+#tutorial-guide-bubble.is-locked .tgb-lock-pill {
+  display: inline-flex;
+}
+
+#tutorial-guide-bubble .tgb-text {
+  font-size: clamp(.9rem, 2.1vmin, 1.04rem);
+  font-weight: 700;
+  line-height: 1.45;
+  color: #fff5f7;
+  text-shadow: 0 0 8px rgba(255, 46, 85, .38);
+  word-break: break-word;
+}
+
+#tutorial-guide-bubble .tgb-arrow {
+  position: absolute;
+  left: calc(50% + var(--arrow-offset));
+  bottom: -8px;
+  width: 14px;
+  height: 14px;
+  background: #140c1c;
+  border-right: 2px solid #ff2e55;
+  border-bottom: 2px solid #ff2e55;
+  transform: translateX(-50%) rotate(45deg);
+  box-shadow: 3px 3px 10px rgba(255, 46, 85, .45);
+}
+
+#tutorial-guide-bubble.is-below .tgb-arrow {
+  bottom: auto;
+  top: -8px;
+  border-right: none;
+  border-bottom: none;
+  border-left: 2px solid #ff2e55;
+  border-top: 2px solid #ff2e55;
+  box-shadow: -3px -3px 10px rgba(255, 46, 85, .45);
+}
+
+#tutorial-guide-bubble .tgb-progress-track {
+  display: none;
+  width: 100%;
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .12);
+  overflow: hidden;
+}
+
+#tutorial-guide-bubble.is-locked .tgb-progress-track {
+  display: block;
+}
+
+#tutorial-guide-bubble .tgb-progress-bar {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff2e55, #ff99ac);
+  box-shadow: 0 0 8px rgba(255, 46, 85, .9);
+}
+
+.tdist-ok-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  color: #052e16;
+  background: #4ade80;
+  box-shadow: 0 0 10px rgba(74, 222, 128, .85);
+}
+
+.tut-btn-quit.is-sub {
+  background: rgba(30, 41, 59, .78);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, .32);
+  font-size: clamp(.78rem, 1.6vmin, .86rem);
+  padding: clamp(6px, 1.2vmin, 8px) clamp(10px, 2vmin, 14px);
+}
+
+.tut-btn-quit.is-sub:hover {
+  background: rgba(51, 65, 85, .92);
+  color: #fff;
+  box-shadow: 0 0 10px rgba(148, 163, 184, .25);
+}
+
+.tut-step4-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tut-step4-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, .22);
+  background: rgba(15, 23, 42, .55);
+  cursor: pointer;
+  transition: border-color .2s, background .2s, box-shadow .2s;
+}
+
+.tut-step4-item:hover,
+.tut-step4-item.is-active {
+  border-color: rgba(255, 46, 85, .85);
+  background: rgba(255, 46, 85, .14);
+  box-shadow: 0 0 14px rgba(255, 46, 85, .28);
+}
+
+#ui-layer.tutorial-input-locked #action-ui:not(.tutorial-neon-highlight),
+#ui-layer.tutorial-input-locked #mulligan-btn,
+#ui-layer.tutorial-input-locked #pass-btn,
+#ui-layer.tutorial-input-locked #undo-btn,
+#ui-layer.tutorial-input-locked #deck-view-btn,
+#ui-layer.tutorial-input-locked #discard-view-btn {
+  pointer-events: none;
+  opacity: .55;
+}
+
+#ui-layer.tutorial-input-locked #action-ui.tutorial-neon-highlight {
+  pointer-events: none;
+  opacity: 1;
+}
+
+.tutorial-neon-highlight {
+  border-color: #ff2e55 !important;
+  box-shadow:
+    0 0 18px rgba(255, 46, 85, .85),
+    0 0 38px rgba(255, 23, 68, .44),
+    inset 0 0 14px rgba(255, 46, 85, .24) !important;
+  animation: tutorialActionNeonPulse 1.3s ease-in-out infinite !important;
+}
+
+.stat-item.tutorial-neon-highlight {
+  position: relative;
+}
+
+.tutorial-neon-highlight::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 77, 109, .92);
+  box-shadow: 0 0 16px rgba(255, 46, 85, .7);
+  pointer-events: none;
+  animation: tutorialActionRingEcho 1.2s ease-out infinite;
+}
+
+@keyframes tutorialActionNeonPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 16px rgba(255, 46, 85, .75),
+      0 0 34px rgba(255, 23, 68, .38),
+      inset 0 0 12px rgba(255, 46, 85, .2);
+  }
+  50% {
+    box-shadow:
+      0 0 26px rgba(255, 46, 85, 1),
+      0 0 50px rgba(255, 23, 68, .58),
+      inset 0 0 18px rgba(255, 77, 109, .34);
+  }
+}
+
+@keyframes tutorialActionRingEcho {
+  0% {
+    opacity: .85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12, 1.16);
+  }
+}
+
+@keyframes tutorialBubblePop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(.86);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tutorialBubbleNeonPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 14px rgba(255, 46, 85, .58),
+      0 0 30px rgba(255, 23, 68, .24),
+      inset 0 0 10px rgba(255, 46, 85, .15);
+  }
+  50% {
+    box-shadow:
+      0 0 22px rgba(255, 46, 85, .9),
+      0 0 42px rgba(255, 23, 68, .44),
+      inset 0 0 16px rgba(255, 77, 109, .26);
+  }
+}
+
+@keyframes tutorialLockBlink {
+  0%, 100% {
+    opacity: .65;
+  }
+  50% {
+    opacity: 1;
+  }
+}

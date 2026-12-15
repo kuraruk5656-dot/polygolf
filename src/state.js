@@ -25,6 +25,8 @@ export const defaultState = {
   renderQuality: 'high',
   isTutorialMode: false,
   tutorialStep: 0,
+  tutorialInputLocked: false,
+  tutorialStepFailCount: 0,
   isMapMode: false,
   isBossStage: false,
   currentStageIdx: 101,

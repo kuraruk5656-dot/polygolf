@@ -1262,9 +1262,9 @@ export function refreshActiveMetaScreen() {
 /**
  * ホーム画面（シングルモード拠点）を開く（背面のホログラム地球儀を常時維持）
  */
-export function openHomeScreen() {
+export function openHomeScreen(options = {}) {
   hideKwTooltip();
-  playBgm('home');
+  playBgm('home', options?.bgmOptions);
   setScreenDisplay('title-screen', 'none');
   setScreenDisplay('home-system-modal', 'none');
   setScreenDisplay('confirm-sim-start-modal', 'none');
@@ -1830,11 +1830,17 @@ function renderBriefingScreen() {
   const previewEl = $('briefing-preview-box');
   if (previewEl) {
     const eff = evalRes.effects;
+    const isPractice = Number(active.difficulty) === 0;
     const hp = Math.max(1, 10 + (eff.maxHpBonus || 0));
-    const cr = Math.max(0, 50 + (eff.creditBonus || 0) + (active.bonusCr || 0));
+    const contractBonusCr = isPractice ? 0 : Math.max(0, Math.floor(Number(active.bonusCr) || 0));
+    const pendingBonusCr = isPractice ? 0 : Math.max(0, Math.floor(Number(effProfile?.pendingBonusCr) || 0));
+    const cr = isPractice ? 0 : Math.max(0, 50 + (eff.creditBonus || 0) + contractBonusCr + pendingBonusCr);
+    const nextBonusCr = isPractice ? 0 : Math.max(0, Math.floor(Number(active.diffCfg?.nextRunBonusCr) || 0));
     const undo = 3 + (eff.maxUndoBonus || 0);
     const mull = 3 + (eff.mulliganBonus || 0);
     const notes = [];
+    if (pendingBonusCr > 0) notes.push(`ボーナスクレジット +${pendingBonusCr} CR`);
+    if (contractBonusCr > 0) notes.push(`契約資金 +${contractBonusCr} CR`);
     if (eff.maxTurnBonus) notes.push(`規定ターン +${eff.maxTurnBonus}`);
     if (eff.turn1DrawBonus) notes.push(`1Tドロー +${eff.turn1DrawBonus}`);
     if (eff.turn1EnergyBonus) notes.push(`1Tエナジー +${eff.turn1EnergyBonus}`);
@@ -1845,7 +1851,7 @@ function renderBriefingScreen() {
 
     previewEl.innerHTML = `
       <div>初期HP: <strong>${hp}</strong> ／ 初期CR: <strong>${cr}</strong> ／ ↩ UNDO: <strong>${undo}</strong> ／ 引き直し: <strong>${mull}</strong></div>
-      <div style="margin-top:4px;color:#fde047;font-size:.8rem">予想クリア報酬: <strong>+${active.expectedXp} XP</strong></div>
+      <div style="margin-top:4px;color:#fde047;font-size:.8rem">予想クリア報酬: <strong>+${active.expectedXp} XP</strong>${nextBonusCr > 0 ? ` <span style="color:#67e8f9">/ 次回ボーナスクレジット +${nextBonusCr} CR</span>` : ''}</div>
       <div style="margin-top:3px;color:#94a3b8;font-size:.78rem">有効補正: ${notes.length ? notes.join(' ・ ') : '標準設定'}</div>
     `;
   }
@@ -1959,7 +1965,7 @@ function bindHomeListeners() {
     metaHooks.onLaunchRun({
       difficulty: 0,
       activeUpgradeIds: [],
-      totalFloors: 12,
+      totalFloors: getDifficultyConfig(0)?.totalFloors ?? 10,
       mapSeed,
       bossRules: [],
       contractId: null,

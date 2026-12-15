@@ -299,6 +299,7 @@ export function createDefaultProfileSave() {
     autoPlayGuide: true,
     seenPlayGuideIds: [],
     freePlayUnlockAll: false,
+    pendingBonusCr: 0,
     updatedAt: null,
   };
 }
@@ -1009,7 +1010,10 @@ export function applyRunConfigToGameState(config = {}, profile = null) {
   const effects = evalRes.effects;
   const maxHp = Math.max(1, 10 + (effects.maxHpBonus || 0));
   const bonusCr = isPractice ? 0 : Math.max(0, Math.floor(Number(config.bonusCr) || 0));
-  const credits = isPractice ? 0 : Math.max(0, 50 + (effects.creditBonus || 0) + bonusCr);
+  const carryoverBonusCr = isPractice
+    ? 0
+    : Math.max(0, Math.floor(Number(config.carryoverBonusCr ?? profile?.pendingBonusCr) || 0));
+  const credits = isPractice ? 0 : Math.max(0, 50 + (effects.creditBonus || 0) + bonusCr + carryoverBonusCr);
   const maxUndo = 3 + (effects.maxUndoBonus || 0);
   const mulligan = 3 + (effects.mulliganBonus || 0);
   const initialSkills = (diffCfg?.initialSkillIds || [])
@@ -1043,7 +1047,7 @@ export function applyRunConfigToGameState(config = {}, profile = null) {
   gameState.ownedSkills = initialSkills;
   gameState.stageStartSkills = initialSkills.map((s) => ({ ...s }));
 
-  return { validUpgradeIds: evalRes.validUpgradeIds, effects };
+  return { validUpgradeIds: evalRes.validUpgradeIds, effects, carryoverBonusCr };
 }
 
 /**
@@ -1132,6 +1136,11 @@ export function applyRunResultToProfile(
       base.stats.totalRunClears += 1;
       if (numericDiff !== null) {
         base.stats.maxClearedDifficulty = Math.max(base.stats.maxClearedDifficulty, Math.floor(numericDiff));
+        const clearDiffCfg = getDifficultyConfig(Math.floor(numericDiff));
+        const nextBonusCr = Math.max(0, Math.floor(Number(clearDiffCfg?.nextRunBonusCr) || 0));
+        if (nextBonusCr > 0) {
+          base.pendingBonusCr = Math.max(0, Math.floor(Number(base.pendingBonusCr) || 0)) + nextBonusCr;
+        }
       }
     }
     if (diffKey) {
@@ -1455,6 +1464,7 @@ export function normalizeProfileSave(raw) {
     },
     selectedThemeId: typeof raw.selectedThemeId === 'string' ? raw.selectedThemeId : 'theme_00',
     renderQuality: raw.renderQuality === 'lite' ? 'lite' : 'high',
+    pendingBonusCr: toCount(raw.pendingBonusCr),
     bgmVolume: Number.isFinite(Number(raw.bgmVolume))
       ? Math.max(0, Math.min(1, Number(raw.bgmVolume)))
       : def.bgmVolume,

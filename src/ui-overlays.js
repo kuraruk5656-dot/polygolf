@@ -668,6 +668,7 @@ export function renderContractDetailHtml(data, { mode = 'briefing' } = {}) {
 
   if (!isInRun) {
     const expectedXp = Math.max(0, Math.floor(Number(data?.expectedXp) || 0));
+    const nextBonusCr = diff === 0 ? 0 : Math.max(0, Math.floor(Number(diffCfg?.nextRunBonusCr) || 0));
     const lat = Number(data?.lat);
     const lon = Number(data?.lon);
     const hasCoord = Number.isFinite(lat) && Number.isFinite(lon);
@@ -685,8 +686,8 @@ export function renderContractDetailHtml(data, { mode = 'briefing' } = {}) {
           <div class="t-rules-label">ボス特殊条件（タップ／ホバーで詳細表示）</div>
           <div class="briefing-badge-row">${renderBossRuleChipsHtml(bossRules)}</div>
         </div>
-        <div class="t-line t-line-spec"><strong>環境ルール:</strong> <span style="color:#fde047">${totalFloors}</span>F / ボスHP <span style="color:#fde047">${bossBaseHp}</span></div>
-        <div class="t-line"><strong>想定報酬:</strong> <span style="color:#fde047">+${expectedXp} XP</span>${bonusCr > 0 ? ` / 契約資金 +${bonusCr} CR` : ''}</div>
+        <div class="t-line t-line-spec"><strong>環境ルール:</strong> <span style="color:#fde047">${totalFloors}</span>F / ボスHP <span style="color:#fde047">${bossBaseHp}</span>${bonusCr > 0 ? ` / 契約資金 <span style="color:#fde047">+${bonusCr} CR</span>` : ''}</div>
+        <div class="t-line"><strong>想定報酬:</strong> <span style="color:#fde047">+${expectedXp} XP</span>${nextBonusCr > 0 ? ` / <span style="color:#67e8f9">次回ボーナスクレジット +${nextBonusCr} CR</span>` : ''}</div>
       </div>
     `;
   }

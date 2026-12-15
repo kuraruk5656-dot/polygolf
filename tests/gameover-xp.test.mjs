@@ -20,8 +20,8 @@ test('検収1: 難易度 0（SIM-00）で敗北時は gainedXp === 0 かつ isSi
     difficulty: 0,
     contractId: 'ctr_01',
     bossRuleIds: ['rule_02'],
-    totalFloors: 12,
-    clearedFloors: 11,
+    totalFloors: 10,
+    clearedFloors: 9,
     clearedHardCount: 2,
     clearedBattleCount: 8,
     underParBattleCount: 8,
@@ -42,8 +42,8 @@ test('検収1: 難易度 0（SIM-00）で敗北時は gainedXp === 0 かつ isSi
     isVictory: false,
     earnedXp: 999,
     difficulty: 0,
-    reachedFloor: 12,
-    totalFloors: 12,
+    reachedFloor: 10,
+    totalFloors: 10,
     stagesClearedDelta: 10,
   });
 

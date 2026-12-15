@@ -169,6 +169,145 @@ function buildDebugPanelHtml() {
       </details>
 
       <details class="debug-sub-box" open>
+        <summary class="debug-sub-title"><span>🔥 ボス戦コンボ演出デバッグ</span><span>▾</span></summary>
+        <div class="debug-sub-body">
+          <div class="dbg-status-line" id="dbg-boss-combo-status">ボス戦外（ボタンでボス戦開始可）</div>
+          <div class="dbg-row">
+            <button class="dbg-action-btn dbg-boss-btn" id="dbg-combo-start-boss-btn" style="flex:1">👹 ボス戦開始</button>
+            <button class="dbg-action-btn dbg-heal-btn" id="dbg-combo-restore-hp-btn" style="flex:1">❤️ ボスHP全快</button>
+          </div>
+
+          <div class="dbg-row">
+            <span class="dbg-field-label">コンボ数</span>
+            <input type="number" class="dbg-input" id="dbg-combo-count" value="2" min="1" max="20" style="max-width:60px">
+            <span class="dbg-field-label">DMG</span>
+            <input type="number" class="dbg-input" id="dbg-combo-dmg" value="2" min="0" max="99" style="max-width:60px">
+            <label class="debug-item" style="padding:3px 6px;gap:4px;font-size:.73rem" title="コンボ数変更時にDMGを自動連動">
+              <span>連動</span>
+              <input type="checkbox" id="dbg-combo-auto-dmg" checked style="width:14px;height:14px">
+            </label>
+          </div>
+
+          <div class="dbg-preset-row">
+            <button type="button" class="dbg-preset-btn" data-dbg-combo-preset="1">x1</button>
+            <button type="button" class="dbg-preset-btn active" data-dbg-combo-preset="2">x2</button>
+            <button type="button" class="dbg-preset-btn" data-dbg-combo-preset="3">x3</button>
+            <button type="button" class="dbg-preset-btn" data-dbg-combo-preset="4">x4</button>
+            <button type="button" class="dbg-preset-btn" data-dbg-combo-preset="5">x5</button>
+          </div>
+
+          <div class="dbg-row">
+            <span class="dbg-field-label">発生位置</span>
+            <select class="dbg-select" id="dbg-combo-pos-mode" style="flex:1">
+              <option value="hole">盤面ホール位置（なければ中央）</option>
+              <option value="center">盤面中央 (0, 0)</option>
+              <option value="random">盤面ランダム座標</option>
+            </select>
+          </div>
+
+          <div class="dbg-row">
+            <button class="dbg-action-btn dbg-skill-btn" id="dbg-combo-play-full" style="flex:1">🎬 フル演出再生</button>
+            <button class="dbg-action-btn" id="dbg-combo-play-seq" style="flex:1">▶ x1→xN 連続</button>
+          </div>
+          <div class="dbg-row">
+            <button class="dbg-action-btn" id="dbg-combo-play-3d" style="flex:1">✨ 3D文字/リング</button>
+            <button class="dbg-action-btn" id="dbg-combo-play-beam" style="flex:1">⚡ 光弾/着弾</button>
+          </div>
+
+          <div class="dbg-row">
+            <label class="debug-item" style="flex:1;padding:4px 7px">
+              <span>🔄 自動ループ</span>
+              <input type="checkbox" id="dbg-combo-loop">
+            </label>
+            <select class="dbg-select" id="dbg-combo-loop-mode" style="width:86px;padding:5px">
+              <option value="full">フル</option>
+              <option value="3d">3Dのみ</option>
+              <option value="beam">光弾のみ</option>
+              <option value="seq">x1→xN</option>
+            </select>
+            <input type="number" class="dbg-input" id="dbg-combo-loop-ms" value="1800" min="400" max="10000" step="100" title="ループ間隔(ms)" style="max-width:68px">
+          </div>
+          <button class="dbg-action-btn off" id="dbg-combo-stop-btn">⏹ 演出・ループ停止</button>
+
+          <label class="debug-item">
+            <span>🛡️ ボスHP保護（1未満にしない）</span>
+            <input type="checkbox" id="dbg-boss-invincible">
+          </label>
+          <div class="dbg-row">
+            <span class="dbg-field-label">ターンコンボ</span>
+            <input type="number" class="dbg-input" id="dbg-boss-turn-goals" value="0" min="0" max="20" style="max-width:62px">
+            <button class="dbg-action-btn" id="dbg-set-turn-goals-btn" style="flex:1">適用</button>
+          </div>
+          <div class="dbg-row">
+            <button class="dbg-action-btn dbg-heal-btn" id="dbg-real-goal-1-btn" style="flex:1">🎯 1枚即ゴール</button>
+            <button class="dbg-action-btn dbg-clear-btn" id="dbg-real-goal-2-btn" style="flex:1">🎯 2枚同時ゴール</button>
+          </div>
+
+          <details class="debug-sub-box dbg-tuning-nested">
+            <summary class="debug-sub-title"><span>🎛️ エフェクト調整パラメータ</span><span>▾</span></summary>
+            <div class="debug-sub-body" id="dbg-combo-tuning-body">
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>再生速度 (Time Scale)</span><span class="dbg-slider-val" id="dbg-val-timeScale">1.00x</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-timeScale" min="0.2" max="2.0" step="0.05" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>3D文字サイズ倍率</span><span class="dbg-slider-val" id="dbg-val-textScale">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-textScale" min="0.4" max="2.0" step="0.05" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>3D表示フレーム</span><span class="dbg-slider-val" id="dbg-val-durationFrames">72</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-durationFrames" min="24" max="150" step="2" value="72">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>3D上昇量 Y</span><span class="dbg-slider-val" id="dbg-val-riseY">2.80</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-riseY" min="0.0" max="6.0" step="0.1" value="2.8">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>3Dリング拡大倍率</span><span class="dbg-slider-val" id="dbg-val-ringScaleMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-ringScaleMult" min="0.4" max="2.5" step="0.05" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>3D粒子数倍率</span><span class="dbg-slider-val" id="dbg-val-particleMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-particleMult" min="0.0" max="3.0" step="0.1" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>光弾飛翔時間倍率</span><span class="dbg-slider-val" id="dbg-val-beamDurationMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-beamDurationMult" min="0.3" max="2.5" step="0.05" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>光弾サイズ倍率</span><span class="dbg-slider-val" id="dbg-val-orbRadiusMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-orbRadiusMult" min="0.4" max="2.5" step="0.05" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>光弾ウェーブ倍率</span><span class="dbg-slider-val" id="dbg-val-waveAmpMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-waveAmpMult" min="0.0" max="3.0" step="0.1" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>着弾火花数倍率</span><span class="dbg-slider-val" id="dbg-val-explosionSparkMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-explosionSparkMult" min="0.0" max="3.0" step="0.1" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>衝撃波サイズ倍率</span><span class="dbg-slider-val" id="dbg-val-shockwaveMult">1.00</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-shockwaveMult" min="0.4" max="2.5" step="0.05" value="1.0">
+              </div>
+              <div class="dbg-slider-row">
+                <div class="dbg-slider-head"><span>ヒットストップ (ms)</span><span class="dbg-slider-val" id="dbg-val-hitStopMs">34</span></div>
+                <input type="range" class="dbg-slider" id="dbg-tune-hitStopMs" min="0" max="120" step="2" value="34">
+              </div>
+              <label class="debug-item">
+                <span>Tier3+ 画面シェイク</span>
+                <input type="checkbox" id="dbg-tune-shakeEnabled" checked>
+              </label>
+              <div class="dbg-row">
+                <button class="dbg-action-btn off" id="dbg-tuning-reset-btn" style="flex:1">↺ リセット</button>
+                <button class="dbg-action-btn" id="dbg-tuning-copy-btn" style="flex:1">📋 JSONコピー</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="debug-sub-box" open>
         <summary class="debug-sub-title"><span>🎨 描画テスト</span><span>▾</span></summary>
         <div class="debug-sub-body">
           <label class="debug-item">
@@ -202,6 +341,9 @@ export function initDebugTools(hooks = {}) {
   let forcedUpgradeIds = [];
   let wipeConfirmTimer = null;
   let wipeArmed = false;
+  let comboSeqTimers = [];
+  let comboLoopTimer = null;
+  let comboSeqCursor = 0;
 
   const toggleBtn = $('debug-toggle-btn');
   const panel = $('debug-panel');
@@ -211,6 +353,24 @@ export function initDebugTools(hooks = {}) {
   const chkMulligan = $('dbg-mulligan');
   const chkCredits = $('dbg-credits');
   const chkLite = $('dbg-lite-mode');
+  const chkBossInvincible = $('dbg-boss-invincible');
+  const chkComboLoop = $('dbg-combo-loop');
+
+  const updateDebugBadgeState = () => {
+    const tuning = hooks.getBossComboTuning?.() || {};
+    const hasCustomTime = typeof tuning.timeScale === 'number' && Math.abs(tuning.timeScale - 1.0) > 0.001;
+    const anyOn =
+      flags.infiniteEnergy ||
+      flags.infiniteUndo ||
+      flags.infiniteMulligan ||
+      flags.infiniteCredits ||
+      Boolean(hooks.isBossInvincible?.()) ||
+      comboLoopTimer !== null ||
+      hasCustomTime ||
+      gameState.renderQuality === 'lite';
+    toggleBtn?.classList.toggle('active', anyOn);
+    if (badge) badge.textContent = anyOn ? 'ON' : 'OFF';
+  };
 
   // セレクト群の初期化
   populateGroupedSelect(
@@ -314,6 +474,24 @@ export function initDebugTools(hooks = {}) {
     if (chkLite) {
       chkLite.checked = gameState.renderQuality === 'lite';
     }
+    const bossComboEl = $('dbg-boss-combo-status');
+    if (bossComboEl) {
+      if (gameState.isBossStage && !gameState.isMapMode && gameState.currentPhase !== PHASE.TITLE) {
+        bossComboEl.textContent = `ボス戦中：HP ${gameState.bossCurrentHP}/${gameState.bossMaxHP} ｜ ターン内コンボ ${gameState.bossGoalsThisTurn || 0}`;
+      } else if (gameState.isMapMode) {
+        bossComboEl.textContent = 'マップ/拠点表示中（「👹 ボス戦開始」で盤面へ移動可）';
+      } else {
+        bossComboEl.textContent = 'ボス戦外（「👹 ボス戦開始」でボス戦HUD付き検証可）';
+      }
+    }
+    const turnGoalsEl = $('dbg-boss-turn-goals');
+    if (turnGoalsEl && document.activeElement !== turnGoalsEl) {
+      turnGoalsEl.value = String(gameState.bossGoalsThisTurn || 0);
+    }
+    if (chkBossInvincible) {
+      chkBossInvincible.checked = Boolean(hooks.isBossInvincible?.());
+    }
+    updateDebugBadgeState();
     refreshForcedSupportPills();
   };
 
@@ -358,10 +536,7 @@ export function initDebugTools(hooks = {}) {
     }
 
     enforceResourceChannel();
-
-    const anyOn = flags.infiniteEnergy || flags.infiniteUndo || flags.infiniteMulligan || flags.infiniteCredits || (gameState.renderQuality === 'lite');
-    toggleBtn?.classList.toggle('active', anyOn);
-    if (badge) badge.textContent = anyOn ? 'ON' : 'OFF';
+    updateDebugBadgeState();
 
     updateEnergyUI();
     updateUndoUI();
@@ -813,14 +988,327 @@ export function initDebugTools(hooks = {}) {
     hooks.startLastNodeBattle?.();
   });
 
+  // --- ボス戦コンボ演出デバッグ ---
+  const comboCountInput = $('dbg-combo-count');
+  const comboDmgInput = $('dbg-combo-dmg');
+  const comboAutoDmgChk = $('dbg-combo-auto-dmg');
+  const comboPosSelect = $('dbg-combo-pos-mode');
+  const comboLoopModeSelect = $('dbg-combo-loop-mode');
+  const comboLoopMsInput = $('dbg-combo-loop-ms');
+  const presetBtns = Array.from(document.querySelectorAll('[data-dbg-combo-preset]'));
+
+  const getSelectedComboCount = () => Math.max(1, Math.min(20, Math.floor(Number(comboCountInput?.value) || 2)));
+  const getSelectedComboDmg = (comboCount) => {
+    if (comboAutoDmgChk?.checked) return comboCount;
+    return Math.max(0, Math.min(99, Math.floor(Number(comboDmgInput?.value) || 0)));
+  };
+
+  const syncComboPresetUI = (comboCount) => {
+    if (comboCountInput) comboCountInput.value = String(comboCount);
+    if (comboAutoDmgChk?.checked && comboDmgInput) {
+      comboDmgInput.value = String(comboCount);
+    }
+    presetBtns.forEach((btn) => {
+      const val = Number(btn.getAttribute('data-dbg-combo-preset'));
+      btn.classList.toggle('active', val === comboCount);
+    });
+  };
+
+  const resolveComboWorldPos = (offsetIdx = 0) => {
+    const mode = comboPosSelect?.value || 'hole';
+    if (mode === 'center') {
+      return { x: 0, y: 0.3, z: 0 };
+    }
+    if (mode === 'random') {
+      return {
+        x: Math.round((Math.random() * 10 - 5) * 10) / 10,
+        y: 0.3,
+        z: Math.round((Math.random() * 10 - 5) * 10) / 10,
+      };
+    }
+    return hooks.getVisibleHoleWorldPos?.(offsetIdx) || { x: 0, y: 0.3, z: 0 };
+  };
+
+  const clearComboSequenceTimers = () => {
+    while (comboSeqTimers.length > 0) {
+      clearTimeout(comboSeqTimers.pop());
+    }
+  };
+
+  const stopComboAutoLoop = () => {
+    if (comboLoopTimer !== null) {
+      clearInterval(comboLoopTimer);
+      comboLoopTimer = null;
+    }
+    if (chkComboLoop) chkComboLoop.checked = false;
+    updateDebugBadgeState();
+  };
+
+  const playBossComboPreview = (overrideCombo = null, mode = 'full', posOffset = 0) => {
+    const comboCount = overrideCombo !== null ? Math.max(1, Math.floor(Number(overrideCombo) || 1)) : getSelectedComboCount();
+    const damage = getSelectedComboDmg(comboCount);
+    const pos = resolveComboWorldPos(posOffset);
+
+    if (gameState.isMapMode) {
+      hooks.showMessage?.('【DEBUG】現在マップ画面表示中です（効果は背後盤面で再生されます。「👹 ボス戦開始」で盤面へ切替可）');
+    }
+
+    if (mode === '3d') {
+      const textCombo = Math.max(2, comboCount);
+      hooks.playComboHoleInSound?.(textCombo);
+      hooks.spawnBossComboEffect?.(pos, textCombo, damage);
+      return;
+    }
+
+    if (mode === 'beam') {
+      hooks.spawnBossDamageBeamEffect?.({
+        worldPos: pos,
+        comboCount,
+        damage: Math.max(1, damage || comboCount),
+      });
+      return;
+    }
+
+    // full: 実戦と同じ組み合わせ（1枚目は通常SE+光弾、2枚目以降はコンボSE+3Dコンボ+光弾）
+    if (comboCount >= 2) {
+      hooks.playComboHoleInSound?.(comboCount);
+      hooks.spawnBossComboEffect?.(pos, comboCount, damage);
+    } else {
+      hooks.playHoleInSound?.();
+    }
+    hooks.spawnBossDamageBeamEffect?.({
+      worldPos: pos,
+      comboCount,
+      damage: Math.max(1, damage || comboCount),
+    });
+  };
+
+  const playBossComboSequence = (maxCombo = getSelectedComboCount()) => {
+    clearComboSequenceTimers();
+    const targetMax = Math.max(1, Math.min(10, Math.floor(Number(maxCombo) || 3)));
+    const tuning = hooks.getBossComboTuning?.() || {};
+    const stepMs = Math.max(180, Math.round(480 / (tuning.timeScale || 1)));
+    for (let i = 1; i <= targetMax; i++) {
+      const tid = setTimeout(() => {
+        playBossComboPreview(i, 'full', i - 1);
+      }, (i - 1) * stepMs);
+      comboSeqTimers.push(tid);
+    }
+  };
+
+  comboCountInput?.addEventListener('input', () => {
+    syncComboPresetUI(getSelectedComboCount());
+  });
+  comboAutoDmgChk?.addEventListener('change', () => {
+    syncComboPresetUI(getSelectedComboCount());
+  });
+
+  presetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Math.max(1, Math.floor(Number(btn.getAttribute('data-dbg-combo-preset')) || 2));
+      syncComboPresetUI(val);
+      playBossComboPreview(val, 'full');
+    });
+  });
+
+  $('dbg-combo-start-boss-btn')?.addEventListener('click', () => {
+    playSelectSound();
+    hooks.startLastNodeBattle?.();
+    setTimeout(refreshStatusDisplays, 80);
+  });
+
+  $('dbg-combo-restore-hp-btn')?.addEventListener('click', () => {
+    if (!hooks.restoreBossHp?.()) {
+      hooks.showMessage?.('ボス戦中にボスHPを回復できます', true);
+      return;
+    }
+    playHealSound();
+    refreshStatusDisplays();
+    hooks.showMessage?.(`【DEBUG】ボスHPを全回復しました (${gameState.bossCurrentHP}/${gameState.bossMaxHP})`);
+  });
+
+  $('dbg-combo-play-full')?.addEventListener('click', () => {
+    comboSeqCursor = 0;
+    playBossComboPreview(null, 'full', 0);
+  });
+
+  $('dbg-combo-play-3d')?.addEventListener('click', () => {
+    playBossComboPreview(null, '3d', 0);
+  });
+
+  $('dbg-combo-play-beam')?.addEventListener('click', () => {
+    playBossComboPreview(null, 'beam', 0);
+  });
+
+  $('dbg-combo-play-seq')?.addEventListener('click', () => {
+    playBossComboSequence(getSelectedComboCount());
+  });
+
+  $('dbg-combo-stop-btn')?.addEventListener('click', () => {
+    playSelectSound();
+    clearComboSequenceTimers();
+    stopComboAutoLoop();
+    hooks.cancelAllBossDamageBeams?.();
+  });
+
+  const startComboAutoLoop = () => {
+    if (comboLoopTimer !== null) {
+      clearInterval(comboLoopTimer);
+      comboLoopTimer = null;
+    }
+    const intervalMs = Math.max(400, Math.min(10000, Math.floor(Number(comboLoopMsInput?.value) || 1800)));
+    const runOneLoopTick = () => {
+      const mode = comboLoopModeSelect?.value || 'full';
+      if (mode === 'seq') {
+        const maxC = getSelectedComboCount();
+        comboSeqCursor = (comboSeqCursor % maxC) + 1;
+        playBossComboPreview(comboSeqCursor, 'full', comboSeqCursor - 1);
+      } else {
+        playBossComboPreview(null, mode, comboSeqCursor++);
+      }
+    };
+    runOneLoopTick();
+    comboLoopTimer = setInterval(runOneLoopTick, intervalMs);
+    updateDebugBadgeState();
+  };
+
+  chkComboLoop?.addEventListener('change', () => {
+    playSelectSound();
+    if (chkComboLoop.checked) {
+      startComboAutoLoop();
+    } else {
+      stopComboAutoLoop();
+    }
+  });
+
+  comboLoopMsInput?.addEventListener('change', () => {
+    if (chkComboLoop?.checked) startComboAutoLoop();
+  });
+  comboLoopModeSelect?.addEventListener('change', () => {
+    comboSeqCursor = 0;
+    if (chkComboLoop?.checked) startComboAutoLoop();
+  });
+
+  chkBossInvincible?.addEventListener('change', () => {
+    playSelectSound();
+    hooks.setBossInvincible?.(chkBossInvincible.checked);
+    updateDebugBadgeState();
+    hooks.showMessage?.(
+      chkBossInvincible.checked
+        ? '【DEBUG】ボスHP保護 ON（HPが1未満になりません）'
+        : '【DEBUG】ボスHP保護 OFF'
+    );
+  });
+
+  $('dbg-set-turn-goals-btn')?.addEventListener('click', () => {
+    const val = Math.max(0, Math.min(20, Math.floor(Number($('dbg-boss-turn-goals')?.value) || 0)));
+    if (!hooks.setBossGoalsThisTurn?.(val)) {
+      hooks.showMessage?.('ボス戦中に設定できます', true);
+      return;
+    }
+    playSelectSound();
+    refreshStatusDisplays();
+    hooks.showMessage?.(`【DEBUG】ターン内コンボ数を ${val} に設定しました（次のゴールは x${val + 1}）`);
+  });
+
+  $('dbg-real-goal-1-btn')?.addEventListener('click', () => {
+    playSelectSound();
+    hooks.triggerRealBossGoal?.(1);
+    setTimeout(refreshStatusDisplays, 60);
+  });
+
+  $('dbg-real-goal-2-btn')?.addEventListener('click', () => {
+    playSelectSound();
+    hooks.triggerRealBossGoal?.(2);
+    setTimeout(refreshStatusDisplays, 60);
+  });
+
+  // --- エフェクト調整スライダー群 ---
+  const tuningSliderSpecs = [
+    { key: 'timeScale', fmt: (v) => `${Number(v).toFixed(2)}x` },
+    { key: 'textScale', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'durationFrames', fmt: (v) => String(Math.round(Number(v))) },
+    { key: 'riseY', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'ringScaleMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'particleMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'beamDurationMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'orbRadiusMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'waveAmpMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'explosionSparkMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'shockwaveMult', fmt: (v) => Number(v).toFixed(2) },
+    { key: 'hitStopMs', fmt: (v) => String(Math.round(Number(v))) },
+  ];
+
+  const syncTuningControlsFromEngine = () => {
+    const cur = hooks.getBossComboTuning?.() || {};
+    tuningSliderSpecs.forEach(({ key, fmt }) => {
+      const inp = $(`dbg-tune-${key}`);
+      const valEl = $(`dbg-val-${key}`);
+      if (cur[key] !== undefined) {
+        if (inp) inp.value = String(cur[key]);
+        if (valEl) valEl.textContent = fmt(cur[key]);
+      }
+    });
+    const shakeChk = $('dbg-tune-shakeEnabled');
+    if (shakeChk && cur.shakeEnabled !== undefined) {
+      shakeChk.checked = Boolean(cur.shakeEnabled);
+    }
+    updateDebugBadgeState();
+  };
+
+  tuningSliderSpecs.forEach(({ key, fmt }) => {
+    const inp = $(`dbg-tune-${key}`);
+    const valEl = $(`dbg-val-${key}`);
+    inp?.addEventListener('input', () => {
+      const num = Number(inp.value);
+      const updated = hooks.setBossComboTuning?.({ [key]: num }) || { [key]: num };
+      if (valEl) valEl.textContent = fmt(updated[key] ?? num);
+      updateDebugBadgeState();
+    });
+  });
+
+  $('dbg-tune-shakeEnabled')?.addEventListener('change', (e) => {
+    playSelectSound();
+    hooks.setBossComboTuning?.({ shakeEnabled: Boolean(e.target.checked) });
+  });
+
+  $('dbg-tuning-reset-btn')?.addEventListener('click', () => {
+    playSelectSound();
+    hooks.resetBossComboTuning?.();
+    syncTuningControlsFromEngine();
+    hooks.showMessage?.('【DEBUG】コンボエフェクト調整パラメータをデフォルトに戻しました');
+  });
+
+  $('dbg-tuning-copy-btn')?.addEventListener('click', async () => {
+    playSelectSound();
+    const json = JSON.stringify(hooks.getBossComboTuning?.() || {}, null, 2);
+    try {
+      await navigator.clipboard?.writeText?.(json);
+      hooks.showMessage?.('【DEBUG】コンボ調整パラメータ(JSON)をクリップボードにコピーしました');
+    } catch {
+      console.log('[BOSS COMBO TUNING]', json);
+      hooks.showMessage?.('【DEBUG】コンソールへパラメータJSONを出力しました');
+    }
+  });
+
+  syncTuningControlsFromEngine();
+
   // --- 描画テスト（Liteモード・Chromebook解像度プレビュー） ---
   chkLite?.addEventListener('change', (e) => {
     playSelectSound();
     const mode = e.target.checked ? 'lite' : 'high';
     hooks.setRenderQuality?.(mode);
-    const anyOn = flags.infiniteEnergy || flags.infiniteUndo || flags.infiniteMulligan || flags.infiniteCredits || mode === 'lite';
+    const anyOn =
+      flags.infiniteEnergy ||
+      flags.infiniteUndo ||
+      flags.infiniteMulligan ||
+      flags.infiniteCredits ||
+      Boolean(hooks.isBossInvincible?.()) ||
+      comboLoopTimer !== null ||
+      mode === 'lite';
     toggleBtn?.classList.toggle('active', anyOn);
     if (badge) badge.textContent = anyOn ? 'ON' : 'OFF';
+    updateDebugBadgeState();
     hooks.showMessage?.(`【DEBUG】描画品質を ${mode === 'lite' ? 'Lite（軽量）' : 'High（通常）'} に切り替えました`);
   });
 
@@ -933,5 +1421,22 @@ export function initDebugTools(hooks = {}) {
     },
     canOverrideMulliganRule: () => flags.infiniteMulligan,
     refreshPanelStatus: refreshStatusDisplays,
+    playBossComboPreview,
+    playBossComboSequence,
+    stopBossComboLoop: () => {
+      clearComboSequenceTimers();
+      stopComboAutoLoop();
+    },
+    getBossComboTuning: () => hooks.getBossComboTuning?.(),
+    setBossComboTuning: (patch) => {
+      const res = hooks.setBossComboTuning?.(patch);
+      syncTuningControlsFromEngine();
+      return res;
+    },
+    resetBossComboTuning: () => {
+      const res = hooks.resetBossComboTuning?.();
+      syncTuningControlsFromEngine();
+      return res;
+    },
   };
 }

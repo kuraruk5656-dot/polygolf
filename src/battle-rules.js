@@ -97,10 +97,12 @@ export function updateTrickRecord(key, value, isMin = false) {
  * （ターン最初に使用する移動カード＝そのターンにまだ平行・回転・対称移動を使用していない場合のみ有効）
  */
 export function isPredictionActiveForMoveCard(cardData) {
-  if (!cardData || getSkillCount(5) <= 0) return false;
+  if (!cardData) return false;
+  if (!gameState.isTutorialMode && getSkillCount(5) <= 0) return false;
   const isMoveKind = ['平行移動', '回転移動', '対称移動'].includes(cardData['種類'])
     || ['translate', 'rotate', 'reflect'].includes(cardData.type);
   if (!isMoveKind) return false;
+  if (gameState.isTutorialMode) return true;
   return !gameState.usedTranslateThisTurn
     && !gameState.usedRotateThisTurn
     && !gameState.usedReflectThisTurn;

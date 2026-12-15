@@ -10,11 +10,13 @@ import {
   ACHIEVEMENT_MASTER,
   getCardById,
   getSkillById,
+  getDifficultyConfig,
   getSupportUpgradeById,
   getSupportCostPt,
   isStatusCard,
 } from '../src/masters.js';
 import { setGameSeed } from '../src/prng.js';
+import { MapCore } from '../src/map-core.js';
 import { gameState, UNDO_SNAPSHOT_KEYS, MAX_HAND_IN_TURN } from '../src/state.js';
 import { computeCardMoveTransform } from '../src/geometry.js';
 import {
@@ -35,6 +37,7 @@ import {
   getTurn1SupportEnergyBonus,
   getEndTurnHandLimit,
   pickBossSpecialRules,
+  getCurrentStageData,
 } from '../src/battle-rules.js';
 import {
   createDefaultProfileSave,
@@ -47,6 +50,7 @@ import {
   getAchievementProgress,
   applyRunResultToProfile,
   buildUnlockedRewardItems,
+  applyRunConfigToGameState,
   SUPPORT_EFFECT_TABLE,
 } from '../src/save-profile.js';
 
@@ -401,7 +405,7 @@ test('ach_51: 難易度0 (SIM-00) では applyRunResultToProfile で解除され
   prof.encounteredCardIds = [...ALL_STATUS_IDS];
   const res = applyRunResultToProfile(prof, {
     earnedXp: 0,
-    reachedFloor: 12,
+    reachedFloor: 10,
     cleared: true,
     difficulty: 0,
   });
@@ -491,4 +495,58 @@ test('pickBossSpecialRules: 全難易度(0〜10)・ボス/ハードで件数・�
   }
   assert.ok(seenRuleIdsByDiff.get(10).has('boss:rule_35'), 'diff=10 boss で rule_35 が出現可能');
   assert.equal(seenRuleIdsByDiff.get(10).has('hard:rule_35'), false, 'rule_35 はハードに出現しない');
+});
+
+test('SIM-00（接続テスト）バランス設定: 10F・ボスHP5・相対階層マップ生成およびSEC-01〜10の非変更', () => {
+  const simCfg = getDifficultyConfig(0);
+  assert.equal(simCfg.code, 'SIM-00');
+  assert.equal(simCfg.totalFloors, 10);
+  assert.equal(simCfg.bossBaseHp, 5);
+
+  // SEC-01〜SEC-10 の totalFloors / bossBaseHp が変更されていないこと
+  const expectedSec = [
+    [1, 12, 7], [2, 12, 7], [3, 14, 8], [4, 14, 8], [5, 15, 9],
+    [6, 15, 9], [7, 16, 10], [8, 16, 10], [9, 17, 11], [10, 18, 12],
+  ];
+  for (const [diff, floors, hp] of expectedSec) {
+    const cfg = getDifficultyConfig(diff);
+    assert.equal(cfg.totalFloors, floors, `SEC-${String(diff).padStart(2, '0')} totalFloors`);
+    assert.equal(cfg.bossBaseHp, hp, `SEC-${String(diff).padStart(2, '0')} bossBaseHp`);
+  }
+
+  // マップ生成（10F）: 1F=normal, 8F=shop, 9F=rest, 10F=boss
+  const mc = new MapCore({
+    totalFloors: simCfg.totalFloors,
+    hardRateBonus: simCfg.hardRateBonus,
+    diffHardCapBonus: simCfg.diffHardCapBonus,
+  });
+  const floors = mc.generate(123456);
+  assert.equal(floors.length, 10);
+  assert.ok(floors[0].every((n) => n.type === 'normal'), '1F はすべて normal');
+  assert.ok(floors[7].every((n) => n.type === 'shop'), '8F はすべて shop');
+  assert.ok(floors[8].every((n) => n.type === 'rest'), '9F はすべて rest');
+  assert.ok(floors[9].every((n) => n.type === 'boss'), '10F はすべて boss');
+
+  // SIM-00 ラン設定反映およびボスステージデータ取得
+  const prevIsBoss = gameState.isBossStage;
+  const prevRunDiff = gameState.runDifficulty;
+  const prevRunTotalFloors = gameState.runTotalFloors;
+  const prevStageIdx = gameState.currentStageIdx;
+  try {
+    resetTestBattleState();
+    applyRunConfigToGameState({ difficulty: 0, mapSeed: 123456 }, createDefaultProfileSave());
+    assert.equal(gameState.runDifficulty, 0);
+    assert.equal(gameState.runTotalFloors, 10);
+
+    gameState.isBossStage = true;
+    gameState.currentStageIdx = 900;
+    const bossData = getCurrentStageData();
+    assert.equal(bossData.bossBaseHp, 5);
+    assert.equal(bossData.bossMaxHP, 5);
+  } finally {
+    gameState.isBossStage = prevIsBoss;
+    gameState.runDifficulty = prevRunDiff;
+    gameState.runTotalFloors = prevRunTotalFloors;
+    gameState.currentStageIdx = prevStageIdx;
+  }
 });
