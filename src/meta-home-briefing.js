@@ -21,6 +21,7 @@ import {
   getSupportCostPt,
   getUiThemeById,
   isEntityDefaultUnlocked,
+  formatXpMultiplier,
 } from './masters.js';
 import { MapCore } from './map-core.js';
 import {
@@ -1366,7 +1367,6 @@ function renderHomeScreen() {
   const profile = metaHooks.getProfile() || loadProfileFromStorage();
   applyProfileUiTheme(profile);
   const rankInfo = getProfileRankInfo(profile);
-  const st = profile.stats || {};
 
   const badgeEl = $('home-rank-badge');
   if (badgeEl) {
@@ -1376,8 +1376,8 @@ function renderHomeScreen() {
   if (xpEl) {
     const nextText = rankInfo.isMaxRank
       ? `MAX（累計 ${rankInfo.currentXp} XP）`
-      : `${rankInfo.currentXp} / ${rankInfo.nextRankMinXp} XP（次まで ${rankInfo.xpToNext}）`;
-    xpEl.textContent = `XP: ${nextText} ・ 支援枠: ${rankInfo.resourceCap} pt`;
+      : `${rankInfo.currentXp} / ${rankInfo.nextRankMinXp} XP`;
+    xpEl.textContent = `XP: ${nextText}`;
   }
   const xpFillEl = $('home-xp-fill');
   if (xpFillEl) {
@@ -1388,16 +1388,6 @@ function renderHomeScreen() {
       const pct = Math.max(0, Math.min(100, Math.round(((rankInfo.currentXp - rankInfo.currentRankMinXp) / span) * 100)));
       xpFillEl.style.width = `${pct}%`;
     }
-  }
-
-  const quickStatsEl = $('home-quick-stats');
-  if (quickStatsEl) {
-    quickStatsEl.innerHTML = `
-      <span class="home-stat-chip">最高難度: <strong>${st.maxClearedDifficulty ? `SEC-${String(st.maxClearedDifficulty).padStart(2, '0')}` : '未達成'}</strong></span>
-      <span class="home-stat-chip">クリア: <strong>${profile.clearCount || 0}</strong></span>
-      <span class="home-stat-chip">最高階層: <strong>${profile.bestFloor || 1}F</strong></span>
-      <span class="home-stat-chip">実績: <strong>${(profile.unlockedAchievements || []).length}/${ACHIEVEMENT_MASTER.length}</strong></span>
-    `;
   }
 
   const savedRun = loadRunFromStorage();
@@ -1772,9 +1762,6 @@ function renderBriefingScreen() {
   selectedUpgradeIds = [...evalRes.validUpgradeIds];
   buildMapForCandidate(active, evalRes.effects);
 
-  const seedPillEl = $('briefing-preview-seed-pill');
-  if (seedPillEl) seedPillEl.textContent = `SEED: ${active.mapSeed}`;
-
   const contractBox = $('briefing-selected-contract-box');
   if (contractBox) {
     contractBox.innerHTML = `
@@ -1854,7 +1841,7 @@ function renderBriefingScreen() {
     if (eff.startCardChoice) notes.push('開始時カード選択');
     if (eff.startSkillChoice) notes.push('開始時スキル選択');
     if (eff.startCardRemove) notes.push('開始時カード削除');
-    if (eff.xpMult > 1) notes.push(`XP ×${eff.xpMult.toFixed(2)}`);
+    if (eff.xpMult > 1) notes.push(`XP ×${formatXpMultiplier(eff.xpMult)}`);
 
     previewEl.innerHTML = `
       <div>初期HP: <strong>${hp}</strong> ／ 初期CR: <strong>${cr}</strong> ／ ↩ UNDO: <strong>${undo}</strong> ／ 引き直し: <strong>${mull}</strong></div>

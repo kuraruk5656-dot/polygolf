@@ -360,11 +360,12 @@ test('6. 配置アルゴリズム：パネル・穴8近傍・特殊床同士の�
   assert.deepEqual(warpDest, { x: 9, z: 9 });
 });
 
-test('7. プレイガイド記事＆SVG：cat_map に22本目として登録され、絵文字・外部URLが含まれない', () => {
-  assert.equal(PLAY_GUIDE_ARTICLES.length, 22);
+test('7. プレイガイド記事＆SVG：cat_battle に登録され、絵文字・外部URLが含まれない', () => {
+  assert.equal(PLAY_GUIDE_ARTICLES.length, 23);
+  const catBattle = PLAY_GUIDE_ARTICLES.filter((a) => a.categoryId === 'cat_battle');
+  assert.equal(catBattle[catBattle.length - 1].id, 'guide_special_floor');
   const catMap = PLAY_GUIDE_ARTICLES.filter((a) => a.categoryId === 'cat_map');
-  assert.equal(catMap[catMap.length - 1].id, 'guide_special_floor');
-  assert.equal(catMap[catMap.length - 2].id, 'guide_boss_node');
+  assert.equal(catMap[catMap.length - 1].id, 'guide_boss_node');
 
   const art = PLAY_GUIDE_ARTICLES.find((a) => a.id === 'guide_special_floor');
   assert.ok(art);

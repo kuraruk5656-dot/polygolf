@@ -704,6 +704,7 @@ export function initDebugTools(hooks = {}) {
     openSkillDraftModal({
       title: '🎲 【DEBUG】スキル3択テスト',
       sub: '獲得するスキルを1つ選んでください（スキップ可）',
+      recordPick: false,
       onComplete: (sk) => {
         if (sk) {
           hooks.refreshAllHandCardVisuals?.();

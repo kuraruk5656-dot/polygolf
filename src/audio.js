@@ -132,6 +132,16 @@ export const BGM_PATHS = {
   },
   map: {
     src: `${BGM_BASE_URL}assets/bgm/map.ogg`,
+    bpm: 100,
+    beatsPerBar: 4,
+  },
+  battle_normal: {
+    src: `${BGM_BASE_URL}assets/bgm/battle_normal.ogg`,
+    bpm: 100,
+    beatsPerBar: 4,
+  },
+  battle_hard: {
+    src: `${BGM_BASE_URL}assets/bgm/battle_hard.ogg`,
   },
   battle_boss: {
     src: `${BGM_BASE_URL}assets/bgm/battle_boss.ogg`,
@@ -223,13 +233,28 @@ export class BgmManager {
   _normalizeTrackDef(def) {
     if (!def) return null;
     if (typeof def === 'string') {
-      return { src: def, loopStart: undefined, loopEnd: undefined };
+      return {
+        src: def,
+        loopStart: undefined,
+        loopEnd: undefined,
+        bpm: undefined,
+        beatsPerBar: 4,
+        barDuration: undefined,
+      };
     }
     if (typeof def === 'object' && typeof def.src === 'string') {
+      const bpm = Number.isFinite(def.bpm) && def.bpm > 0 ? def.bpm : undefined;
+      const beatsPerBar = Number.isFinite(def.beatsPerBar) && def.beatsPerBar > 0 ? def.beatsPerBar : 4;
+      const barDuration = Number.isFinite(def.barDuration) && def.barDuration > 0
+        ? def.barDuration
+        : (bpm ? (60 / bpm) * beatsPerBar : undefined);
       return {
         src: def.src,
         loopStart: def.loopStart,
         loopEnd: def.loopEnd,
+        bpm,
+        beatsPerBar,
+        barDuration,
       };
     }
     return null;
@@ -292,14 +317,20 @@ export class BgmManager {
       src: def.src,
       loopStart: def.loopStart,
       loopEnd: def.loopEnd,
+      bpm: def.bpm,
+      beatsPerBar: def.beatsPerBar,
+      barDuration: def.barDuration,
       buffer: null,
       loadPromise: null,
       loadFailed: false,
       source: null,
       gainNode,
       fadeGain: 0,
+      fadeTarget: 0,
       fadeTimer: null,
       isPlaying: false,
+      startTime: null,
+      startOffset: 0,
     };
     this.entries.set(key, entry);
     return entry;
@@ -347,7 +378,10 @@ export class BgmManager {
   }
 
   _stopSourceNode(entry) {
-    if (!entry?.source) return;
+    if (!entry) return;
+    entry.startTime = null;
+    entry.startOffset = 0;
+    if (!entry.source) return;
     try {
       entry.source.onended = null;
       entry.source.stop();
@@ -362,7 +396,44 @@ export class BgmManager {
     entry.source = null;
   }
 
-  _startEntrySource(entry, fadeMs, restart) {
+  _getEntryPlaybackPosition(entry, atTime = this.audioContext?.currentTime) {
+    if (!entry || !entry.isPlaying || !entry.buffer) return null;
+    if (!Number.isFinite(entry.startTime) || !Number.isFinite(atTime)) return null;
+    const duration = entry.buffer.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return null;
+
+    const elapsed = Math.max(0, atTime - entry.startTime);
+    const rawPos = (Number.isFinite(entry.startOffset) ? entry.startOffset : 0) + elapsed;
+    const loopEnd = (Number.isFinite(entry.loopEnd) && entry.loopEnd > 0)
+      ? Math.min(entry.loopEnd, duration)
+      : duration;
+    const loopStart = (Number.isFinite(entry.loopStart) && entry.loopStart >= 0 && entry.loopStart < loopEnd)
+      ? entry.loopStart
+      : 0;
+
+    if (rawPos < loopEnd) return rawPos;
+    const loopLen = loopEnd - loopStart;
+    if (loopLen <= 0) return rawPos % duration;
+    return loopStart + ((rawPos - loopStart) % loopLen);
+  }
+
+  _canSyncBar(prevEntry, nextEntry) {
+    if (!prevEntry?.barDuration || !nextEntry?.barDuration) return false;
+    if (prevEntry.bpm && nextEntry.bpm) {
+      return Math.abs(prevEntry.bpm - nextEntry.bpm) < 0.01 &&
+        Math.abs(prevEntry.barDuration - nextEntry.barDuration) < 0.001;
+    }
+    return Math.abs(prevEntry.barDuration - nextEntry.barDuration) < 0.001;
+  }
+
+  _computeBarSyncOffset(prevEntry, nextEntry, atTime) {
+    if (!this._canSyncBar(prevEntry, nextEntry)) return 0;
+    const prevPos = this._getEntryPlaybackPosition(prevEntry, atTime);
+    if (!Number.isFinite(prevPos) || prevPos < 0) return 0;
+    return prevPos % nextEntry.barDuration;
+  }
+
+  _startEntrySource(entry, fadeMs, restart, startOffset = 0) {
     if (!this.audioContext || !entry?.buffer) return false;
 
     if (!restart && entry.isPlaying && entry.source) {
@@ -401,19 +472,35 @@ export class BgmManager {
       if (entry.source === source) {
         entry.source = null;
         entry.isPlaying = false;
+        entry.startTime = null;
+        entry.startOffset = 0;
       }
     };
 
+    const now = Number.isFinite(this.audioContext.currentTime) ? this.audioContext.currentTime : 0;
+    const duration = Number.isFinite(entry.buffer.duration) ? entry.buffer.duration : 0;
+    const safeOffset = (Number.isFinite(startOffset) && startOffset > 0 && duration > 0)
+      ? (startOffset % duration)
+      : 0;
+
     try {
-      source.start(0);
+      if (safeOffset > 0) {
+        source.start(now, safeOffset);
+      } else {
+        source.start(now);
+      }
     } catch {
       entry.source = null;
       entry.isPlaying = false;
+      entry.startTime = null;
+      entry.startOffset = 0;
       return false;
     }
 
     entry.source = source;
     entry.isPlaying = true;
+    entry.startTime = now;
+    entry.startOffset = safeOffset;
     if (fadeMs > 0) {
       this._animateEntryFade(entry, 1, fadeMs);
     }
@@ -423,6 +510,7 @@ export class BgmManager {
   _animateEntryFade(entry, targetGain, durationMs, onComplete = null) {
     this._clearEntryFadeTimer(entry);
     const target = this._clamp01(targetGain);
+    entry.fadeTarget = target;
     if (!Number.isFinite(durationMs) || durationMs <= 0) {
       entry.fadeGain = target;
       this._applyEntryVolume(entry);
@@ -474,37 +562,52 @@ export class BgmManager {
   }
 
   /**
+   * 指定キーのBGMファイルを事前にフェッチ＆デコードしておく
+   * @param {'title'|'home'|'map'|'battle_normal'|'battle_hard'|'battle_boss'|'result'} key
+   * @returns {Promise<AudioBuffer|null>}
+   */
+  preload(key) {
+    const entry = this._getOrCreateEntry(key);
+    if (!entry || !this.audioContext) return Promise.resolve(null);
+    return this._ensureBuffer(entry);
+  }
+
+  /**
    * 指定キーのBGMを再生する。同一BGMが既に再生中なら途切れさせず継続する。
    * 別のBGMが再生中の場合はクロスフェードで切り替える。
-   * @param {'title'|'home'|'map'|'battle_boss'|'result'} key
-   * @param {{ fadeMs?: number, restart?: boolean }} [options]
+   * 両トラックに同一テンポの小節長が定義されている場合は小節内位置を同期して開始する。
+   * @param {'title'|'home'|'map'|'battle_normal'|'battle_hard'|'battle_boss'|'result'} key
+   * @param {{ fadeMs?: number, fadeInMs?: number, fadeOutMs?: number, restart?: boolean, syncBar?: boolean }} [options]
    */
-  play(key, { fadeMs = 450, restart = false } = {}) {
+  play(key, { fadeMs = 450, fadeInMs = fadeMs, fadeOutMs = fadeMs, restart = false, syncBar = true } = {}) {
     if (!this._normalizeTrackDef(this.paths[key])) return;
+
+    const resolvedFadeInMs = Number.isFinite(Number(fadeInMs)) ? Math.max(0, Number(fadeInMs)) : 450;
+    const resolvedFadeOutMs = Number.isFinite(Number(fadeOutMs)) ? Math.max(0, Number(fadeOutMs)) : 450;
 
     const prevKey = this.currentKey;
     const existing = this.entries.get(key);
 
     // 同一BGMが既に再生中なら途切れさせずシームレスに継続
     if (!restart && prevKey === key && existing?.isPlaying) {
-      this._clearEntryFadeTimer(existing);
       if (existing.fadeGain < 1) {
-        this._animateEntryFade(existing, 1, fadeMs);
+        if (!(existing.fadeTimer && existing.fadeTarget === 1)) {
+          this._animateEntryFade(existing, 1, resolvedFadeInMs);
+        }
+      } else {
+        this._clearEntryFadeTimer(existing);
       }
       return;
     }
 
-    // 再生中の別BGMをフェードアウト
-    if (prevKey && prevKey !== key) {
-      const prevEntry = this.entries.get(prevKey);
-      this._fadeOutEntry(prevEntry, fadeMs);
-    }
+    const prevEntry = (prevKey && prevKey !== key) ? this.entries.get(prevKey) : null;
 
     this.currentKey = key;
     this.pendingKey = null;
 
     const nextEntry = this._getOrCreateEntry(key);
     if (!nextEntry || !this.audioContext) {
+      if (prevEntry) this._fadeOutEntry(prevEntry, resolvedFadeOutMs);
       // AudioContext 未生成（初回ユーザー操作前）または非ブラウザ環境ではキーのみ保留する
       this.pendingKey = key;
       return;
@@ -514,23 +617,64 @@ export class BgmManager {
     const bufferPromise = this._ensureBuffer(nextEntry);
 
     if (this.audioContext.state && this.audioContext.state !== 'running') {
+      if (prevEntry) this._fadeOutEntry(prevEntry, resolvedFadeOutMs);
       this.pendingKey = key;
       return;
     }
 
+    const startSyncedWithPrev = () => {
+      const now = Number.isFinite(this.audioContext.currentTime) ? this.audioContext.currentTime : 0;
+      const syncOffset = (syncBar && prevEntry?.isPlaying)
+        ? this._computeBarSyncOffset(prevEntry, nextEntry, now)
+        : 0;
+      if (prevEntry) {
+        this._fadeOutEntry(prevEntry, resolvedFadeOutMs);
+      }
+      this._startEntrySource(nextEntry, resolvedFadeInMs, restart, syncOffset);
+    };
+
     if (nextEntry.buffer) {
-      this._startEntrySource(nextEntry, fadeMs, restart);
+      startSyncedWithPrev();
       return;
     }
 
+    // 初回デコード待ちの間も小節同期クロスフェード時は前曲を鳴らし続け、完了と同時に切り替える
+    const deferPrevFadeOut = Boolean(
+      syncBar &&
+      resolvedFadeOutMs > 0 &&
+      resolvedFadeInMs > 0 &&
+      prevEntry?.isPlaying &&
+      this._canSyncBar(prevEntry, nextEntry)
+    );
+    if (!deferPrevFadeOut && prevEntry) {
+      this._fadeOutEntry(prevEntry, resolvedFadeOutMs);
+    }
+
     bufferPromise.then((buffer) => {
-      if (!buffer || this.currentKey !== key) return;
+      if (!buffer) {
+        if (deferPrevFadeOut && prevEntry && this.currentKey === key) {
+          this._fadeOutEntry(prevEntry, resolvedFadeOutMs);
+        }
+        return;
+      }
+      if (this.currentKey !== key) return;
       if (this.audioContext.state && this.audioContext.state !== 'running') {
+        if (deferPrevFadeOut && prevEntry) {
+          this._fadeOutEntry(prevEntry, resolvedFadeOutMs);
+        }
         this.pendingKey = key;
         return;
       }
       if (this.pendingKey === key) this.pendingKey = null;
-      this._startEntrySource(nextEntry, fadeMs, restart);
+      if (deferPrevFadeOut) {
+        startSyncedWithPrev();
+      } else {
+        const now = Number.isFinite(this.audioContext.currentTime) ? this.audioContext.currentTime : 0;
+        const syncOffset = (syncBar && prevEntry?.isPlaying)
+          ? this._computeBarSyncOffset(prevEntry, nextEntry, now)
+          : 0;
+        this._startEntrySource(nextEntry, resolvedFadeInMs, restart, syncOffset);
+      }
     });
   }
 
@@ -629,6 +773,10 @@ activeBgmManager = bgmManager;
 
 export function playBgm(key, options) {
   bgmManager.play(key, options);
+}
+
+export function preloadBgm(key) {
+  return bgmManager.preload(key);
 }
 
 export function stopBgm(fadeMs = 350) {
@@ -1694,4 +1842,41 @@ export function playSupplyCapsuleMissSound() {
       o.stop(t + dt + 0.16);
     });
   });
+}
+
+/**
+ * スキル取得時 SE（C23: シークレット発見 [謎解き発見]）
+ * リディアン（#4th）を含む神秘的な分散和音による発見ジングル。
+ */
+export function playSkillAcquireSound() {
+  if (!prepareAudioPlayback()) return;
+
+  // クリッピング防止用マスターコンプレッサー（SEマスターゲイン経由で音量設定に追従）
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.ratio.value = 8;
+  comp.connect(masterGainNode);
+
+  const t = audioCtx.currentTime;
+  [523.25, 659.25, 739.99, 987.77, 1479.98].forEach((f, i) => {
+    const st = t + i * 0.095;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'triangle';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.001, st);
+    g.gain.linearRampToValueAtTime(0.2, st + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, st + 0.75);
+    o.connect(g).connect(comp);
+    o.start(st);
+    o.stop(st + 0.8);
+  });
+
+  setTimeout(() => {
+    try {
+      comp.disconnect();
+    } catch {
+      // ignore cleanup errors
+    }
+  }, 1400);
 }

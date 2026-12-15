@@ -865,6 +865,18 @@ export function getShapeVertices(shapeKey) {
   return (SHAPE_POLYGONS[shapeKey] || SHAPE_POLYGONS.QUAD_RECT).vertices;
 }
 
+/**
+ * XP倍率を表示用にフォーマットする（小数第4位以下を切り捨て、第3位まで表示／第3位が0なら第2位まで）
+ * @param {number} mult
+ * @returns {string}
+ */
+export function formatXpMultiplier(mult) {
+  const num = Number(mult);
+  const safe = Number.isFinite(num) && num >= 0 ? num : 1;
+  const floored = Math.floor((safe + 1e-9) * 1000) / 1000;
+  return floored.toFixed(3).replace(/(\.\d\d)0$/, '$1');
+}
+
 // --- 注入: カスタムSEエンジン（関数型）およびヘルパー ---
 function _getNoiseBuffer(ctx) {
   const bufferSize = ctx.sampleRate * 2;
@@ -1304,7 +1316,7 @@ export const GUIDE_SVGS = {
   </g>
   <text x="320" y="191" text-anchor="middle" fill="#94a3b8" font-size="11">※ 同じ形・大きさ（合同）なら、どのパネルをどの穴に入れてもOK！</text>
 </svg>`,
-  "guide_supply_capsule": `<svg viewBox="0 0 640 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="補給カプセルの出現と回収の図解">
+  "guide_supply_capsule": `<svg viewBox="0 0 640 162" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="補給カプセルの出現と回収の図解">
   <defs>
     <pattern id="g-cap-grid" width="18" height="18" patternUnits="userSpaceOnUse">
       <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(56,189,248,0.16)" stroke-width="1"/>
@@ -1316,11 +1328,11 @@ export const GUIDE_SVGS = {
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
     </marker>
   </defs>
-  <rect x="2" y="2" width="636" height="180" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
+  <rect x="2" y="2" width="636" height="158" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
 
   <!-- 1. 穴に入ると出現 -->
   <g transform="translate(18,14)">
-    <rect width="286" height="156" rx="8" fill="#0a1933" stroke="#10b981" stroke-width="1.6"/>
+    <rect width="286" height="134" rx="8" fill="#0a1933" stroke="#10b981" stroke-width="1.6"/>
     <text x="143" y="23" text-anchor="middle" fill="#6ee7b7" font-size="13" font-weight="800">1. 穴に入ると跡地に出現</text>
     <rect x="18" y="34" width="250" height="86" rx="4" fill="url(#g-cap-grid)"/>
     <polygon points="90,106 162,106 162,70 126,70 126,34 90,34" fill="rgba(250,204,21,0.1)" stroke="#facc15" stroke-width="1.8" stroke-dasharray="4,3"/>
@@ -1329,14 +1341,13 @@ export const GUIDE_SVGS = {
       <circle cx="0" cy="0" r="9" fill="none" stroke="#a7f3d0" stroke-width="1.2" stroke-dasharray="4,3"/>
       <path d="M -2 -6 H 2 V -2 H 6 V 2 H 2 V 6 H -2 V 2 H -6 V -2 H -2 Z" fill="#00ff88"/>
     </g>
-    <text x="143" y="140" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">消えた穴の 1 マスにランダム出現</text>
   </g>
 
-  <path d="M 310 92 L 330 92" stroke="#10b981" stroke-width="2.8" marker-end="url(#g-cap-arr-green)"/>
+  <path d="M 310 81 L 330 81" stroke="#10b981" stroke-width="2.8" marker-end="url(#g-cap-arr-green)"/>
 
   <!-- 2. 停止位置で重なると回収 -->
   <g transform="translate(336,14)">
-    <rect width="286" height="156" rx="8" fill="#0a1933" stroke="#38bdf8" stroke-width="1.6"/>
+    <rect width="286" height="134" rx="8" fill="#0a1933" stroke="#38bdf8" stroke-width="1.6"/>
     <text x="143" y="23" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">2. 停止して重なると回収</text>
     <rect x="18" y="34" width="250" height="86" rx="4" fill="url(#g-cap-grid)"/>
     <polygon points="36,106 72,106 36,70" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3,3"/>
@@ -1345,7 +1356,6 @@ export const GUIDE_SVGS = {
     <polygon points="150,100 198,100 150,52" fill="rgba(56,189,248,0.45)" stroke="#38bdf8" stroke-width="2.2"/>
     <path d="M 64 82 Q 106 54 144 74" fill="none" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#g-cap-arr-cyan)"/>
     <text x="184" y="50" text-anchor="middle" fill="#00ff88" font-size="11" font-weight="900">+1 HP</text>
-    <text x="143" y="140" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">停止位置で面積が重なると発動</text>
   </g>
 </svg>`,
   "guide_congruence_flip": `<svg viewBox="0 0 640 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="そのまま入る穴と裏返し（対称移動）が必要な穴の違い図解">
@@ -1716,7 +1726,7 @@ export const GUIDE_SVGS = {
     <text y="59" text-anchor="middle" fill="#fca5a5" font-size="9.5">左横に特殊条件</text>
   </g>
 </svg>`,
-  "guide_hard_node": `<svg viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ハードノードの妨害フィールドと豪華報酬の図解">
+  "guide_hard_node": `<svg viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ハードノードの特殊条件と豪華報酬の図解">
   <defs>
     <pattern id="g-grid-h" width="18" height="18" patternUnits="userSpaceOnUse">
       <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(232,121,249,0.16)" stroke-width="1"/>
@@ -1729,9 +1739,9 @@ export const GUIDE_SVGS = {
     <rect x="14" y="32" width="250" height="94" fill="url(#g-grid-h)" rx="4"/>
     <polygon points="32,108 68,108 32,72" fill="rgba(56,189,248,0.4)" stroke="#38bdf8" stroke-width="2"/>
     <polygon points="196,68 232,68 232,104" fill="rgba(244,114,182,0.4)" stroke="#f472b6" stroke-width="2"/>
-    <rect x="104" y="50" width="54" height="54" fill="rgba(239,68,68,0.34)" stroke="#ef4444" stroke-width="2.5"/>
-    <path d="M 110 56 L 152 98 M 152 56 L 110 98" stroke="#fca5a5" stroke-width="2"/>
-    <text x="131" y="118" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="800">妨害フィールド（入れない！）</text>
+    <rect x="86" y="48" width="90" height="32" rx="6" fill="rgba(232,121,249,0.22)" stroke="#e879f9" stroke-width="1.8"/>
+    <text x="131" y="68" text-anchor="middle" fill="#f5d0fe" font-size="11" font-weight="800">特殊条件 +1</text>
+    <text x="131" y="114" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">妨害・特殊床・状態異常など</text>
     <text x="139" y="146" text-anchor="middle" fill="#e2e8f0" font-size="11">パネル2〜4組 ＋ 特殊条件1つ</text>
   </g>
   <text x="316" y="102" text-anchor="middle" fill="#fbbf24" font-size="22" font-weight="800">▶</text>
@@ -1864,8 +1874,53 @@ export const GUIDE_SVGS = {
   </g>
   <g transform="translate(18,152)">
     <rect width="604" height="34" rx="7" fill="#101d36" stroke="rgba(251,146,60,0.45)"/>
-    <text x="302" y="22" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">ボスHPは 7〜12 ／ 3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充（最大3組）</text>
+    <text x="302" y="22" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">ボスHPは難易度に応じて設定 ／ 3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充（最大3組）</text>
   </g>
+</svg>`,
+  "guide_obstacle_field": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="妨害フィールドの通行不可・貫通・ワープの図解">
+  <defs>
+    <pattern id="g-obs-grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path d="M 18 0 L 0 0 0 18" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="1"/>
+    </pattern>
+    <marker id="g-obs-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+    </marker>
+    <marker id="g-obs-arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+    </marker>
+  </defs>
+  <rect x="2" y="2" width="636" height="202" rx="10" fill="#071124" stroke="rgba(239,68,68,0.48)"/>
+
+  <!-- 左側（NG例） -->
+  <g transform="translate(16,14)">
+    <rect width="296" height="148" rx="8" fill="#1a1018" stroke="#f87171" stroke-width="1.8"/>
+    <text x="148" y="22" text-anchor="middle" fill="#fca5a5" font-size="12.5" font-weight="800">× 重なる配置・通常移動での通過はNG</text>
+    <rect x="16" y="32" width="264" height="88" rx="4" fill="url(#g-obs-grid)"/>
+    <polygon points="34,102 70,102 34,66" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="3,2"/>
+    <rect x="116" y="48" width="54" height="54" fill="rgba(239,68,68,0.34)" stroke="#ef4444" stroke-width="2.4"/>
+    <path d="M 122 54 L 164 96 M 164 54 L 122 96" stroke="#fca5a5" stroke-width="2"/>
+    <circle cx="143" cy="75" r="10" fill="#1a1018" stroke="#ff9f43" stroke-width="1.4"/>
+    <text x="143" y="79" text-anchor="middle" fill="#fde68a" font-size="10" font-weight="900">5</text>
+    <line x1="74" y1="84" x2="112" y2="84" stroke="#f87171" stroke-width="2.8" marker-end="url(#g-obs-arr-red)"/>
+    <polygon points="154,102 190,102 154,66" fill="rgba(248,113,113,0.34)" stroke="#f87171" stroke-width="2" stroke-dasharray="4,3"/>
+    <text x="148" y="137" text-anchor="middle" fill="#fecaca" font-size="10.5" font-weight="700">パネルを重ねて置くことも、通り抜けることも不可</text>
+  </g>
+
+  <!-- 右側（OK例） -->
+  <g transform="translate(328,14)">
+    <rect width="296" height="148" rx="8" fill="#0b1e29" stroke="#4ade80" stroke-width="1.8"/>
+    <text x="148" y="22" text-anchor="middle" fill="#86efac" font-size="12.5" font-weight="800">○ 【貫通】・対称移動・辺の接触はOK</text>
+    <rect x="16" y="32" width="264" height="88" rx="4" fill="url(#g-obs-grid)"/>
+    <polygon points="34,102 70,102 34,66" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3,2"/>
+    <rect x="116" y="48" width="54" height="54" fill="rgba(239,68,68,0.34)" stroke="#ef4444" stroke-width="2.2"/>
+    <circle cx="143" cy="75" r="10" fill="#0b1e29" stroke="#ff9f43" stroke-width="1.4"/>
+    <text x="143" y="79" text-anchor="middle" fill="#fde68a" font-size="10" font-weight="900">5</text>
+    <polygon points="170,102 206,102 170,66" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
+    <path d="M 52 62 Q 124 24 186 58" fill="none" stroke="#4ade80" stroke-width="2.5" marker-end="url(#g-obs-arr-green)"/>
+    <text x="148" y="137" text-anchor="middle" fill="#dcfce7" font-size="10.5" font-weight="700">【貫通】や対称移動で飛び越え可能（辺接触OK）</text>
+  </g>
+
+  <text x="320" y="187" text-anchor="middle" fill="#94a3b8" font-size="10.5">※ 中央の数字はワープまでの残りターン（5ターンごとに盤面の別の場所へ移動します）</text>
 </svg>`,
   "guide_special_floor": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="特殊床（ダメージ・エラーグリッド）の接触判定図解">
   <defs>
@@ -1901,7 +1956,7 @@ export const GUIDE_SVGS = {
     <!-- 特殊床に一部重なっている青い図形パネル -->
     <polygon points="74,94 128,94 74,40" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
     <polygon points="164,94 218,94 164,40" fill="rgba(56,189,248,0.48)" stroke="#38bdf8" stroke-width="2.2"/>
-    <text x="148" y="137" text-anchor="middle" fill="#fecaca" font-size="10.5" font-weight="700">少しでも面積が重なったままターン終了すると発動</text>
+    <text x="148" y="137" text-anchor="middle" fill="#fecaca" font-size="10.5" font-weight="700">少しでもパネルが重なったままターン終了すると発動</text>
   </g>
 
   <!-- 右側（OK例） -->
@@ -1959,13 +2014,13 @@ export const GUIDE_SVGS = {
     <rect width="592" height="68" rx="10" fill="#0b1a33" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4"/>
     <rect x="12" y="12" width="136" height="44" rx="7" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2"/>
     <text x="80" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">ショップ割引</text>
-    <text x="80" y="48" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">2 pt</text>
+    <text x="80" y="48" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">4 pt</text>
     <rect x="160" y="12" width="144" height="44" rx="7" fill="rgba(74,222,128,0.2)" stroke="#4ade80" stroke-width="2"/>
     <text x="232" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">セーフゾーン +1（保証）</text>
-    <text x="232" y="48" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">2 pt</text>
+    <text x="232" y="48" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">3 pt</text>
     <rect x="316" y="12" width="152" height="44" rx="7" fill="rgba(248,113,113,0.24)" stroke="#f87171" stroke-width="2"/>
     <text x="392" y="31" text-anchor="middle" fill="#fecaca" font-size="11.5" font-weight="800">闇取引（強力）</text>
-    <text x="392" y="48" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">3 pt / 状態異常つき</text>
+    <text x="392" y="48" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">2〜4 pt / 状態異常つき</text>
     <rect x="480" y="12" width="100" height="44" rx="7" fill="rgba(148,163,184,0.08)" stroke="#64748b" stroke-dasharray="4,3"/>
     <text x="530" y="38" text-anchor="middle" fill="#94a3b8" font-size="11">空き枠</text>
   </g>
@@ -1988,7 +2043,7 @@ export const GUIDE_SVGS = {
     <text x="92" y="48" text-anchor="middle" fill="#e2e8f0" font-size="11">・難易度クリア</text>
     <text x="92" y="68" text-anchor="middle" fill="#e2e8f0" font-size="11">・技巧プレイ（無傷・速攻等）</text>
     <text x="92" y="88" text-anchor="middle" fill="#e2e8f0" font-size="11">・累計プレイ記録</text>
-    <text x="92" y="118" text-anchor="middle" fill="#94a3b8" font-size="9.5">※ 難易度1〜10が対象</text>
+    <text x="92" y="118" text-anchor="middle" fill="#94a3b8" font-size="9.5">※ 接続テストでは不可</text>
   </g>
   <text x="216" y="110" text-anchor="middle" fill="#fbbf24" font-size="18" font-weight="800">▶</text>
   <!-- ステップ2：パッケージ開封 -->
@@ -2223,7 +2278,7 @@ export const PLAY_GUIDE_ARTICLES = [
         bullets: [
           '<strong>出現条件</strong>：通常・ハードでは<strong>最後の 1 枚以外</strong>を穴に入れたとき、ボス戦では<strong>とどめ以外のゴール</strong>で出現します。',
           '<strong>出現場所</strong>：消えた穴があったマスのうちランダムな <strong>1 マス</strong>に出現し、ステージクリアまで盤面に残ります。',
-          '<strong>回収方法</strong>：カード確定後の<strong>停止位置でパネルと面積が重なる</strong>と回収できます（通過のみ・辺や頂点の接触のみは不可）。',
+          '<strong>回収方法</strong>：カード確定後の<strong>停止位置でパネルが重なる</strong>と回収できます（通過のみ・辺や頂点の接触のみは不可）。',
           '<strong>満タン時は空振り消滅</strong>：HP満タン・UNDO上限（9回）・手札上限（10枚）などで効果を受けられない状態で踏むと、効果なしで消滅します。'
         ]
       },
@@ -2258,6 +2313,65 @@ export const PLAY_GUIDE_ARTICLES = [
       }
     ],
     euclidTip: 'どのパネルを先に入れてどこにカプセルを出すかを逆算すると、少ない手数で有利に立ち回れますよ。'
+  },
+  {
+    id: 'guide_obstacle_field',
+    categoryId: 'cat_battle',
+    title: '妨害フィールド',
+    keywords: ['妨害フィールド', '障害物', '通行不可', '貫通', 'ワープ', 'ドット', 'ライン', 'スクエア'],
+    lead: 'ハードやボスの特殊条件で盤面に出現する赤い障害物ゾーンです。パネルを置いたり、通常の移動で通り抜けたりすることができません。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '妨害フィールドのルール',
+        bullets: [
+          '<strong>置けない・通れない</strong>：妨害フィールドと重なる位置にはパネルを置けません。また、【貫通】を持たない平行移動・回転移動では上を通り抜けることもできません（辺や頂点が接しているだけならOKです）。',
+          '<strong>サイズと種類</strong>：特殊条件に応じて、1×1・1×4・3×3 などさまざまな形の妨害フィールドが出現します。'
+        ]
+      },
+      {
+        heading: '飛び越え方と定期ワープ',
+        bullets: [
+          '<strong>【貫通】や対称移動で飛び越えられる</strong>：キーワード【貫通】を持つ移動カードや、対称移動（すべて【貫通】つき）なら、停止位置が重ならなければ妨害フィールドを飛び越えて反対側へ移動できます。',
+          '<strong>5ターンごとにワープ移動</strong>：フィールド中央に表示された数字はワープまでの残りターン数です。ターン終了時に 0 になると、盤面の別の空きスペースへワープします。'
+        ]
+      }
+    ],
+    euclidTip: '妨害フィールドの上にはパネルを置けませんが、【貫通】や対称移動なら上を飛び越えて反対側へ移動できますよ！'
+  },
+  {
+    id: 'guide_special_floor',
+    categoryId: 'cat_battle',
+    title: '特殊床（ダメージ・エラーグリッド）',
+    keywords: ['特殊床', 'ダメージグリッド', 'エラーグリッド', '床', 'ターン終了', '状態異常', 'ペナルティ'],
+    lead: 'ハードやボスの特殊ルールで盤面に出現する危険な床マスです。パネルを乗せたままターンを終えるとペナルティを受けます。',
+    triggerId: null,
+    priority: 100,
+    sections: [
+      {
+        heading: '特殊床とは？',
+        paragraphs: [
+          'ハードノードやボス戦の特殊ルールによって、盤面の床に色のついたパネル状のマスが設置されることがあります。妨害フィールドと違い、パネルが上を通過したり止まったりすること自体は可能です。'
+        ]
+      },
+      {
+        heading: '2種類の特殊床とペナルティ',
+        bullets: [
+          '<strong>ダメージグリッド（赤系）</strong>：パネルが乗った状態でターンを終了すると、パネル1枚につきHPを1失います。',
+          '<strong>エラーグリッド（紫系）</strong>：パネルが乗った状態でターンを終了すると、パネル1枚につきランダムな状態異常カード（temporary）が1枚山札に混入します。'
+        ]
+      },
+      {
+        heading: '判定のルール（ここがポイント！）',
+        bullets: [
+          '移動の途中で上を通過するだけならペナルティは発生しません。',
+          '辺や頂点がぴったり接しているだけの状態もセーフです（少しでもパネルが重なっているとアウト）。',
+          '1枚のパネルが複数の特殊床に同時にまたがっていても、ペナルティはパネル1枚につき1回だけです。'
+        ]
+      }
+    ],
+    euclidTip: '通過するだけなら問題ありません。ターンを終える前に、パネルを安全なマスへ逃がすか、一気にゴールへ運んでしまいましょう。'
   },
 
   /* ---------- 2. カード・スキル・状態異常 ---------- */
@@ -2394,7 +2508,7 @@ export const PLAY_GUIDE_ARTICLES = [
   {
     id: 'guide_hard_node',
     categoryId: 'cat_map',
-    title: 'ハードマスと特殊条件・妨害フィールド',
+    title: 'ハードマスと特殊条件',
     lead: 'ノーマルよりむずかしいバトルですが、勝てばスキルが手に入り、レアも出やすくなるチャンスマスです！',
     triggerId: 'on_first_hard',
     triggerLabel: '初回 ハードノード開始時',
@@ -2403,13 +2517,13 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'ノーマルとのちがいと報酬',
         bullets: [
-          '<strong>むずかしさ</strong>：パネルと穴が <strong>2〜4 組</strong>になり、特殊条件が 1 つ付きます（赤い<strong>妨害フィールド</strong>が出現することもあります）。',
+          '<strong>むずかしさ</strong>：パネルと穴が <strong>2〜4 組</strong>になり、特殊条件が 1 つ付きます。',
           '<strong>豪華な報酬</strong>：スキル選択 ＋ カード選択 ＋ たくさんのクレジットがもらえ、さらに <strong>RARE が出やすく</strong>なります。',
           'ハードマスは2回連続では出てきません。HPに余裕があるときに挑戦しましょう！'
         ]
       }
     ],
-    euclidTip: '妨害フィールドの上にはパネルを置けませんが、【貫通】や対称移動なら上を通り抜けて反対側へ移動できますよ！'
+    euclidTip: '特殊条件の内容によって、妨害フィールドや特殊床が出現したり、状態異常が混入したりします。条件を確認してから挑戦しましょう！'
   },
   {
     id: 'guide_shop_node',
@@ -2440,7 +2554,7 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: '迷ったときの選び方',
         bullets: [
-          '<strong>HPが減っているとき</strong>：「HP回復（端末修復）」で安全に立て直しましょう。',
+          '<strong>HPが減っているとき</strong>：「HP回復」で安全に立て直しましょう。',
           '<strong>HPが十分なとき</strong>：「スキル獲得」で戦力を増やすか、「カード削除」でデッキを強くするのがおすすめです。',
           '<strong>スキル枠を空けたいとき</strong>：「スキル削除」や、そのまま進む「何もしない」も選べます。'
         ]
@@ -2479,48 +2593,14 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'ボスの倒しかたと連続ゴールコンボ',
         bullets: [
-          '<strong>ボスのHP</strong>：難易度に応じて <strong>7〜12</strong> あります。パネルを 1 枚穴に入れると <strong>1 ダメージ</strong>です。',
-          '<strong>同じターンに連続ゴールでダメージ上昇！</strong>：1ターン中に <em>N</em> 回目のゴールを決めると <strong>1 + (N − 1) ダメージ</strong>（1回目 <strong>1</strong>、2回目 <strong>2</strong>［合計3］、3回目 <strong>3</strong>［合計6］…）を与えられます！',
+          '<strong>ボスのHP</strong>：難易度に応じて高くなります。パネルを 1 枚穴に入れると <strong>1 ダメージ</strong>です。',
+          '<strong>同じターンに連続ゴールでダメージ上昇！</strong>：1ターン中に連続してゴールを決めるとダメージが増えていきます（1回目 <strong>1</strong>、2回目 <strong>2</strong>［合計3］、3回目 <strong>3</strong>［合計6］…）！',
           '<strong>パネルの補充と特殊条件</strong>：3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充されます。撃破すると <strong>MISSION COMPLETED</strong> のロゴとともに依頼クリアです！'
         ]
       }
     ],
     euclidTip: '1枚ずつ入れるより、「1ターン目に穴の近くまで寄せて、次のターンに2〜3枚まとめてゴール！」を狙うと、コンボでダメージが大きく伸びて少ない手数でボスを倒せます！'
   },
-  {
-    id: 'guide_special_floor',
-    categoryId: 'cat_map',
-    title: '特殊床（ダメージ・エラーグリッド）',
-    keywords: ['特殊床', 'ダメージグリッド', 'エラーグリッド', '床', 'ターン終了', '状態異常', 'ペナルティ'],
-    lead: 'ハードやボスの特殊ルールで盤面に出現する危険な床マスです。パネルを乗せたままターンを終えるとペナルティを受けます。',
-    triggerId: null,
-    priority: 100,
-    sections: [
-      {
-        heading: '特殊床とは？',
-        paragraphs: [
-          'ハードノードやボス戦の特殊ルールによって、盤面の床に色のついたパネル状のマスが設置されることがあります。妨害フィールドと違い、パネルが上を通過したり止まったりすること自体は可能です。'
-        ]
-      },
-      {
-        heading: '2種類の特殊床とペナルティ',
-        bullets: [
-          '<strong>ダメージグリッド（赤系）</strong>：パネルが乗った状態でターンを終了すると、パネル1枚につきHPを1失います。',
-          '<strong>エラーグリッド（紫系）</strong>：パネルが乗った状態でターンを終了すると、パネル1枚につきランダムな状態異常カード（temporary）が1枚山札に混入します。'
-        ]
-      },
-      {
-        heading: '判定のルール（ここがポイント！）',
-        bullets: [
-          '移動の途中で上を通過するだけならペナルティは発生しません。',
-          '辺や頂点がぴったり接しているだけの状態もセーフです（少しでも面積が重なっているとアウト）。',
-          '1枚のパネルが複数の特殊床に同時にまたがっていても、ペナルティはパネル1枚につき1回だけです。'
-        ]
-      }
-    ],
-    euclidTip: '通過するだけなら問題ありません。ターンを終える前に、パネルを安全なマスへ逃がすか、一気にゴールへ運んでしまいましょう。'
-  },
-
   /* ---------- 4. 依頼・支援・成長 ---------- */
   {
     id: 'guide_contracts_meta',
@@ -2540,7 +2620,7 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'ハッカーランク・ボーナスクレジット・実績',
         bullets: [
-          '<strong>XPとランク</strong>：クリアするとXPがもらえます（各難易度の初回クリアはボーナスつき／リトライ1回につき最終XPが30%減少）。ランクが上がって支援ポイントが増えたときは報酬画面のパッケージ演出で受け取れます。',
+          '<strong>XPとランク</strong>：クリアするとXPがもらえます（各難易度の初回クリアはボーナスつき／リトライ1回につき最終XPが30%減少）。',
           '<strong>ボーナスクレジット</strong>：クリア報酬でもらえ、次の難易度 1〜10 の出撃時に最初の所持CRへ全額プラスされます（1回で使い切り）。',
           '<strong>実績（全50件）</strong>：条件を達成すると、新カード・新スキル・新支援・高難度（8〜10）・UIテーマ 11 種などが解放されます。'
         ]
@@ -2589,7 +2669,7 @@ export const PLAY_GUIDE_ARTICLES = [
         bullets: [
           '<strong>カタログで確認</strong>：ホーム画面の<strong>「アチーブメント（実績確認）」</strong>を開くと、全50件の達成状況・累計ゲージ・解放される報酬内容（カードやUIテーマのプレビュー）をいつでも見られます。',
           '<strong>ギャラリーと依頼遂行履歴</strong>：ホーム画面の<strong>「アーカイブ」</strong>では遭遇したカード・スキル・特殊条件の図鑑を、<strong>「プロフィール」</strong>では直近20戦の依頼遂行履歴や戦績を確認できます。',
-          '<strong>報酬パッケージの開封</strong>：依頼終了後のリザルトから報酬画面へ進むと、新しく解除された要素（やランク上昇で増えた支援ポイント）をパッケージ演出で受け取れます。'
+          '<strong>報酬パッケージの開封</strong>：依頼終了後のリザルトから報酬画面へ進むと、新しく解除された要素（やランク上昇で増えた支援ポイント）を受け取れます。'
         ]
       }
     ],

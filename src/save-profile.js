@@ -20,6 +20,7 @@ import {
   getContractFlavorById,
   isEntityDefaultUnlocked,
   isStatusCard,
+  formatXpMultiplier,
 } from './masters.js';
 import { gameState, normalizeDeckEntries } from './state.js';
 import { getGameSeed, setGameSeed, getStageStartSeed, setStageStartSeed } from './prng.js';
@@ -95,12 +96,58 @@ const CUMULATIVE_STAT_MAP = {
   total_goals: 'totalGoals',
   total_move_cards: 'totalMoveCards',
   total_hp_healed: 'totalHpHealed',
+  total_damage_taken: 'totalDamageTaken',
   total_under_par: 'totalUnderPar',
   total_run_clears: 'totalRunClears',
   total_events: 'totalEvents',
   total_shop_cr: 'totalShopCr',
   total_status_drawn: 'totalStatusDrawn',
 };
+
+const DIFFICULTY_STAT_KEYS = DIFFICULTY_MASTER
+  .filter((d) => Number(d.difficulty) >= 1)
+  .map((d) => String(d.difficulty));
+
+const DIFFICULTY_MAP_STAT_KEYS = new Set([
+  'clearedByDifficulty',
+  'currentStreakByDifficulty',
+  'maxStreakByDifficulty',
+]);
+
+const ENTITY_COUNT_MAP_STAT_KEYS = new Set([
+  'cardPickCounts',
+  'skillPickCounts',
+  'ruleEncounterCounts',
+  'ruleDefeatCounts',
+]);
+
+/**
+ * エンティティID（カード・スキル・特殊効果）別の非負整数カウンタマップを正規化する
+ */
+function sanitizeEntityCountMap(rawMap, validIdSet, isNumericKey = false) {
+  const result = {};
+  if (!rawMap || typeof rawMap !== 'object') return result;
+  for (const [rawKey, rawVal] of Object.entries(rawMap)) {
+    const resolvedKey = isNumericKey ? Number(rawKey) : rawKey;
+    if (!validIdSet.has(resolvedKey)) continue;
+    const count = Math.max(0, Math.floor(Number(rawVal) || 0));
+    if (count > 0) {
+      result[String(resolvedKey)] = count;
+    }
+  }
+  return result;
+}
+
+/**
+ * 難易度（SEC-01〜SEC-10）別の非負整数カウンタマップを生成・正規化する
+ */
+function createDifficultyCounterMap(rawMap = null) {
+  const result = {};
+  for (const key of DIFFICULTY_STAT_KEYS) {
+    result[key] = Math.max(0, Math.floor(Number(rawMap?.[key]) || 0));
+  }
+  return result;
+}
 
 /**
  * 1ラン／全体の通算統計の初期値（プロフィール stats の基準形）
@@ -116,11 +163,19 @@ function createDefaultStats() {
     totalGoals: 0,
     totalMoveCards: 0,
     totalHpHealed: 0,
+    totalDamageTaken: 0,
     totalUnderPar: 0,
     totalRunClears: 0,
     totalEvents: 0,
     totalShopCr: 0,
     totalStatusDrawn: 0,
+    clearedByDifficulty: createDifficultyCounterMap(),
+    currentStreakByDifficulty: createDifficultyCounterMap(),
+    maxStreakByDifficulty: createDifficultyCounterMap(),
+    cardPickCounts: {},
+    skillPickCounts: {},
+    ruleEncounterCounts: {},
+    ruleDefeatCounts: {},
     trickRecords: {},
   };
 }
@@ -180,6 +235,7 @@ export const RUN_SAVE_STATE_KEYS = [
   'runTotalGoals',
   'runTotalMoveCards',
   'runTotalHpHealed',
+  'runTotalDamageTaken',
   'runTotalUnderPar',
   'runTotalEvents',
   'runTotalShopCr',
@@ -726,7 +782,7 @@ export function calculateRunXpBreakdown({
         { key: 'hard', label: 'ハード', valueText: '×1.00', note: '対象なし', highlight: false },
         { key: 'support', label: '支援', valueText: '×1.00', note: '対象なし', highlight: false },
         { key: 'first', label: '初回ボーナス', valueText: '+0 XP', note: '対象なし', highlight: false },
-        { key: 'retry', label: 'リトライ', valueText: `×${retryMult.toFixed(2)}`, note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ` : 'リトライなし', highlight: false },
+        { key: 'retry', label: 'リトライ', valueText: `×${formatXpMultiplier(retryMult)}`, note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ` : 'リトライなし', highlight: false },
       ],
     };
   }
@@ -764,7 +820,7 @@ export function calculateRunXpBreakdown({
       {
         key: 'contract',
         label: '依頼',
-        valueText: `×${go.flavorXpMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(go.flavorXpMult)}`,
         note: resolvedContractTitle,
         highlight: go.flavorXpMult > 1.0001,
       },
@@ -774,7 +830,7 @@ export function calculateRunXpBreakdown({
       items.push({
         key: 'boss',
         label: 'ボス目標倍率',
-        valueText: `×${go.bossRuleMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(go.bossRuleMult)}`,
         note: `目標クリアXP: ${go.targetClearXp}（支援・初回ボーナスは敗北時非適用）`,
         highlight: go.bossRuleMult > 1.0001,
       });
@@ -814,7 +870,7 @@ export function calculateRunXpBreakdown({
       {
         key: 'retry',
         label: 'リトライ',
-        valueText: `×${retryMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(retryMult)}`,
         note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * 30)}%)` : 'ペナルティなし',
         highlight: false,
       },
@@ -885,28 +941,28 @@ export function calculateRunXpBreakdown({
       {
         key: 'contract',
         label: '依頼',
-        valueText: `×${cMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(cMult)}`,
         note: resolvedContractTitle,
         highlight: cMult > 1.0001,
       },
       {
         key: 'boss',
         label: 'ボス',
-        valueText: `×${bossMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(bossMult)}`,
         note: bossRanks.length ? `危険度[${bossRanks.join('・')}] (${bossRanks.length}種)` : '特殊条件なし',
         highlight: bossMult > 1.0001,
       },
       {
         key: 'hard',
         label: 'ハード',
-        valueText: `×${hardMult.toFixed(3)}`,
+        valueText: `×${formatXpMultiplier(hardMult)}`,
         note: hardRanks.length ? `突破ノード ${hardRanks.length}件 (危険度:${hardRanks.join('・')})` : 'ハード突破なし',
         highlight: hardMult > 1.0001,
       },
       {
         key: 'support',
         label: '支援',
-        valueText: `×${supMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(supMult)}`,
         note: xpSupportNames.length ? xpSupportNames.join(' / ') : 'XP倍率契約なし',
         highlight: supMult > 1.0001,
       },
@@ -920,7 +976,7 @@ export function calculateRunXpBreakdown({
       {
         key: 'retry',
         label: 'リトライ',
-        valueText: `×${retryMult.toFixed(2)}`,
+        valueText: `×${formatXpMultiplier(retryMult)}`,
         note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * 30)}%)` : 'ペナルティなし',
         highlight: false,
       },
@@ -1010,6 +1066,10 @@ export function applyRunResultToProfile(
     stagesClearedDelta = 0,
     noUndoClearsDelta = 0,
     cardsPlayedDelta = 0,
+    ownedSkillIds = [],
+    deckCardIds = [],
+    activeUpgradeIds = [],
+    defeatRuleIds = [],
     cumulative = {},
     tricks = {},
   } = {}
@@ -1059,6 +1119,13 @@ export function applyRunResultToProfile(
     base.stats.trickRecords[key] = { max: Math.max(rec.max, num), min: Math.min(rec.min, num) };
   }
 
+  const diffLevel = (numericDiff !== null && Number.isFinite(numericDiff))
+    ? Math.floor(numericDiff)
+    : null;
+  const diffKey = (diffLevel !== null && DIFFICULTY_STAT_KEYS.includes(String(diffLevel)))
+    ? String(diffLevel)
+    : null;
+
   if (isCleared) {
     if (numericDiff === null || numericDiff >= 1) {
       base.clearCount += 1;
@@ -1067,13 +1134,45 @@ export function applyRunResultToProfile(
         base.stats.maxClearedDifficulty = Math.max(base.stats.maxClearedDifficulty, Math.floor(numericDiff));
       }
     }
+    if (diffKey) {
+      base.stats.clearedByDifficulty[diffKey] = (base.stats.clearedByDifficulty[diffKey] || 0) + 1;
+      const nextStreak = (base.stats.currentStreakByDifficulty[diffKey] || 0) + 1;
+      base.stats.currentStreakByDifficulty[diffKey] = nextStreak;
+      base.stats.maxStreakByDifficulty[diffKey] = Math.max(
+        base.stats.maxStreakByDifficulty[diffKey] || 0,
+        nextStreak
+      );
+    }
     if (difficulty === 'hard' || difficulty === 'nightmare') {
       base.stats.hardClearCount += 1;
+    }
+  } else {
+    if (diffKey) {
+      base.stats.currentStreakByDifficulty[diffKey] = 0;
+    }
+    const validRuleIdSet = new Set(BOSS_SPECIAL_RULES_POOL.map((r) => r.id));
+    const uniqueDefeatRules = Array.from(new Set(
+      (Array.isArray(defeatRuleIds) ? defeatRuleIds : [])
+        .filter((id) => typeof id === 'string' && validRuleIdSet.has(id))
+    ));
+    for (const ruleId of uniqueDefeatRules) {
+      base.stats.ruleDefeatCounts[ruleId] = (base.stats.ruleDefeatCounts[ruleId] || 0) + 1;
     }
   }
 
   if (numericDiff === null || numericDiff >= 0) {
     if (!Array.isArray(base.runHistory)) base.runHistory = [];
+    const safeOwnedSkillIds = Array.isArray(ownedSkillIds)
+      ? ownedSkillIds.map((id) => Number(id)).filter((id) => Number.isFinite(id))
+      : [];
+    const safeDeckCardIds = Array.isArray(deckCardIds)
+      ? deckCardIds
+        .map((entry) => (entry !== null && typeof entry === 'object' ? Number(entry.cardId ?? entry.id) : Number(entry)))
+        .filter((id) => Number.isFinite(id))
+      : [];
+    const safeActiveUpgradeIds = Array.isArray(activeUpgradeIds)
+      ? Array.from(new Set(activeUpgradeIds.filter((id) => typeof id === 'string')))
+      : [];
     base.runHistory.unshift({
       timestamp: new Date().toISOString(),
       difficulty: numericDiff !== null ? Math.floor(numericDiff) : 1,
@@ -1082,6 +1181,9 @@ export function applyRunResultToProfile(
       totalFloors: Math.max(1, Math.floor(Number(totalFloors) || 12)),
       earnedXp: Math.max(0, Math.floor(Number(earnedXp) || 0)),
       contractTitle: String(contractTitle || ''),
+      ownedSkillIds: safeOwnedSkillIds,
+      deckCardIds: safeDeckCardIds,
+      activeUpgradeIds: safeActiveUpgradeIds,
     });
     if (base.runHistory.length > 20) {
       base.runHistory = base.runHistory.slice(0, 20);
@@ -1261,8 +1363,21 @@ export function normalizeProfileSave(raw) {
   const defStats = createDefaultStats();
   const stats = {};
   for (const key of Object.keys(defStats)) {
-    if (key === 'trickRecords') continue;
+    if (key === 'trickRecords' || DIFFICULTY_MAP_STAT_KEYS.has(key) || ENTITY_COUNT_MAP_STAT_KEYS.has(key)) continue;
     stats[key] = toCount(raw.stats?.[key]);
+  }
+  for (const mapKey of DIFFICULTY_MAP_STAT_KEYS) {
+    stats[mapKey] = createDifficultyCounterMap(raw.stats?.[mapKey]);
+  }
+  stats.cardPickCounts = sanitizeEntityCountMap(raw.stats?.cardPickCounts, validAllCardIds, true);
+  stats.skillPickCounts = sanitizeEntityCountMap(raw.stats?.skillPickCounts, validSkillIds, true);
+  stats.ruleEncounterCounts = sanitizeEntityCountMap(raw.stats?.ruleEncounterCounts, validRuleIds, false);
+  stats.ruleDefeatCounts = sanitizeEntityCountMap(raw.stats?.ruleDefeatCounts, validRuleIds, false);
+  for (const diffKey of DIFFICULTY_STAT_KEYS) {
+    stats.maxStreakByDifficulty[diffKey] = Math.max(
+      stats.maxStreakByDifficulty[diffKey],
+      stats.currentStreakByDifficulty[diffKey]
+    );
   }
   stats.trickRecords = {};
   for (const [key, rec] of Object.entries(raw.stats?.trickRecords || {})) {
@@ -1356,6 +1471,15 @@ export function normalizeProfileSave(raw) {
         totalFloors: Math.max(1, Math.floor(Number(h?.totalFloors) || 12)),
         earnedXp: Math.max(0, Math.floor(Number(h?.earnedXp) || 0)),
         contractTitle: String(h?.contractTitle || ''),
+        ownedSkillIds: Array.isArray(h?.ownedSkillIds)
+          ? h.ownedSkillIds.map(Number).filter((id) => validSkillIds.has(id)).slice(0, 100)
+          : null,
+        deckCardIds: Array.isArray(h?.deckCardIds)
+          ? h.deckCardIds.map(Number).filter((id) => validAllCardIds.has(id)).slice(0, 200)
+          : null,
+        activeUpgradeIds: Array.isArray(h?.activeUpgradeIds)
+          ? Array.from(new Set(h.activeUpgradeIds.filter((id) => validUpgradeIds.has(id))))
+          : null,
       }))
       : [],
     autoPlayGuide: raw.autoPlayGuide !== undefined ? Boolean(raw.autoPlayGuide) : true,
@@ -1624,6 +1748,95 @@ export function recordEncounteredInProfile(profile, { cardIds = [], skillIds = [
       encounteredCardIds: Array.from(cardSet),
       encounteredSkillIds: Array.from(skillSet),
       encounteredRuleIds: Array.from(ruleSet),
+    },
+    changed: true,
+  };
+}
+
+/**
+ * 選択肢で選んだ・ショップで購入したカード／スキルIDの合計ピック数をプロフィールへ加算する（純粋関数）
+ * @returns {{ profile: object, changed: boolean }}
+ */
+export function recordPicksInProfile(profile, { cardIds = [], skillIds = [] } = {}) {
+  const base = normalizeProfileSave(profile);
+  const validCardSet = new Set(CARD_MASTER.map((c) => c.id));
+  const validSkillSet = new Set(SKILL_MASTER.map((s) => s.id));
+  const cardPickCounts = { ...(base.stats.cardPickCounts || {}) };
+  const skillPickCounts = { ...(base.stats.skillPickCounts || {}) };
+  const encounteredCardSet = new Set(base.encounteredCardIds || []);
+  const encounteredSkillSet = new Set(base.encounteredSkillIds || []);
+
+  let changed = false;
+  for (const rawId of cardIds || []) {
+    const id = Number(rawId);
+    if (!validCardSet.has(id)) continue;
+    const key = String(id);
+    cardPickCounts[key] = (cardPickCounts[key] || 0) + 1;
+    encounteredCardSet.add(id);
+    changed = true;
+  }
+  for (const rawId of skillIds || []) {
+    const id = Number(rawId);
+    if (!validSkillSet.has(id)) continue;
+    const key = String(id);
+    skillPickCounts[key] = (skillPickCounts[key] || 0) + 1;
+    encounteredSkillSet.add(id);
+    changed = true;
+  }
+  if (!changed) {
+    return { profile: base, changed: false };
+  }
+  return {
+    profile: {
+      ...base,
+      encounteredCardIds: Array.from(encounteredCardSet),
+      encounteredSkillIds: Array.from(encounteredSkillSet),
+      stats: {
+        ...base.stats,
+        cardPickCounts,
+        skillPickCounts,
+      },
+    },
+    changed: true,
+  };
+}
+
+/**
+ * ステージ特殊効果の通算遭遇数・敗北数をプロフィールへ加算する（純粋関数）
+ * @returns {{ profile: object, changed: boolean }}
+ */
+export function recordRuleStatsInProfile(profile, { encounterRuleIds = [], defeatRuleIds = [] } = {}) {
+  const base = normalizeProfileSave(profile);
+  const validRuleSet = new Set(BOSS_SPECIAL_RULES_POOL.map((r) => r.id));
+  const ruleEncounterCounts = { ...(base.stats.ruleEncounterCounts || {}) };
+  const ruleDefeatCounts = { ...(base.stats.ruleDefeatCounts || {}) };
+  const encounteredRuleSet = new Set(base.encounteredRuleIds || []);
+
+  let changed = false;
+  for (const ruleId of Array.from(new Set(encounterRuleIds || []))) {
+    if (typeof ruleId !== 'string' || !validRuleSet.has(ruleId)) continue;
+    ruleEncounterCounts[ruleId] = (ruleEncounterCounts[ruleId] || 0) + 1;
+    encounteredRuleSet.add(ruleId);
+    changed = true;
+  }
+  for (const ruleId of Array.from(new Set(defeatRuleIds || []))) {
+    if (typeof ruleId !== 'string' || !validRuleSet.has(ruleId)) continue;
+    ruleDefeatCounts[ruleId] = (ruleDefeatCounts[ruleId] || 0) + 1;
+    encounteredRuleSet.add(ruleId);
+    changed = true;
+  }
+  if (!changed) {
+    return { profile: base, changed: false };
+  }
+  return {
+    profile: {
+      ...base,
+      encounteredRuleIds: Array.from(encounteredRuleSet),
+      stats: {
+        ...base.stats,
+        ruleEncounterCounts,
+        ruleDefeatCounts,
+      },
     },
     changed: true,
   };

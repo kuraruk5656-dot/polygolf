@@ -125,6 +125,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ReinhardToneMapping;
 renderer.toneMappingExposure = 1.2;
+renderer.localClippingEnabled = true;
 $('canvas-container').appendChild(renderer.domElement);
 
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.8, 0.2, 0.85);
@@ -1120,26 +1121,24 @@ export function updateParticles() {
 
 const activeTwinkleParticles = [];
 
-function spawnSupplyTwinkleParticles(pos, colorHex, count, size, speed, opts = {}) {
+function spawnTwinkleParticlesFromSamples(samples, colorHex, size, opts = {}) {
+  if (!samples || samples.length === 0) return;
+  const actualCount = samples.length;
   const lite = isLiteRenderActive();
-  const actualCount = lite ? max(5, M.ceil(count * 0.45)) : count;
   const geo = new THREE.BufferGeometry();
   const positions = new Float32Array(actualCount * 3);
   const seeds = new Float32Array(actualCount);
   const sizes = new Float32Array(actualCount);
   const velocities = [];
-  const spread = opts.spread ?? 0.4;
 
   for (let i = 0; i < actualCount; i++) {
-    positions[i * 3] = pos.x + (rnd() - 0.5) * spread;
-    positions[i * 3 + 1] = pos.y + (rnd() - 0.5) * 0.25;
-    positions[i * 3 + 2] = pos.z + (rnd() - 0.5) * spread;
+    const s = samples[i];
+    positions[i * 3] = s.x;
+    positions[i * 3 + 1] = s.y;
+    positions[i * 3 + 2] = s.z;
     seeds[i] = rnd();
     sizes[i] = 0.65 + rnd() * 0.7;
-    const vx = (rnd() - 0.5) * speed * 1.4;
-    const vy = (opts.upwardBias ?? 0.045) + rnd() * speed * (opts.vyScale ?? 1.35);
-    const vz = (rnd() - 0.5) * speed * 1.4;
-    velocities.push(V3(vx, vy, vz));
+    velocities.push(V3(s.vx, s.vy, s.vz));
   }
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
@@ -1155,9 +1154,10 @@ function spawnSupplyTwinkleParticles(pos, colorHex, count, size, speed, opts = {
       uColor: { value: new THREE.Color(colorHex) },
       uProgress: { value: 0.0 },
       uTime: { value: gameState.clock || 0.0 },
-      uBaseSize: { value: size * (lite ? 2500.0 : 2200.0) * dpr },
+      uBaseSize: { value: size * (lite ? 2450.0 : 2150.0) * dpr },
       uDpr: { value: dpr },
-      uMaxOpacity: { value: opts.maxOpacity ?? 0.95 },
+      uMaxOpacity: { value: opts.maxOpacity ?? 0.98 },
+      uBrightness: { value: opts.brightness ?? 1.85 },
     },
     vertexShader: `
       attribute float aSeed;
@@ -1170,9 +1170,9 @@ function spawnSupplyTwinkleParticles(pos, colorHex, count, size, speed, opts = {
       void main() {
         vSeed = aSeed;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        float pulse = 0.65 + 0.65 * pow(0.5 + 0.5 * sin(uTime * 18.0 + aSeed * 43.0), 3.0);
-        float shrink = mix(1.0, 0.32, uProgress);
-        gl_PointSize = clamp(uBaseSize * aSize * pulse * shrink / max(1.0, -mvPosition.z), 2.5 * uDpr, 16.0 * uDpr);
+        float pulse = 0.62 + 0.72 * pow(0.5 + 0.5 * sin(uTime * 19.0 + aSeed * 43.0), 3.0);
+        float shrink = mix(1.0, 0.34, uProgress);
+        gl_PointSize = clamp(uBaseSize * aSize * pulse * shrink / max(1.0, -mvPosition.z), 2.2 * uDpr, 15.0 * uDpr);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -1182,26 +1182,28 @@ function spawnSupplyTwinkleParticles(pos, colorHex, count, size, speed, opts = {
       uniform float uProgress;
       uniform float uTime;
       uniform float uMaxOpacity;
+      uniform float uBrightness;
       void main() {
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv);
         if (d > 0.5) discard;
-        float core = exp(-d * 11.0);
-        float crossRay = (exp(-abs(uv.x) * 26.0) * exp(-abs(uv.y) * 7.5))
-                       + (exp(-abs(uv.y) * 26.0) * exp(-abs(uv.x) * 7.5));
-        float shape = clamp(core * 1.15 + crossRay * 0.65, 0.0, 1.0);
-        float twinkleWave = pow(0.5 + 0.5 * sin(uTime * (16.0 + vSeed * 14.0) + vSeed * 62.83), 2.6);
-        float twinkle = mix(0.18, 1.15, twinkleWave);
-        float fade = smoothstep(1.0, 0.35, uProgress);
-        float alpha = shape * twinkle * fade * uMaxOpacity;
-        vec3 col = mix(uColor, vec3(1.0), core * 0.55);
+        float core = exp(-d * 11.5);
+        float crossRay = (exp(-abs(uv.x) * 28.0) * exp(-abs(uv.y) * 7.5))
+                       + (exp(-abs(uv.y) * 28.0) * exp(-abs(uv.x) * 7.5));
+        float shape = clamp(core * 1.2 + crossRay * 0.72, 0.0, 1.0);
+        float twinkleWave = pow(0.5 + 0.5 * sin(uTime * (16.0 + vSeed * 15.0) + vSeed * 62.83), 2.6);
+        float twinkle = mix(0.16, 1.2, twinkleWave);
+        float fadeIn = smoothstep(0.0, 0.08, uProgress);
+        float fadeOut = smoothstep(1.0, 0.30, uProgress);
+        float alpha = shape * twinkle * fadeIn * fadeOut * uMaxOpacity;
+        vec3 col = mix(uColor, vec3(1.0), core * 0.62) * uBrightness;
         gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
       }
     `,
   });
 
   const mesh = new THREE.Points(geo, mat);
-  mesh.renderOrder = 110;
+  mesh.renderOrder = opts.renderOrder ?? 110;
   scene.add(mesh);
 
   const entry = {
@@ -1219,6 +1221,67 @@ function spawnSupplyTwinkleParticles(pos, colorHex, count, size, speed, opts = {
     geo.dispose();
     mat.dispose();
   });
+}
+
+function spawnSupplyTwinkleParticles(pos, colorHex, count, size, speed, opts = {}) {
+  const lite = isLiteRenderActive();
+  const actualCount = lite ? max(5, M.ceil(count * 0.45)) : count;
+  const spread = opts.spread ?? 0.4;
+  const radialOut = opts.radialOut ?? 0;
+  const minRadius = opts.minRadius ?? 0;
+  const samples = [];
+
+  for (let i = 0; i < actualCount; i++) {
+    const ang = rnd() * PI * 2;
+    const rad = minRadius + rnd() * spread;
+    const dx = M.cos(ang);
+    const dz = M.sin(ang);
+    const px = pos.x + (minRadius > 0 || radialOut > 0 ? dx * rad : (rnd() - 0.5) * spread);
+    const py = pos.y + (rnd() - 0.5) * 0.25;
+    const pz = pos.z + (minRadius > 0 || radialOut > 0 ? dz * rad : (rnd() - 0.5) * spread);
+    const vx = (radialOut > 0 ? dx * speed * radialOut * (0.65 + rnd() * 0.7) : 0) + (rnd() - 0.5) * speed * 1.15;
+    const vy = (opts.upwardBias ?? 0.045) + rnd() * speed * (opts.vyScale ?? 1.35);
+    const vz = (radialOut > 0 ? dz * speed * radialOut * (0.65 + rnd() * 0.7) : 0) + (rnd() - 0.5) * speed * 1.15;
+    samples.push({ x: px, y: py, z: pz, vx, vy, vz });
+  }
+  spawnTwinkleParticlesFromSamples(samples, colorHex, size, opts);
+}
+
+function spawnEdgeTwinkleParticles(worldVertices, colorHex, countPerEdge, size, speed, opts = {}) {
+  if (!worldVertices || worldVertices.length < 2) return;
+  const lite = isLiteRenderActive();
+  const actualPerEdge = lite ? max(3, M.ceil(countPerEdge * 0.45)) : countPerEdge;
+  const cx = worldVertices.reduce((s, v) => s + v.x, 0) / worldVertices.length;
+  const cz = worldVertices.reduce((s, v) => s + v.z, 0) / worldVertices.length;
+  const samples = [];
+
+  for (let e = 0; e < worldVertices.length; e++) {
+    const v0 = worldVertices[e];
+    const v1 = worldVertices[(e + 1) % worldVertices.length];
+    const ex = v1.x - v0.x;
+    const ez = v1.z - v0.z;
+    const len = hypot2D(ex, ez) || 1;
+    let nx = -ez / len;
+    let nz = ex / len;
+    const mx = (v0.x + v1.x) * 0.5;
+    const mz = (v0.z + v1.z) * 0.5;
+    if (nx * (mx - cx) + nz * (mz - cz) < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    for (let k = 0; k < actualPerEdge; k++) {
+      const t = rnd();
+      const px = v0.x + ex * t + (rnd() - 0.5) * 0.10;
+      const py = 0.12 + rnd() * 0.16;
+      const pz = v0.z + ez * t + (rnd() - 0.5) * 0.10;
+      const outSpd = (0.35 + rnd() * 0.85) * speed;
+      const vx = nx * outSpd + (rnd() - 0.5) * speed * 0.45;
+      const vy = (opts.upwardBias ?? 0.025) + rnd() * speed * (opts.vyScale ?? 0.85);
+      const vz = nz * outSpd + (rnd() - 0.5) * speed * 0.45;
+      samples.push({ x: px, y: py, z: pz, vx, vy, vz });
+    }
+  }
+  spawnTwinkleParticlesFromSamples(samples, colorHex, size, opts);
 }
 
 function updateTwinkleParticles() {
@@ -1243,11 +1306,23 @@ function updateTwinkleParticles() {
   }
 }
 
+let lastAnimTime = 0;
+
 export function updateAnimations() {
+  const now = performance.now();
+  const dt = lastAnimTime ? min((now - lastAnimTime) / 1000, 0.05) : (1 / 60);
+  lastAnimTime = now;
   for (let i = gameState.animations.length - 1; i >= 0; i--) {
     const a = gameState.animations[i];
-    const p = min(++a.age / a.duration, 1.0);
-    a.update(p);
+    let p;
+    if (a.useRealTime) {
+      a.elapsed = (a.elapsed || 0) + dt;
+      p = min(a.elapsed / a.durationSec, 1.0);
+      a.update(p, a.elapsed, dt);
+    } else {
+      p = min(++a.age / a.duration, 1.0);
+      a.update(p);
+    }
     if (p >= 1.0) {
       a.onComplete?.();
       gameState.animations.splice(i, 1);
@@ -3098,50 +3173,204 @@ export function spawnSupplyCapsuleVisualIfPresent(capsuleSpec) {
   return createSupplyCapsuleMesh(capsuleSpec, { animatePopIn: true });
 }
 
-function spawnSupplyFloatingText(pos, mainText, mainColor, strokeGlow, opts = {}) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 160;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+function createNeon3DTextVisual({
+  canvasWidth = 512,
+  canvasHeight = 208,
+  width = 2.8,
+  height = 1.14,
+  lines = [],
+  muted = false,
+} = {}) {
+  const mkCanvas = () => {
+    const c = document.createElement('canvas');
+    c.width = canvasWidth;
+    c.height = canvasHeight;
+    return c;
+  };
+  const glowCanvas = mkCanvas();
+  const baseCanvas = mkCanvas();
+  const coreCanvas = mkCanvas();
+
+  const drawLines = (canvas, mode) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvasWidth, canvasHeight);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.font = `900 ${opts.fontSize ?? 52}px "Orbitron", monospace, sans-serif`;
-    ctx.shadowColor = strokeGlow;
-    ctx.shadowBlur = opts.muted ? 6 : 16;
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#060c1a';
-    ctx.strokeText(mainText, 192, 80);
-    ctx.fillStyle = mainColor;
-    ctx.fillText(mainText, 192, 80);
-    ctx.shadowBlur = 0;
-  }
+    const cx = canvasWidth * 0.5;
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
+    for (const line of lines) {
+      const y = line.y ?? canvasHeight * 0.5;
+      ctx.font = line.font;
+      if (mode === 'glow') {
+        ctx.shadowColor = line.glowColor;
+        ctx.shadowBlur = line.glowBlur ?? (muted ? 8 : 20);
+        ctx.lineWidth = line.glowStrokeWidth ?? 6;
+        ctx.strokeStyle = line.glowColor;
+        ctx.fillStyle = line.glowColor;
+        ctx.strokeText(line.text, cx, y);
+        ctx.fillText(line.text, cx, y);
+        ctx.shadowBlur = 0;
+      } else if (mode === 'base') {
+        // 極太の暗色アウトラインで背後の盤面・光粒子を遮蔽して文字輪郭を際立たせる
+        ctx.shadowColor = 'rgba(2, 6, 23, 0.95)';
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = line.outerStrokeWidth ?? 16;
+        ctx.strokeStyle = '#030816';
+        ctx.strokeText(line.text, cx, y);
+        ctx.shadowBlur = 0;
 
-  const spriteMat = new THREE.SpriteMaterial({
-    map: tex,
+        if (line.neonStrokeColor) {
+          ctx.lineWidth = line.innerStrokeWidth ?? 6;
+          ctx.strokeStyle = line.neonStrokeColor;
+          ctx.strokeText(line.text, cx, y);
+        }
+
+        if (Array.isArray(line.gradColors) && line.gradColors.length >= 2) {
+          const halfH = (line.fontSize ?? 52) * 0.55;
+          const grad = ctx.createLinearGradient(cx, y - halfH, cx, y + halfH);
+          line.gradColors.forEach((col, idx) => {
+            grad.addColorStop(idx / (line.gradColors.length - 1), col);
+          });
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = line.fillColor || '#ffffff';
+        }
+        ctx.fillText(line.text, cx, y);
+      } else if (mode === 'core') {
+        // 前面ネオン管コア層：滲みを抑え、文字芯だけを控えめに加算発光させる
+        ctx.shadowColor = line.glowColor;
+        ctx.shadowBlur = muted ? 2 : 5;
+        ctx.fillStyle = line.coreColor || '#ffffff';
+        ctx.fillText(line.text, cx, y);
+        ctx.shadowBlur = 0;
+      }
+    }
+  };
+
+  drawLines(glowCanvas, 'glow');
+  drawLines(baseCanvas, 'base');
+  drawLines(coreCanvas, 'core');
+
+  const mkTex = canvas => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  };
+  const glowTex = mkTex(glowCanvas);
+  const baseTex = mkTex(baseCanvas);
+  const coreTex = mkTex(coreCanvas);
+
+  const planeGeo = new THREE.PlaneGeometry(width, height);
+  const glowMat = new THREE.MeshBasicMaterial({
+    map: glowTex,
+    color: new THREE.Color(0xffffff).multiplyScalar(muted ? 0.45 : 0.88),
     transparent: true,
     opacity: 0,
     depthTest: false,
     depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
   });
-  const sprite = new THREE.Sprite(spriteMat);
-  sprite.position.set(pos.x, pos.y, pos.z);
-  const baseW = opts.width ?? 2.6;
-  const baseH = opts.height ?? 1.08;
-  sprite.scale.set(baseW, baseH, 1);
-  sprite.renderOrder = 140;
-  scene.add(sprite);
+  const baseMat = new THREE.MeshBasicMaterial({
+    map: baseTex,
+    color: new THREE.Color(0xffffff).multiplyScalar(muted ? 0.85 : 0.92),
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    map: coreTex,
+    color: new THREE.Color(0xffffff).multiplyScalar(muted ? 0.25 : 0.68),
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
 
-  registerTempEffect(sprite, scene, () => {
-    tex.dispose();
-    spriteMat.dispose();
+  const group = new THREE.Group();
+  // 真上見下ろしカメラに対して少し起き上がった角度＋Z層差で3D立体ネオンサイン感を演出
+  group.rotation.x = -PI / 2 + 0.14;
+
+  const glowMesh = new THREE.Mesh(planeGeo, glowMat);
+  glowMesh.position.z = -0.08;
+  glowMesh.scale.set(1.04, 1.04, 1);
+  glowMesh.renderOrder = 145;
+
+  const baseMesh = new THREE.Mesh(planeGeo, baseMat);
+  baseMesh.position.z = 0;
+  baseMesh.renderOrder = 146;
+
+  const coreMesh = new THREE.Mesh(planeGeo, coreMat);
+  coreMesh.position.z = 0.06;
+  coreMesh.renderOrder = 147;
+
+  group.add(glowMesh, baseMesh, coreMesh);
+
+  return {
+    group,
+    setVisual: (opacity, spike = 1.0) => {
+      glowMat.opacity = opacity * (muted ? 0.25 : 0.45);
+      glowMat.color.setScalar((muted ? 0.45 : 0.88) * spike);
+      baseMat.opacity = opacity;
+      baseMat.color.setScalar(muted ? 0.85 : (0.92 + (spike - 1.0) * 0.12));
+      coreMat.opacity = opacity * (muted ? 0.18 : 0.34);
+      coreMat.color.setScalar((muted ? 0.25 : 0.68) * spike);
+    },
+    dispose: () => {
+      planeGeo.dispose();
+      glowTex.dispose();
+      baseTex.dispose();
+      coreTex.dispose();
+      glowMat.dispose();
+      baseMat.dispose();
+      coreMat.dispose();
+    },
+  };
+}
+
+function spawnSupplyFloatingText(pos, mainText, mainColor, strokeGlow, opts = {}) {
+  const muted = Boolean(opts.muted);
+  const fontSize = opts.fontSize ?? 64;
+  const textVisual = createNeon3DTextVisual({
+    canvasWidth: 512,
+    canvasHeight: 208,
+    width: opts.width ?? 2.9,
+    height: opts.height ?? 1.18,
+    muted,
+    lines: [
+      {
+        text: mainText,
+        font: `900 ${fontSize}px "Orbitron", "Noto Sans JP", monospace, sans-serif`,
+        fontSize,
+        y: 104,
+        glowColor: strokeGlow,
+        glowBlur: muted ? 8 : 20,
+        outerStrokeWidth: 16,
+        neonStrokeColor: mainColor,
+        innerStrokeWidth: 5,
+        gradColors: muted ? ['#e2e8f0', '#cbd5e1'] : ['#f0fdfa', mainColor],
+        coreColor: muted ? '#cbd5e1' : mainColor,
+      },
+    ],
+  });
+
+  const textGroup = textVisual.group;
+  textGroup.position.set(pos.x, pos.y, pos.z);
+  scene.add(textGroup);
+
+  registerTempEffect(textGroup, scene, () => {
+    textVisual.dispose();
   });
 
   const startY = pos.y;
@@ -3149,19 +3378,22 @@ function spawnSupplyFloatingText(pos, mainText, mainColor, strokeGlow, opts = {}
 
   gameState.animations.push({
     age: 0,
-    duration: opts.duration ?? 54,
+    duration: opts.duration ?? 58,
     update: p => {
-      if (!sprite.parent) return;
+      if (!textGroup.parent) return;
       const pop = p < 0.22
-        ? 0.45 + 0.72 * (1 - M.pow(1 - p / 0.22, 3))
-        : (p < 0.4 ? 1.17 - 0.17 * ((p - 0.22) / 0.18) : 1.0);
+        ? 0.42 + 0.76 * (1 - M.pow(1 - p / 0.22, 3))
+        : (p < 0.4 ? 1.18 - 0.18 * ((p - 0.22) / 0.18) : 1.0);
       const fade = p < 0.65 ? 1.0 : max(0, 1 - (p - 0.65) / 0.35);
-      sprite.scale.set(baseW * pop, baseH * pop, 1);
-      sprite.position.set(pos.x, startY + p * (opts.riseY ?? 1.45), startZ - p * (opts.driftZ ?? 0.55));
-      spriteMat.opacity = min(1, p / 0.12) * fade;
+      const opacity = min(1, p / 0.10) * fade;
+      const spike = (!muted && p < 0.18) ? 1.0 + 0.22 * M.sin((p / 0.18) * PI) : 1.0;
+
+      textGroup.scale.setScalar(pop);
+      textGroup.position.set(pos.x, startY + p * (opts.riseY ?? 1.55), startZ - p * (opts.driftZ ?? 0.55));
+      textVisual.setVisual(opacity, spike);
     },
     onComplete: () => {
-      cleanupTempEffect(sprite);
+      cleanupTempEffect(textGroup);
     },
   });
 }
@@ -3293,8 +3525,8 @@ export function playSupplyCapsuleConsumeEffect(result) {
     const runMiss = () => {
       if (mesh) mesh.visible = false;
       playSupplyCapsuleMissSound();
-      spawnSupplyShockwaveRing(pos, 0x94a3b8, { innerR: 0.23, outerR: 0.27, maxScale: 2.0, duration: 24, opacity: 0.45, muted: true });
-      spawnParticles(pos, 0x94a3b8, 18, 0.16, 0.06, scene, 0.65, 48);
+      spawnSupplyShockwaveRing(pos, 0x94a3b8, { innerR: 0.23, outerR: 0.255, maxScale: 2.0, duration: 24, opacity: 0.45, muted: true });
+      spawnSupplyTwinkleParticles(pos, 0x94a3b8, 18, 0.065, 0.06, { spread: 0.35, upwardBias: 0.025, vyScale: 0.9, maxAge: 44, maxOpacity: 0.55, brightness: 1.0 });
       spawnSupplyFloatingText(
         V3(baseX, 0.65, baseZ),
         result.floatText || 'FULL',
@@ -4160,144 +4392,218 @@ export function spawnBossDamageBeamEffect(options = {}) {
  * @param {number} comboCount 同ターン内の累計ゴール数（2以上）
  * @param {number} [comboDamage=0] 当該ゴールで与えたボスダメージ
  */
+function createCircleLineGeometry(segments = 84) {
+  const pts = [];
+  for (let i = 0; i <= segments; i++) {
+    const ang = (i / segments) * PI * 2;
+    pts.push(V3(M.cos(ang), 0, M.sin(ang)));
+  }
+  return new THREE.BufferGeometry().setFromPoints(pts);
+}
+
+function createThinNeonRingItem({
+  baseGeo,
+  colorHex,
+  intensity = 2.8,
+  y = 0.08,
+  renderOrder = 112,
+  startScale = 0.25,
+  endScale = 3.2,
+  maxOpacity = 0.96,
+  fadeRate = 1.0,
+  dashed = false,
+  dashSize = 0.34,
+  gapSize = 0.20,
+}) {
+  const col = new THREE.Color(colorHex).multiplyScalar(intensity);
+  const mat = dashed
+    ? new THREE.LineDashedMaterial({
+        color: col,
+        dashSize,
+        gapSize,
+        transparent: true,
+        opacity: maxOpacity,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+      })
+    : new THREE.LineBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: maxOpacity,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+      });
+  const line = new THREE.Line(baseGeo, mat);
+  if (dashed) line.computeLineDistances();
+  line.position.y = y;
+  line.scale.setScalar(startScale);
+  line.renderOrder = renderOrder;
+  return { mesh: line, mat, startScale, endScale, maxOpacity, fadeRate };
+}
+
 export function spawnBossComboEffect(worldPos, comboCount = 2, comboDamage = 0) {
   if (comboCount < 2) return;
   const cx = THREE.MathUtils.clamp(worldPos?.x ?? 0, -7.2, 7.2);
   const cz = THREE.MathUtils.clamp(worldPos?.z ?? 0, -7.2, 7.2);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
   const isMega = comboCount >= 3;
+  const isLite = isLiteRenderActive();
   const mainColor = isMega ? '#ff6bff' : '#ffd166';
   const strokeGlow = isMega ? '#00ffff' : '#ff6b35';
 
-  if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const title = `Combo x${comboCount}!`;
-    ctx.font = 'italic 900 72px "Orbitron", "Noto Sans JP", sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.shadowColor = strokeGlow;
-    ctx.shadowBlur = 22;
-    ctx.lineWidth = 12;
-    ctx.strokeStyle = '#071022';
-    ctx.strokeText(title, 256, comboDamage > 0 ? 104 : 128);
-
-    const grad = ctx.createLinearGradient(96, 56, 416, 152);
-    if (isMega) {
-      grad.addColorStop(0, '#00ffff');
-      grad.addColorStop(0.5, '#ffffff');
-      grad.addColorStop(1, '#ff6bff');
-    } else {
-      grad.addColorStop(0, '#fff7ae');
-      grad.addColorStop(0.5, '#ffd166');
-      grad.addColorStop(1, '#ff9f43');
-    }
-    ctx.fillStyle = grad;
-    ctx.fillText(title, 256, comboDamage > 0 ? 104 : 128);
-
-    if (comboDamage > 0) {
-      const sub = `BOSS DAMAGE +${comboDamage}!`;
-      ctx.font = '900 30px "Orbitron", "Noto Sans JP", sans-serif';
-      ctx.shadowColor = mainColor;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = '#071022';
-      ctx.strokeText(sub, 256, 174);
-      ctx.fillStyle = '#e0ffff';
-      ctx.fillText(sub, 256, 174);
-    }
-    ctx.shadowBlur = 0;
+  const comboLines = [
+    {
+      text: `Combo x${comboCount}!`,
+      font: 'italic 900 92px "Orbitron", "Noto Sans JP", sans-serif',
+      fontSize: 92,
+      y: comboDamage > 0 ? 136 : 192,
+      glowColor: strokeGlow,
+      glowBlur: 22,
+      glowStrokeWidth: 8,
+      outerStrokeWidth: 20,
+      neonStrokeColor: mainColor,
+      innerStrokeWidth: 6,
+      gradColors: isMega ? ['#f5ffff', '#7ef9ff', '#ff70ff'] : ['#fffce0', '#ffe066', '#ff9f43'],
+      coreColor: isMega ? '#e0ffff' : '#fff7c2',
+    },
+  ];
+  if (comboDamage > 0) {
+    comboLines.push({
+      text: `BOSS DAMAGE +${comboDamage}!`,
+      font: '900 40px "Orbitron", "Noto Sans JP", sans-serif',
+      fontSize: 40,
+      y: 244,
+      glowColor: mainColor,
+      glowBlur: 16,
+      glowStrokeWidth: 6,
+      outerStrokeWidth: 13,
+      neonStrokeColor: '#00f0ff',
+      innerStrokeWidth: 4,
+      gradColors: ['#f0ffff', '#99f6ff'],
+      coreColor: '#bdf8ff',
+    });
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
+  const textVisual = createNeon3DTextVisual({
+    canvasWidth: 768,
+    canvasHeight: 384,
+    width: 7.4,
+    height: 3.7,
+    lines: comboLines,
+  });
 
   const comboGroup = new THREE.Group();
   comboGroup.position.set(cx, 0.25, cz);
   scene.add(comboGroup);
 
-  const spriteMat = new THREE.SpriteMaterial({
-    map: tex,
-    transparent: true,
-    opacity: 0,
-    depthTest: false,
-    depthWrite: false,
+  const textGroup = textVisual.group;
+  textGroup.position.set(0, 1.45, 0);
+  comboGroup.add(textGroup);
+
+  // テキストの視認性を妨げない極細ネオン発光衝撃波リング
+  const ringSegs = isLite ? 48 : 84;
+  const baseRingGeo = createCircleLineGeometry(ringSegs);
+  const comboRings = [
+    createThinNeonRingItem({
+      baseGeo: baseRingGeo,
+      colorHex: isMega ? 0xff6bff : 0xffd166,
+      intensity: 2.8,
+      y: 0.02,
+      renderOrder: 105,
+      startScale: 0.28,
+      endScale: 3.4,
+      maxOpacity: 0.96,
+      fadeRate: 1.0,
+    }),
+    createThinNeonRingItem({
+      baseGeo: baseRingGeo,
+      colorHex: 0x00ffff,
+      intensity: 3.0,
+      y: 0.04,
+      renderOrder: 106,
+      startScale: 0.18,
+      endScale: 4.3,
+      maxOpacity: 0.92,
+      fadeRate: 1.12,
+    }),
+  ];
+  if (!isLite) {
+    comboRings.push(
+      createThinNeonRingItem({
+        baseGeo: baseRingGeo,
+        colorHex: 0xe0ffff,
+        intensity: 2.6,
+        y: 0.06,
+        renderOrder: 107,
+        startScale: 0.22,
+        endScale: 2.7,
+        maxOpacity: 0.88,
+        fadeRate: 1.32,
+        dashed: true,
+        dashSize: 0.32,
+        gapSize: 0.20,
+      })
+    );
+  }
+  comboRings.forEach(rg => comboGroup.add(rg.mesh));
+
+  // 文字中心を避けて外周へ放つ細かい明るく瞬くパーティクル
+  spawnSupplyTwinkleParticles(V3(cx, 0.32, cz), isMega ? 0xff6bff : 0xffd166, 38, 0.080, 0.13, {
+    minRadius: 0.72,
+    spread: 0.95,
+    radialOut: 1.45,
+    upwardBias: 0.025,
+    vyScale: 0.7,
+    maxAge: 62,
+    drag: 0.948,
+    gravity: -0.0005,
+    brightness: 2.0,
+    renderOrder: 110,
   });
-  const sprite = new THREE.Sprite(spriteMat);
-  sprite.position.set(0, 1.35, 0);
-  sprite.scale.set(6.8, 3.4, 1);
-  sprite.renderOrder = 120;
-  comboGroup.add(sprite);
-
-  const ringGeo1 = new THREE.RingGeometry(0.55, 0.92, 40);
-  const ringMat1 = new THREE.MeshBasicMaterial({
-    color: isMega ? 0xff6bff : 0xffd166,
-    transparent: true,
-    opacity: 0.95,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    depthTest: false,
-    depthWrite: false,
+  spawnSupplyTwinkleParticles(V3(cx, 0.35, cz), 0x00ffff, 26, 0.068, 0.11, {
+    minRadius: 0.58,
+    spread: 0.85,
+    radialOut: 1.30,
+    upwardBias: 0.03,
+    vyScale: 0.75,
+    maxAge: 56,
+    drag: 0.948,
+    gravity: -0.0005,
+    brightness: 2.0,
+    renderOrder: 110,
   });
-  const ring1 = new THREE.Mesh(ringGeo1, ringMat1);
-  ring1.rotation.x = -PI / 2;
-  ring1.renderOrder = 115;
-
-  const ringGeo2 = new THREE.RingGeometry(0.35, 0.62, 40);
-  const ringMat2 = new THREE.MeshBasicMaterial({
-    color: 0x00ffff,
-    transparent: true,
-    opacity: 0.9,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    depthTest: false,
-    depthWrite: false,
-  });
-  const ring2 = new THREE.Mesh(ringGeo2, ringMat2);
-  ring2.rotation.x = -PI / 2;
-  ring2.renderOrder = 116;
-
-  comboGroup.add(ring1, ring2);
-
-  spawnParticles(V3(cx, 0.5, cz), isMega ? 0xff6bff : 0xffd166, 65, 0.28, 0.34);
-  spawnParticles(V3(cx, 0.5, cz), 0x00ffff, 45, 0.22, 0.28);
 
   registerTempEffect(comboGroup, scene, () => {
-    tex.dispose();
-    spriteMat.dispose();
-    ringGeo1.dispose();
-    ringMat1.dispose();
-    ringGeo2.dispose();
-    ringMat2.dispose();
+    textVisual.dispose();
+    baseRingGeo.dispose();
+    comboRings.forEach(rg => rg.mat.dispose());
   });
 
   gameState.animations.push({
     age: 0,
-    duration: 68,
+    duration: 72,
     update: p => {
-      const pop = p < 0.24
-        ? 0.25 + (1.28 - 0.25) * (1 - M.pow(1 - p / 0.24, 3))
-        : (p < 0.42 ? 1.28 - 0.22 * ((p - 0.24) / 0.18) : 1.06 + (p - 0.42) * 0.15);
+      if (!comboGroup.parent) return;
+      const pop = p < 0.22
+        ? 0.28 + (1.26 - 0.28) * (1 - M.pow(1 - p / 0.22, 3))
+        : (p < 0.40 ? 1.26 - 0.20 * ((p - 0.22) / 0.18) : 1.06 + (p - 0.40) * 0.14);
       const fade = p < 0.68 ? 1.0 : max(0, 1 - (p - 0.68) / 0.32);
+      const opacity = min(1, p / 0.09) * fade;
+      const spike = p < 0.18 ? 1.0 + 0.22 * M.sin((p / 0.18) * PI) : 1.0;
 
-      sprite.scale.set(6.8 * pop, 3.4 * pop, 1);
-      sprite.position.set(0, 1.35 + p * 2.8, -p * 1.15);
-      spriteMat.opacity = min(1, p / 0.1) * fade;
+      textGroup.scale.setScalar(pop);
+      textGroup.position.set(0, 1.45 + p * 2.8, -p * 1.15);
+      textVisual.setVisual(opacity, spike);
 
-      const r1Scale = 0.4 + p * 5.8;
-      ring1.scale.setScalar(r1Scale);
-      ringMat1.opacity = max(0, 0.92 * (1 - p));
-
-      const r2Scale = 0.2 + p * 7.6;
-      ring2.scale.setScalar(r2Scale);
-      ringMat2.opacity = max(0, 0.85 * (1 - p * 1.15));
+      const easeOut = 1 - M.pow(1 - p, 2.2);
+      for (const rg of comboRings) {
+        rg.mesh.scale.setScalar(rg.startScale + (rg.endScale - rg.startScale) * easeOut);
+        rg.mat.opacity = max(0, rg.maxOpacity * (1 - p * rg.fadeRate));
+      }
     },
     onComplete: () => {
       cleanupTempEffect(comboGroup);
@@ -4364,6 +4670,8 @@ export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
     scene.add(spawnGroup);
     const rings = [];
     const disposables = [];
+    const baseRingGeo = createCircleLineGeometry(isLite ? 48 : 84);
+    disposables.push(baseRingGeo);
 
     for (const pt of points) {
       const isHole = pt.role === 'hole';
@@ -4371,48 +4679,97 @@ export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
       const accentColor = isHole ? 0xffd166 : 0xff4757;
 
       if (isLite) {
-        spawnParticles(V3(pt.x, 0.35, pt.z), primaryColor, 10, 0.22, 0.24, scene, 0.85, 32);
+        spawnSupplyTwinkleParticles(V3(pt.x, 0.35, pt.z), primaryColor, 22, 0.082, 0.095, {
+          spread: 0.75,
+          radialOut: 0.85,
+          upwardBias: 0.035,
+          vyScale: 1.1,
+          maxAge: 54,
+          drag: 0.955,
+          gravity: -0.0008,
+          brightness: 1.9,
+        });
       } else {
-        spawnParticles(V3(pt.x, 0.35, pt.z), primaryColor, 24, 0.24, 0.28, scene, 0.95, 42);
-        spawnParticles(V3(pt.x, 0.4, pt.z), accentColor, 14, 0.18, 0.22, scene, 0.85, 38);
+        spawnSupplyTwinkleParticles(V3(pt.x, 0.35, pt.z), primaryColor, 34, 0.085, 0.11, {
+          spread: 0.85,
+          radialOut: 0.9,
+          upwardBias: 0.035,
+          vyScale: 1.15,
+          maxAge: 68,
+          drag: 0.955,
+          gravity: -0.0008,
+          brightness: 1.9,
+        });
+        spawnSupplyTwinkleParticles(V3(pt.x, 0.40, pt.z), accentColor, 20, 0.072, 0.095, {
+          spread: 0.70,
+          radialOut: 0.8,
+          upwardBias: 0.045,
+          vyScale: 1.25,
+          maxAge: 60,
+          drag: 0.955,
+          gravity: -0.0008,
+          brightness: 1.95,
+        });
       }
 
-      const geo1 = new THREE.RingGeometry(0.35, 0.72, isLite ? 24 : 36);
-      const mat1 = new THREE.MeshBasicMaterial({
-        color: primaryColor,
-        transparent: true,
-        opacity: 0.92,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthTest: false,
-        depthWrite: false,
-      });
-      const r1 = new THREE.Mesh(geo1, mat1);
-      r1.rotation.x = -PI / 2;
-      r1.position.set(pt.x, 0.08, pt.z);
-      r1.renderOrder = 112;
-      spawnGroup.add(r1);
-      disposables.push(geo1, mat1);
-      rings.push({ mesh: r1, mat: mat1, startScale: 0.28, endScale: isLite ? 3.8 : 4.8 });
-
+      const ptRings = [
+        createThinNeonRingItem({
+          baseGeo: baseRingGeo,
+          colorHex: primaryColor,
+          intensity: 2.8,
+          y: 0.08,
+          renderOrder: 112,
+          startScale: 0.16,
+          endScale: isLite ? 2.4 : 2.85,
+          maxOpacity: 1.0,
+          fadeRate: 1.0,
+        }),
+        createThinNeonRingItem({
+          baseGeo: baseRingGeo,
+          colorHex: new THREE.Color(primaryColor).lerp(new THREE.Color(0xffffff), 0.72),
+          intensity: 3.2,
+          y: 0.095,
+          renderOrder: 113,
+          startScale: 0.12,
+          endScale: isLite ? 1.9 : 2.25,
+          maxOpacity: 0.95,
+          fadeRate: 1.24,
+        }),
+      ];
       if (!isLite) {
-        const geo2 = new THREE.RingGeometry(0.2, 0.44, 32);
-        const mat2 = new THREE.MeshBasicMaterial({
-          color: accentColor,
-          transparent: true,
-          opacity: 0.85,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthTest: false,
-          depthWrite: false,
-        });
-        const r2 = new THREE.Mesh(geo2, mat2);
-        r2.rotation.x = -PI / 2;
-        r2.position.set(pt.x, 0.09, pt.z);
-        r2.renderOrder = 113;
-        spawnGroup.add(r2);
-        disposables.push(geo2, mat2);
-        rings.push({ mesh: r2, mat: mat2, startScale: 0.18, endScale: 6.2 });
+        ptRings.push(
+          createThinNeonRingItem({
+            baseGeo: baseRingGeo,
+            colorHex: accentColor,
+            intensity: 2.6,
+            y: 0.105,
+            renderOrder: 114,
+            startScale: 0.10,
+            endScale: 3.4,
+            maxOpacity: 0.90,
+            fadeRate: 1.08,
+            dashed: true,
+            dashSize: 0.34,
+            gapSize: 0.22,
+          }),
+          createThinNeonRingItem({
+            baseGeo: baseRingGeo,
+            colorHex: accentColor,
+            intensity: 2.4,
+            y: 0.11,
+            renderOrder: 115,
+            startScale: 0.14,
+            endScale: 2.5,
+            maxOpacity: 0.86,
+            fadeRate: 1.15,
+          })
+        );
+      }
+      for (const rg of ptRings) {
+        rg.mesh.position.set(pt.x, rg.mesh.position.y, pt.z);
+        spawnGroup.add(rg.mesh);
+        disposables.push(rg.mat);
+        rings.push(rg);
       }
     }
 
@@ -4441,7 +4798,7 @@ export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
         for (const ring of rings) {
           const sc = ring.startScale + (ring.endScale - ring.startScale) * easeOut;
           ring.mesh.scale.setScalar(sc);
-          ring.mat.opacity = max(0, 0.9 * (1 - p));
+          ring.mat.opacity = max(0, (ring.maxOpacity ?? 0.9) * (1 - p * (ring.fadeRate ?? 1.0)));
         }
       },
       onComplete: () => {
@@ -4449,6 +4806,306 @@ export function playBossSpawnEffect(spawnedPositions = [], options = {}) {
         finishOnce();
       }
     });
+  });
+}
+
+// --- パネル消失エフェクト（01. Standard Baseline: Vertex-to-Edge + Scan & Twinkle）設定・ヘルパー ---
+const HOLE_VANISH_CONFIG = {
+  colorHex: 0x00f0ff,
+  brightHex: 0xb8fbff,
+  subHex: 0x6366f1,
+  scanBarHex: 0xe0f2fe,
+  phaseADur: 0.28,
+  overlapStart: 0.14,
+  phaseBDur: 0.82,
+  particleBrightness: 2.10,
+  particleSizeScale: 1.50,
+};
+
+let sharedVanishDotTexture = null;
+function getVanishDotTexture() {
+  if (sharedVanishDotTexture) return sharedVanishDotTexture;
+  const s = 64;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const h = s / 2;
+    const g = ctx.createRadialGradient(h, h, 0, h, h, h);
+    g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+    g.addColorStop(0.24, 'rgba(255,255,255,0.86)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.22)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+  }
+  sharedVanishDotTexture = new THREE.CanvasTexture(c);
+  sharedVanishDotTexture.needsUpdate = true;
+  return sharedVanishDotTexture;
+}
+
+function getVanishPolygonBounds(pts) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [x, z] of pts) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function getVanishPolygonCentroid(pts) {
+  let cx = 0, cz = 0;
+  for (const [x, z] of pts) {
+    cx += x;
+    cz += z;
+  }
+  const n = max(1, pts.length);
+  return [cx / n, cz / n];
+}
+
+function isPointInVanishPolygon(x, z, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0], zi = pts[i][1];
+    const xj = pts[j][0], zj = pts[j][1];
+    const hit = ((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi);
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+function samplePointsInVanishPolygon(pts, count) {
+  const b = getVanishPolygonBounds(pts);
+  const res = [];
+  let guard = 0;
+  while (res.length < count && guard < count * 24) {
+    guard++;
+    const x = b.minX + rnd() * (b.maxX - b.minX);
+    const z = b.minZ + rnd() * (b.maxZ - b.minZ);
+    if (isPointInVanishPolygon(x, z, pts)) res.push([x, z]);
+  }
+  return res;
+}
+
+function samplePointsOnVanishPerimeter(pts, count) {
+  const edges = [];
+  let total = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const len = hypot2D(b[0] - a[0], b[1] - a[1]);
+    // 外向き法線を判定（鏡像反転で頂点順序が逆になっても必ず外側を向くように補正）
+    const inv = 1 / (len || 1);
+    let nx = (b[1] - a[1]) * inv;
+    let nz = -(b[0] - a[0]) * inv;
+    const mx = (a[0] + b[0]) * 0.5;
+    const mz = (a[1] + b[1]) * 0.5;
+    if (isPointInVanishPolygon(mx + nx * 0.02, mz + nz * 0.02, pts)) {
+      nx = -nx;
+      nz = -nz;
+    }
+    edges.push({ a, b, len, nx, nz });
+    total += len;
+  }
+  const res = [];
+  for (let i = 0; i < count; i++) {
+    let r = rnd() * total;
+    for (const e of edges) {
+      if (r <= e.len || e === edges[edges.length - 1]) {
+        const t = r / (e.len || 1);
+        const x = e.a[0] + (e.b[0] - e.a[0]) * t;
+        const z = e.a[1] + (e.b[1] - e.a[1]) * t;
+        res.push({ x, z, nx: e.nx, nz: e.nz });
+        break;
+      }
+      r -= e.len;
+    }
+  }
+  return res;
+}
+
+function createVanishFaceGeometry(pts) {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(PI / 2);
+  return geo;
+}
+
+function createVanishEdgeRibbonGeometry(pts, width = 0.15, y = 0.115) {
+  const positions = [];
+  const uvs = [];
+  const halfW = width * 0.5;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = hypot2D(dx, dz);
+    const inv = 1 / (len || 1);
+    const nx = -dz * inv;
+    const nz = dx * inv;
+    const ex = dx * inv * (halfW * 0.42);
+    const ez = dz * inv * (halfW * 0.42);
+
+    const ax = a[0] - ex, az = a[1] - ez;
+    const bx = b[0] + ex, bz = b[1] + ez;
+
+    const p0 = [ax + nx * halfW, y, az + nz * halfW];
+    const p1 = [ax - nx * halfW, y, az - nz * halfW];
+    const p2 = [bx + nx * halfW, y, bz + nz * halfW];
+    const p3 = [bx - nx * halfW, y, bz - nz * halfW];
+
+    positions.push(...p0, ...p1, ...p2, ...p2, ...p1, ...p3);
+    uvs.push(0, 0,  0, 1,  1, 0,  1, 0,  0, 1,  1, 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
+}
+
+function createVertexToEdgeMaterial(colorHex, coreSharpness = 0.55) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: 1.0 },
+      uWhiteHot: { value: 0.65 },
+      uProgress: { value: 0.0 },
+      uCoreSharpness: { value: coreSharpness },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uWhiteHot;
+      uniform float uProgress;
+      uniform float uCoreSharpness;
+      varying vec2 vUv;
+      void main() {
+        float dist = abs(vUv.y - 0.5) * 2.0;
+        float core = smoothstep(uCoreSharpness, 0.0, dist);
+        float halo = pow(max(1.0 - dist, 0.0), 2.1);
+        float edgeDist = min(vUv.x, 1.0 - vUv.x) * 2.0;
+        float mask = smoothstep(uProgress + 0.05, uProgress - 0.05, edgeDist);
+        float alpha = (halo * 0.85 + core * 0.58) * uOpacity * mask;
+        if (alpha <= 0.005) discard;
+        vec3 col = mix(uColor, vec3(1.0, 1.0, 1.0), core * (0.42 + uWhiteHot * 0.58));
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+}
+
+function createScanVanishFaceMaterial(colorHex, initScanVal, center) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uScanVal: { value: initScanVal },
+      uOpacity: { value: 0.36 },
+      uCenter: { value: new THREE.Vector2(center[0], center[1]) },
+    },
+    vertexShader: `
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uScanVal;
+      uniform float uOpacity;
+      uniform vec2 uCenter;
+      varying vec3 vLocalPos;
+      void main() {
+        vec2 worldPos = vLocalPos.xz + uCenter;
+        float coord = worldPos.x;
+        if (coord < uScanVal) discard;
+        float dist = coord - uScanVal;
+        float edgeGlow = smoothstep(0.45, 0.0, dist);
+        float gx = abs(fract(vLocalPos.x * 2.0 + 0.5) - 0.5);
+        float gz = abs(fract(vLocalPos.z * 2.0 + 0.5) - 0.5);
+        float grid = smoothstep(0.06, 0.0, min(gx, gz)) * 0.35;
+        vec3 col = mix(uColor, vec3(0.95, 1.0, 1.0), edgeGlow * 0.85 + grid * 0.4);
+        float alpha = uOpacity + grid * 0.25 + edgeGlow * 0.55;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+}
+
+function createScanTwinklePointsMaterial(texture, liteActive) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTexture: { value: texture },
+      uPixelRatio: { value: liteActive ? 1 : min(window.devicePixelRatio || 1, 2) },
+      uBoost: { value: liteActive ? 1.35 : 1.05 },
+      uSizeScale: { value: HOLE_VANISH_CONFIG.particleSizeScale },
+      uBrightness: { value: HOLE_VANISH_CONFIG.particleBrightness },
+    },
+    vertexShader: `
+      attribute float aSize;
+      attribute float aAlpha;
+      attribute vec3 aColor;
+      varying float vAlpha;
+      varying vec3 vColor;
+      uniform float uPixelRatio;
+      uniform float uSizeScale;
+      void main() {
+        vAlpha = aAlpha;
+        vColor = aColor;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * uSizeScale * uPixelRatio * (18.5 / max(-mvPosition.z, 1.0)), 2.0 * uPixelRatio, 13.0 * uPixelRatio);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uTexture;
+      uniform float uBoost;
+      uniform float uBrightness;
+      varying float vAlpha;
+      varying vec3 vColor;
+      void main() {
+        if (vAlpha <= 0.002) discard;
+        vec4 tex = texture2D(uTexture, gl_PointCoord);
+        vec2 uv = gl_PointCoord - 0.5;
+        float crossRay = (exp(-abs(uv.x) * 28.0) * exp(-abs(uv.y) * 8.0))
+                       + (exp(-abs(uv.y) * 28.0) * exp(-abs(uv.x) * 8.0));
+        float shape = clamp(tex.a * 1.05 + crossRay * 0.65, 0.0, 1.0);
+        float alpha = clamp(shape * vAlpha * uBrightness, 0.0, 1.0);
+        if (alpha <= 0.002) discard;
+        float lumBoost = uBoost * max(1.0, uBrightness);
+        vec3 col = mix(vColor, vec3(1.0), tex.a * 0.45);
+        gl_FragColor = vec4(col * lumBoost, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
   });
 }
 
@@ -4534,7 +5191,14 @@ export function playHoleInAnimation(pMesh, hMesh, onComplete = null, options = {
       onImpact: typeof options?.onBossBeamImpact === 'function' ? options.onBossBeamImpact : null,
     });
   }
-  spawnEdgeParticles(worldVerts, 0x00ffaa, 28, 0.11, 0.26, 48, 0.055);
+  spawnEdgeTwinkleParticles(worldVerts, 0x00ffaa, 14, 0.072, 0.055, {
+    maxAge: 112,
+    drag: 0.975,
+    gravity: -0.0002,
+    upwardBias: 0.02,
+    vyScale: 0.7,
+    brightness: 1.95,
+  });
   gameState.animations.push({
     age: 0,
     duration: 33,
@@ -4559,44 +5223,283 @@ export function playHoleInAnimation(pMesh, hMesh, onComplete = null, options = {
     onComplete: () => {
       if (!dPanel.parent || !dHole.parent) return;
       playSE('sonar_start');
-      spawnEdgeParticles(worldVerts, 0xffffff, 20, 0.14, 0.22, 42, 0.075);
-      const basePanelScale = dPanel.scale.clone();
-      const baseHoleScale = dHole.scale.clone();
-      const baseY = dPanel.position.y;
+
+      // 前半のはめ込み発光（dHole・パネル縁線）をクリーンに引き継ぎ、消失エフェクト（01: Standard Baseline）へ移行
+      cleanupTempEffect(dHole);
+      dRim.visible = false;
+      dEdge.visible = false;
+
+      const pts = worldVerts.map(v => [v.x, v.z]);
+      const cfg = HOLE_VANISH_CONFIG;
+      const liteActive = isLiteRenderActive();
+      const pScale = liteActive ? 0.5 : 1.0;
+
+      const b = getVanishPolygonBounds(pts);
+      const [cx, cz] = getVanishPolygonCentroid(pts);
+      const spanX = max(b.maxX - b.minX, 0.1);
+      const initScanVal = b.minX - 0.2;
+
+      const vanishRoot = new THREE.Group();
+      scene.add(vanishRoot);
+      const disposables = { geometries: [], materials: [] };
+
+      // 立体パネル本体もスキャンラインの位置に合わせて左から右へクリッピング消去する
+      const scanClipPlane = new THREE.Plane(V3(1, 0, 0), -initScanVal);
+      dPanel.material.clippingPlanes = [scanClipPlane];
+      dPanel.material.needsUpdate = true;
+
+      // Phase A: 頂点リング点灯 → 辺中央へネオンライン連結（03: Vertex-to-Edge Ignition）
+      const phaseAGroup = new THREE.Group();
+      vanishRoot.add(phaseAGroup);
+
+      const edgeGeo = createVanishEdgeRibbonGeometry(pts, 0.15, 0.115);
+      const edgeMat = createVertexToEdgeMaterial(cfg.colorHex, 0.55);
+      const edgeMesh = new THREE.Mesh(edgeGeo, edgeMat);
+      edgeMesh.renderOrder = 14;
+      phaseAGroup.add(edgeMesh);
+      disposables.geometries.push(edgeGeo);
+      disposables.materials.push(edgeMat);
+
+      const ringGeo = new THREE.RingGeometry(0.11, 0.17, 20);
+      ringGeo.rotateX(-PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: cfg.brightHex,
+        transparent: true,
+        opacity: 1.0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      disposables.geometries.push(ringGeo);
+      disposables.materials.push(ringMat);
+      const vertexRings = pts.map(([vx, vz]) => {
+        const rm = new THREE.Mesh(ringGeo, ringMat);
+        rm.position.set(vx, 0.125, vz);
+        rm.renderOrder = 15;
+        phaseAGroup.add(rm);
+        return rm;
+      });
+
+      // Phase B: 水平スキャン消去＆微細パーティクル（06: Scan & Twinkle）
+      const phaseBGroup = new THREE.Group();
+      phaseBGroup.visible = false;
+      vanishRoot.add(phaseBGroup);
+
+      const facePivot = new THREE.Group();
+      facePivot.position.set(cx, 0, cz);
+      phaseBGroup.add(facePivot);
+
+      const localFacePts = pts.map(([vx, vz]) => [vx - cx, vz - cz]);
+      const faceGeo = createVanishFaceGeometry(localFacePts);
+      const scanFaceMat = createScanVanishFaceMaterial(cfg.colorHex, initScanVal, [cx, cz]);
+      const faceMesh = new THREE.Mesh(faceGeo, scanFaceMat);
+      faceMesh.position.y = 0.095;
+      faceMesh.renderOrder = 12;
+      facePivot.add(faceMesh);
+      disposables.geometries.push(faceGeo);
+      disposables.materials.push(scanFaceMat);
+
+      const barLen = max(b.maxX - b.minX, b.maxZ - b.minZ) * 1.45 + 0.6;
+      const barGeo = new THREE.PlaneGeometry(0.06, barLen);
+      barGeo.rotateX(-PI / 2);
+      const scanBarMat = new THREE.MeshBasicMaterial({
+        color: cfg.scanBarHex,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const scanBarMesh = new THREE.Mesh(barGeo, scanBarMat);
+      scanBarMesh.position.set(cx, 0.125, cz);
+      scanBarMesh.renderOrder = 15;
+      phaseBGroup.add(scanBarMesh);
+      disposables.geometries.push(barGeo);
+      disposables.materials.push(scanBarMat);
+
+      const cMain = new THREE.Color(cfg.colorHex);
+      const cBright = new THREE.Color(cfg.brightHex);
+      const cSub = new THREE.Color(cfg.subHex);
+      const sweepRatio = 0.48;
+
+      const edgeCount = max(20, round(70 * pScale));
+      const innerCount = max(20, round(80 * pScale));
+      const edgePts = samplePointsOnVanishPerimeter(pts, edgeCount).map(e => ({ x: e.x, z: e.z, nx: e.nx, nz: e.nz, isEdge: true }));
+      const innerPts = samplePointsInVanishPolygon(pts, innerCount).map(([vx, vz]) => ({ x: vx, z: vz, nx: 0, nz: 0, isEdge: false }));
+      const allBPts = [...edgePts, ...innerPts];
+
+      let maxPtEnd = 0;
+      const bParticles = allBPts.map(pt => {
+        const normPos = (pt.x - b.minX) / spanX;
+        const triggerRatio = max(0, min(1, normPos)) * sweepRatio;
+        let col = cMain.clone().lerp(cBright, rnd() * 0.75);
+        if (rnd() > 0.78) col = cSub.clone();
+
+        const vx = (pt.isEdge ? pt.nx * 0.14 : (pt.x - cx) * 0.07) + (rnd() - 0.5) * 0.16;
+        const vy = 0.12 + rnd() * 0.22;
+        const vz = (pt.isEdge ? pt.nz * 0.14 : (pt.z - cz) * 0.07) + (rnd() - 0.5) * 0.16;
+        const baseSize = 1.15 + rnd() * 1.45;
+        const delay = triggerRatio * cfg.phaseBDur;
+        const life = 1.45 + rnd() * 0.90;
+        if (delay + life > maxPtEnd) maxPtEnd = delay + life;
+
+        return {
+          x: pt.x,
+          y: 0.105 + rnd() * 0.035,
+          z: pt.z,
+          vx,
+          vy,
+          vz,
+          dragPow: 0.48,
+          baseSize,
+          size: baseSize,
+          phase: rnd() * PI * 2,
+          freq: 18 + rnd() * 26,
+          delay,
+          life,
+          r: col.r,
+          g: col.g,
+          b: col.b,
+        };
+      });
+
+      const ptCount = bParticles.length;
+      const ptPositions = new Float32Array(ptCount * 3);
+      const ptSizes = new Float32Array(ptCount);
+      const ptAlphas = new Float32Array(ptCount);
+      const ptColors = new Float32Array(ptCount * 3);
+      for (let i = 0; i < ptCount; i++) {
+        const bp = bParticles[i];
+        ptPositions[i * 3] = bp.x;
+        ptPositions[i * 3 + 1] = bp.y;
+        ptPositions[i * 3 + 2] = bp.z;
+        ptSizes[i] = bp.size;
+        ptAlphas[i] = 0;
+        ptColors[i * 3] = bp.r;
+        ptColors[i * 3 + 1] = bp.g;
+        ptColors[i * 3 + 2] = bp.b;
+      }
+
+      const ptGeo = new THREE.BufferGeometry();
+      ptGeo.setAttribute('position', new THREE.BufferAttribute(ptPositions, 3));
+      ptGeo.setAttribute('aSize', new THREE.BufferAttribute(ptSizes, 1));
+      ptGeo.setAttribute('aAlpha', new THREE.BufferAttribute(ptAlphas, 1));
+      ptGeo.setAttribute('aColor', new THREE.BufferAttribute(ptColors, 3));
+
+      const ptMat = createScanTwinklePointsMaterial(getVanishDotTexture(), liteActive);
+      const ptMesh = new THREE.Points(ptGeo, ptMat);
+      ptMesh.renderOrder = 110;
+      ptMesh.visible = false;
+      scene.add(ptMesh);
+
+      registerTempEffect(ptMesh, scene, () => {
+        ptGeo.dispose();
+        ptMat.dispose();
+      });
+
+      registerTempEffect(vanishRoot, scene, () => {
+        for (const g of disposables.geometries) g.dispose();
+        for (const m of disposables.materials) m.dispose();
+      });
+
+      const phaseADur = cfg.phaseADur;
+      const overlapStart = min(cfg.overlapStart, phaseADur);
+      const phaseBDur = cfg.phaseBDur;
+      const totalDur = max(phaseADur, overlapStart + phaseBDur);
+      const ptTotalDur = overlapStart + maxPtEnd + 0.05;
+
+      // スキャン消滅本体アニメーション（完了後すぐにゲーム進行・操作受付へ繋ぐ）
       gameState.animations.push({
-        age: 0,
-        duration: 48,
-        update: p => {
-          const flashIn = min(1, p / 0.32);
-          const fadeOut = p < 0.28 ? 1.0 : 1.0 - M.pow((p - 0.28) / 0.72, 1.5);
-          const intensity = (1.0 + M.sin(flashIn * PI * 0.5) * 5.2) * fadeOut;
-          const pureWhiteGlow = new THREE.Color(0xffffff).multiplyScalar(max(0.01, intensity));
-          dPanel.material.color.lerpColors(new THREE.Color(0x00d2d3), new THREE.Color(0xffffff), flashIn);
-          dPanel.material.emissive.setHex(0xffffff);
-          dPanel.material.emissiveIntensity = 0.65 + flashIn * (5.2 * 0.65);
-          dPanel.material.opacity = fadeOut;
-          dRim.material.color.copy(pureWhiteGlow);
-          dRim.material.opacity = fadeOut;
-          dEdge.material.color.copy(pureWhiteGlow);
-          dEdge.material.opacity = fadeOut;
-          dOuter.material.color.copy(pureWhiteGlow);
-          dOuter.material.opacity = fadeOut;
-          dInner.material.color.copy(pureWhiteGlow);
-          dInner.material.opacity = fadeOut * 0.85;
-          dDots.forEach(d => {
-            d.material.color.copy(pureWhiteGlow);
-            d.material.opacity = fadeOut;
-          });
-          const scaleFactor = 1.0 - 0.08 * M.pow(p, 1.6);
-          dPanel.scale.set(basePanelScale.x * scaleFactor, basePanelScale.y * scaleFactor, basePanelScale.z * scaleFactor);
-          dPanel.position.y = baseY + p * 0.25;
-          dHole.scale.set(baseHoleScale.x * scaleFactor, baseHoleScale.y * scaleFactor, baseHoleScale.z);
+        useRealTime: true,
+        elapsed: 0,
+        durationSec: totalDur,
+        update: (_p, te) => {
+          if (!vanishRoot.parent) return;
+
+          if (te <= phaseADur) {
+            const u = min(te / phaseADur, 1.0);
+            phaseAGroup.visible = true;
+            edgeMat.uniforms.uProgress.value = min(max((u - 0.08) / 0.55, 0), 1);
+            edgeMat.uniforms.uWhiteHot.value = 0.72 * (1.0 - u);
+            edgeMat.uniforms.uOpacity.value = u < 0.65 ? 1.0 : M.pow(1.0 - (u - 0.65) / 0.35, 1.3);
+            const rs = 0.6 + min(u / 0.35, 1.0) * 1.3;
+            for (const rm of vertexRings) rm.scale.set(rs, 1, rs);
+            ringMat.opacity = M.pow(1.0 - u, 1.4);
+          } else {
+            phaseAGroup.visible = false;
+          }
+
+          const tb = te - overlapStart;
+          if (tb >= 0 && tb <= phaseBDur) {
+            phaseBGroup.visible = true;
+            const sweepDur = phaseBDur * sweepRatio;
+            const sweepU = min(tb / sweepDur, 1.0);
+            const scanX = b.minX - 0.12 + (spanX + 0.24) * sweepU;
+
+            scanFaceMat.uniforms.uScanVal.value = scanX;
+            scanBarMesh.position.set(scanX, 0.125, (b.minZ + b.maxZ) * 0.5);
+            scanBarMat.opacity = sweepU < 1.0 ? 0.95 * M.sin(sweepU * PI) : 0;
+
+            // 立体パネル本体もスキャンラインに同期して切り取り・フェードさせる
+            scanClipPlane.constant = -scanX;
+            if (dPanel.parent) {
+              dPanel.visible = sweepU < 0.98;
+              dPanel.material.opacity = max(0, 1.0 - sweepU * 1.15);
+            }
+          } else {
+            phaseBGroup.visible = false;
+          }
         },
         onComplete: () => {
           cleanupTempEffect(dPanel);
-          cleanupTempEffect(dHole);
+          cleanupTempEffect(vanishRoot);
           onComplete?.();
-        }
+        },
+      });
+
+      // 残存パーティクル用アニメーション（操作受付を妨げず独立してゆっくり拡散・明滅消滅）
+      gameState.animations.push({
+        useRealTime: true,
+        elapsed: 0,
+        durationSec: ptTotalDur,
+        update: (_p, te, dt) => {
+          if (!ptMesh.parent) return;
+          const tb = te - overlapStart;
+          if (tb < 0) {
+            ptMesh.visible = false;
+            return;
+          }
+          ptMesh.visible = true;
+          for (let i = 0; i < ptCount; i++) {
+            const bp = bParticles[i];
+            const lt = (tb - bp.delay) / bp.life;
+            if (lt <= 0 || lt >= 1) {
+              ptAlphas[i] = 0;
+              continue;
+            }
+            const drag = M.pow(bp.dragPow, dt);
+            bp.x += bp.vx * dt;
+            bp.y += bp.vy * dt;
+            bp.z += bp.vz * dt;
+            bp.vx *= drag;
+            bp.vz *= drag;
+            ptPositions[i * 3] = bp.x;
+            ptPositions[i * 3 + 1] = bp.y;
+            ptPositions[i * 3 + 2] = bp.z;
+
+            const env = min(lt / 0.08, 1.0) * M.pow(1.0 - lt, 1.45);
+            const twinkle = 0.22 + 0.78 * M.pow(0.5 + 0.5 * M.sin(tb * bp.freq + bp.phase), 1.5);
+            ptAlphas[i] = env * twinkle;
+            ptSizes[i] = bp.baseSize * (1.0 - lt * 0.45);
+          }
+          ptGeo.attributes.position.needsUpdate = true;
+          ptGeo.attributes.aAlpha.needsUpdate = true;
+          ptGeo.attributes.aSize.needsUpdate = true;
+        },
+        onComplete: () => {
+          cleanupTempEffect(ptMesh);
+        },
       });
     }
   });

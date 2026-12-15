@@ -13,6 +13,7 @@ import {
   getContractFlavorById,
   getSupportUpgradeById,
   getSupportCostPt,
+  formatXpMultiplier,
 } from './masters.js';
 import {
   loadProfileFromStorage,
@@ -34,6 +35,7 @@ import {
   playDamageSound,
   playDestroySound,
   playRewardModalOpenSound,
+  playSkillAcquireSound,
   playClickSound,
 } from './audio.js';
 import {
@@ -81,6 +83,7 @@ const overlayHooks = {
   spawnEnergyGainParticles: null,
   spawnRewardCardToDeckOrb: null,
   onEncounter: () => {},
+  onPick: () => {},
   onToggleMapPeek: null,
   onCloseMapPeek: null,
   getProfile: null,
@@ -357,7 +360,12 @@ export function healHP(amount, silent = false, options = {}) {
 }
 
 export function damageHP(amount) {
-  gameState.currentHP = max(0, gameState.currentHP - amount);
+  const prevHp = gameState.currentHP;
+  gameState.currentHP = max(0, prevHp - amount);
+  const actualDamage = max(0, prevHp - gameState.currentHP);
+  if (actualDamage > 0 && !gameState.isTutorialMode && Number(gameState.runDifficulty ?? 1) >= 1) {
+    gameState.runTotalDamageTaken = (gameState.runTotalDamageTaken || 0) + actualDamage;
+  }
   updateHPUI('damage');
   playDamageSound();
   document.body.classList.add('shake');
@@ -622,7 +630,7 @@ export function renderBossRuleChipsHtml(bossRules) {
     const rankStr = r['危険度ランク'] || '低';
     const dc = DANGER_RANK_CONFIG.find((d) => d.rank === rankStr);
     const hex = dc?.badgeHex || '#fbbf24';
-    const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+    const multText = dc ? `XP倍率 ×${formatXpMultiplier(dc.bossMultiplier)}` : '';
     const ruleName = r['ルール名'] || r.name || r.id || '特殊条件';
     const ruleDesc = r['説明文'] || r.desc || '';
     const tipTitle = `${ruleName}（危険度：${rankStr}）`;
@@ -664,22 +672,22 @@ export function renderContractDetailHtml(data, { mode = 'briefing' } = {}) {
     const lon = Number(data?.lon);
     const hasCoord = Number.isFinite(lat) && Number.isFinite(lon);
     const coordText = hasCoord
-      ? `SECTOR: ${city || 'UNKNOWN'} (${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}) // SEED ${data?.mapSeed ?? '--'}`
-      : `SEED ${data?.mapSeed ?? '--'}`;
+      ? `SECTOR: ${city || 'UNKNOWN'} (${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'})`
+      : '';
     return `
       <div class="contract-target-tag" id="contract-target-tag" style="color:${pinColor}">TARGET LOCKED // ${code}${categoryLabel ? ` (${categoryLabel})` : ''}</div>
       <h3 class="contract-target-title" id="contract-target-title">${title}</h3>
       <div class="contract-target-meta" id="contract-target-meta">
         <div class="t-line"><strong>依頼主:</strong> ${client}${city ? ` // ${city}` : ''}</div>
-        <div class="t-line"><strong>環境ルール:</strong> <span style="color:#fde047">${totalFloors}</span>F / ボスHP <span style="color:#fde047">${bossBaseHp}</span></div>
-        <div class="t-line"><strong>想定報酬:</strong> <span style="color:#fde047">+${expectedXp} XP</span>${bonusCr > 0 ? ` / 契約資金 +${bonusCr} CR` : ''}</div>
         ${desc ? `<div class="t-desc">${desc}</div>` : ''}
+        ${coordText ? `<div class="contract-target-coord" id="contract-target-coord">${coordText}</div>` : ''}
+        <div class="contract-target-rules" id="contract-target-rules">
+          <div class="t-rules-label">ボス特殊条件（タップ／ホバーで詳細表示）</div>
+          <div class="briefing-badge-row">${renderBossRuleChipsHtml(bossRules)}</div>
+        </div>
+        <div class="t-line t-line-spec"><strong>環境ルール:</strong> <span style="color:#fde047">${totalFloors}</span>F / ボスHP <span style="color:#fde047">${bossBaseHp}</span></div>
+        <div class="t-line"><strong>想定報酬:</strong> <span style="color:#fde047">+${expectedXp} XP</span>${bonusCr > 0 ? ` / 契約資金 +${bonusCr} CR` : ''}</div>
       </div>
-      <div class="contract-target-rules" id="contract-target-rules">
-        <div class="t-rules-label">ボス特殊条件（タップ／ホバーで詳細表示）</div>
-        <div class="briefing-badge-row">${renderBossRuleChipsHtml(bossRules)}</div>
-      </div>
-      <div class="contract-target-coord" id="contract-target-coord">${coordText}</div>
     `;
   }
 
@@ -706,7 +714,7 @@ export function renderContractDetailHtml(data, { mode = 'briefing' } = {}) {
   const envSummary = diffCfg?.envRuleName ? `（${diffCfg.envRuleName}）` : '';
   const rewardLine = [
     `基礎XP <span style="color:#fde047">+${baseClearXp}</span>`,
-    `依頼倍率 <span style="color:#7ef9ff">×${contractXpMult.toFixed(2)}</span>`,
+    `依頼倍率 <span style="color:#7ef9ff">×${formatXpMultiplier(contractXpMult)}</span>`,
     ...(bonusCr > 0 ? [`契約資金 <span style="color:#fde047">+${bonusCr} CR</span>`] : []),
   ].join(' / ');
 
@@ -1475,6 +1483,7 @@ export function openSkillDraftModal({
   isSkippable = true,
   tempRareBonus = undefined,
   advanceRate = true,
+  recordPick = true,
 }) {
   hideKwTooltip();
   closeSystemMenu();
@@ -1507,7 +1516,15 @@ export function openSkillDraftModal({
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
       commitRateOnce();
       closeSkillSelectModal();
-      overlayHooks.acquireSkill(chosen, (gained, got) => onComplete?.(gained ? (got || chosen) : null));
+      overlayHooks.acquireSkill(chosen, (gained, got) => {
+        if (gained && recordPick) {
+          const acquired = got || chosen;
+          if (acquired?.id !== undefined && acquired?.id !== null) {
+            overlayHooks.onPick?.({ skillIds: [acquired.id] });
+          }
+        }
+        onComplete?.(gained ? (got || chosen) : null);
+      });
     }, true));
   });
   skillSelectModal.style.display = 'flex';
@@ -1543,6 +1560,7 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
             holdMs: 620,
             onDone: () => {
               flashSkillHUD(newSkill.id);
+              playSkillAcquireSound();
               onDone?.(true, newSkill);
             },
           });
@@ -1943,6 +1961,9 @@ export function openCardSelectModal({
       const handleChoose = () => {
         const cb = onSelect;
         closeCardSelectModal();
+        if (isRewardMode && cardData?.id !== undefined && cardData?.id !== null) {
+          overlayHooks.onPick?.({ cardIds: [cardData.id] });
+        }
         cb(ref, cardData);
       };
       cardSelectGrid.appendChild(isRewardMode ? createRewardCanvasCardElement(cardData, handleChoose) : createModalCardElement(cardData, selectable, handleChoose));
@@ -2230,7 +2251,13 @@ export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
       closeSkillSelectModal();
       overlayHooks.acquireSkill(chosen, (gained, got) => {
-        if (gained) onChosen?.(got || chosen);
+        if (gained) {
+          const acquired = got || chosen;
+          if (acquired?.id !== undefined && acquired?.id !== null) {
+            overlayHooks.onPick?.({ skillIds: [acquired.id] });
+          }
+          onChosen?.(acquired);
+        }
       });
     }, true));
   });

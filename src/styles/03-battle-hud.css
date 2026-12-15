@@ -671,7 +671,20 @@
   gap: 8px;
   pointer-events: auto;
   z-index: 32;
-  max-width: min(350px, 44vw)
+  max-width: min(350px, 44vw);
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity .55s ease, transform .55s ease
+}
+
+#boss-hud.boss-hud-fadeout,
+#boss-hud.boss-hud-fadeout * {
+  pointer-events: none
+}
+
+#boss-hud.boss-hud-fadeout {
+  opacity: 0;
+  transform: translateX(12px)
 }
 
 .boss-hud-top-row {

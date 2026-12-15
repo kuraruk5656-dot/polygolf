@@ -320,11 +320,11 @@ if (CONTRACT_FLAVOR_MASTER.contracts.length !== 30 || CONTRACT_FLAVOR_MASTER.slo
 }
 assertUniqueIds(CONTRACT_FLAVOR_MASTER.contracts, 'CONTRACT_FLAVOR_MASTER.contracts');
 
-// 8.5 プレイガイド検証（記事22件・トリガー10件・ID規約・絵文字禁止）
+// 8.5 プレイガイド検証（記事23件・トリガー10件・ID規約・絵文字禁止）
 const guideCatIds = assertUniqueIds(PLAY_GUIDE_CATEGORIES, 'PLAY_GUIDE_CATEGORIES');
 const guideIds = assertUniqueIds(PLAY_GUIDE_ARTICLES, 'PLAY_GUIDE_ARTICLES');
-if (PLAY_GUIDE_ARTICLES.length !== 22) {
-  err(`[PLAY_GUIDE_ARTICLES] 件数不一致: 期待=22, 実際=${PLAY_GUIDE_ARTICLES.length}`);
+if (PLAY_GUIDE_ARTICLES.length !== 23) {
+  err(`[PLAY_GUIDE_ARTICLES] 件数不一致: 期待=23, 実際=${PLAY_GUIDE_ARTICLES.length}`);
 }
 const guideTriggers = new Set();
 for (const art of PLAY_GUIDE_ARTICLES) {

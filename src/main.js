@@ -11,6 +11,7 @@ import {
   getShapeVertices,
   getDifficultyConfig,
   getContractFlavorById,
+  formatXpMultiplier,
 } from './masters.js';
 import {
   getGameSeed,
@@ -33,6 +34,7 @@ import {
   playGameOverSequenceSE,
   playBossImpactExplosionSound,
   playCreditCountUpSound,
+  playSkillAcquireSound,
   startMoveBassSound,
   stopMoveBassSound,
   stopAllLoopSE,
@@ -117,6 +119,8 @@ import {
   loadProfileFromStorage,
   saveProfileToStorage,
   recordEncounteredInProfile,
+  recordPicksInProfile,
+  recordRuleStatsInProfile,
   loadRunFromStorage,
   saveRunToStorage,
   clearRunFromStorage,
@@ -372,6 +376,22 @@ function recordEncounter({ cardIds = [], skillIds = [], ruleIds = [] } = {}) {
   }
 }
 
+function recordPick({ cardIds = [], skillIds = [] } = {}) {
+  if (gameState.isTutorialMode || Number(gameState.runDifficulty ?? 1) === 0) return;
+  const { profile, changed } = recordPicksInProfile(currentProfile, { cardIds, skillIds });
+  if (changed) {
+    currentProfile = saveProfileToStorage(profile);
+  }
+}
+
+function recordRuleEncounterStats(ruleIds = []) {
+  if (gameState.isTutorialMode || Number(gameState.runDifficulty ?? 1) === 0) return;
+  const { profile, changed } = recordRuleStatsInProfile(currentProfile, { encounterRuleIds: ruleIds });
+  if (changed) {
+    currentProfile = saveProfileToStorage(profile);
+  }
+}
+
 function persistCurrentRunSnapshot(locationOverride = null) {
   if (gameState.isTutorialMode || Number(gameState.runDifficulty) === 0) return;
   const resolvedLocation = locationOverride || (gameState.isMapMode ? 'map' : 'battle');
@@ -461,10 +481,17 @@ function finalizeRunAndRecordResult(isVictory) {
     stagesClearedDelta: history.length,
     noUndoClearsDelta,
     cardsPlayedDelta,
+    ownedSkillIds: (gameState.ownedSkills || []).map((s) => s.id),
+    deckCardIds: (gameState.persistentDeck || []).map((e) => (e !== null && typeof e === 'object' ? e.cardId : e)),
+    activeUpgradeIds: Array.isArray(gameState.activeUpgradeIds) ? [...gameState.activeUpgradeIds] : [],
+    defeatRuleIds: (!isVictory && !gameState.isMapMode && (gameState.isBossStage || gameState.currentMapNodeType === 'hard'))
+      ? (gameState.bossActiveRules || []).map((r) => r?.id).filter(Boolean)
+      : [],
     cumulative: {
       totalGoals: gameState.runTotalGoals || 0,
       totalMoveCards: gameState.runTotalMoveCards || 0,
       totalHpHealed: gameState.runTotalHpHealed || 0,
+      totalDamageTaken: gameState.runTotalDamageTaken || 0,
       totalUnderPar: gameState.runTotalUnderPar || 0,
       totalEvents: gameState.runTotalEvents || 0,
       totalShopCr: gameState.runTotalShopCr || 0,
@@ -531,6 +558,7 @@ function acquireSkill(skill, onDone = null) {
     recordEncounter({ skillIds: [skCopy.id] });
     applySkillImmediateOnGain(skCopy);
     flashSkillHUD(skCopy.id);
+    playSkillAcquireSound();
     onDone?.(true, skCopy);
   } else {
     recordEncounter({ skillIds: [skCopy.id] });
@@ -923,6 +951,9 @@ function clearStageTimers(options = {}) {
   document.body.classList.remove('shake', 'boss-spawn-shake', 'lite');
   $('overlay')?.classList.remove('boss-spawn-flash', 'hard-entry-flash', 'boss-entry-flash', 'lite');
   document.querySelector('#boss-hud .boss-spawn-card')?.classList.remove('boss-spawn-pulse');
+  if (!preserveClearEffects) {
+    $('boss-hud')?.classList.remove('boss-hud-fadeout');
+  }
   boardGroup.position.set(0, 0, 0);
   setDisp('clear-screen', 'none');
 }
@@ -956,6 +987,7 @@ async function runStageClearSequence() {
   syncSupplyCapsulesFromState([]);
   if (gameState.isBossStage) {
     clearBoardMeshes();
+    $('boss-hud')?.classList.add('boss-hud-fadeout');
   }
   gameState.currentPhase = PHASE.ANIMATING;
   if ($('pass-btn')) $('pass-btn').disabled = true;
@@ -985,7 +1017,8 @@ function showStageClear() {
   updateMulliganUI();
   showEuclidMessage('battle_clear', 'JOY', {}, { layout: 'battle', duration: 0 });
   if (!gameState.isTutorialMode && !gameState.isBossStage) {
-    stopBgm(500);
+    // 非ボスステージクリア時は停止せず map.ogg へ 2400ms でクロスフェード
+    playBgm('map', { fadeMs: 2400 });
   }
   if (!gameState.isBossStage) {
     playStageClearFanfare();
@@ -1282,7 +1315,7 @@ function showStageClear() {
           completeCurrentMapNodeAndReturn();
         }
       });
-      playBgm('map', { fadeMs: 1200 });
+      playBgm('map', { fadeMs: 2400 });
     } else {
       const nonBossStages = STAGE_DATA.filter(s => s.nodeType === 'normal' || s.nodeType === 'hard');
       const curPos = nonBossStages.findIndex(s => s.id === gameState.currentStageIdx);
@@ -1711,6 +1744,7 @@ function startNewRunFromBriefing(config) {
   gameState.runTotalGoals = 0;
   gameState.runTotalMoveCards = 0;
   gameState.runTotalHpHealed = 0;
+  gameState.runTotalDamageTaken = 0;
   gameState.runTotalUnderPar = 0;
   gameState.runTotalEvents = 0;
   gameState.runTotalShopCr = 0;
@@ -2552,6 +2586,9 @@ function loadStage(stageIdx, isRetry = false, options = {}) {
       ...(gameState.handCards || []).map(m => m.userData?.id),
     ],
   });
+  if (!isRetry && (gameState.isBossStage || gameState.currentMapNodeType === 'hard') && (gameState.bossActiveRules || []).length > 0) {
+    recordRuleEncounterStats((gameState.bossActiveRules || []).map(r => r.id));
+  }
   refreshAllHandCardVisuals();
   updateCardPositions();
   checkBackupPowerTrigger(startLogs);
@@ -2568,8 +2605,16 @@ function loadStage(stageIdx, isRetry = false, options = {}) {
     }, 2150);
     showEuclidMessage('battle_boss_enter', 'ALERT', {}, { layout: 'battle', duration: 0 });
   } else {
-    // ノーマル・ハードノードはマップBGMを継続再生する（途中再開時も確実に再生）
-    playBgm('map');
+    if (!gameState.isTutorialMode && gameState.currentMapNodeType === 'hard') {
+      // ハードノード戦闘開始時は map.ogg をフェードアウトしつつ battle_hard.ogg をフェードなしで再生
+      playBgm('battle_hard', { fadeOutMs: 500, fadeInMs: 0 });
+    } else if (!gameState.isTutorialMode) {
+      // ノーマルノード戦闘時はマップBGMから小節開始を合わせてクロスフェード切替
+      playBgm('battle_normal', { fadeMs: 2400 });
+    } else {
+      // チュートリアル等はマップBGMを継続再生する
+      playBgm('map');
+    }
     if (gameState.currentMapNodeType === 'hard') {
       triggerHardNodeEntryFlash();
       scheduleStageTimer(() => {
@@ -4124,6 +4169,7 @@ function updateBossHUD() {
   const hardListEl = $('hard-rule-badge-list');
   if (!hud) return;
   if (!gameState.isBossStage) {
+    hud.classList.remove('boss-hud-fadeout');
     hud.style.display = 'none';
     if (hardHud && hardListEl) {
       const isHardWithRules =
@@ -4139,7 +4185,7 @@ function updateBossHUD() {
           const rankStr = r['危険度ランク'] || '低';
           const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
           const hex = dc?.badgeHex || '#fbbf24';
-          const multText = dc ? `ハードXP倍率 ×${dc.hardMultiplier.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}` : '';
+          const multText = dc ? `ハードXP倍率 ×${formatXpMultiplier(dc.hardMultiplier)}` : '';
           const tipTitle = `${ruleName}（危険度：${rankStr}）`;
           const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
           return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
@@ -4178,7 +4224,7 @@ function updateBossHUD() {
       const rankStr = r['危険度ランク'] || '低';
       const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
       const hex = dc?.badgeHex || '#c084fc';
-      const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+      const multText = dc ? `XP倍率 ×${formatXpMultiplier(dc.bossMultiplier)}` : '';
       const tipTitle = `${ruleName}（危険度：${rankStr}）`;
       const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
       return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
@@ -4445,6 +4491,7 @@ bindUiOverlayHooks({
   revertSkillOnLoss,
   applySkillImmediateOnGain,
   onEncounter: recordEncounter,
+  onPick: recordPick,
   onHudSync: (channel) => debugBridge?.notifyHudSync?.(channel),
   canOverrideMulliganRule: () => Boolean(debugBridge?.canOverrideMulliganRule?.()),
   getCardPool: () => getAvailableCardPool(
@@ -4522,6 +4569,7 @@ bindMapScreenHooks({
   persistCurrentRunSnapshot,
   applySkillImmediateOnGain,
   onEncounter: recordEncounter,
+  onPick: recordPick,
 });
 
 // 開発サーバー（npm run dev）時のみデバッグツールを読み込み、配布ビルド（npm run build）からは除外する

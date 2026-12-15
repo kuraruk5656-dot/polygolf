@@ -6,9 +6,13 @@ import {
   BOSS_SPECIAL_RULES_POOL,
   CARD_MASTER,
   DANGER_RANK_CONFIG,
+  DIFFICULTY_MASTER,
   SKILL_MASTER,
   getCardById,
   getDifficultyConfig,
+  getSkillById,
+  getSupportCostPt,
+  getSupportUpgradeById,
 } from './masters.js';
 import {
   buildUnlockedRewardItems,
@@ -97,6 +101,7 @@ let cachedArchiveProfile = null;
 let activeCodexTab = 'skills';
 let activeCodexFilter = 'all';
 let cachedCodexProfile = null;
+let isCodexPickOverlayVisible = false;
 let activeAnimToken = 0;
 let skipResultAnimRequested = false;
 let lastResultPayload = null;
@@ -196,11 +201,25 @@ function ensureMetaResultListeners() {
   if (profileBackBtn) {
     profileBackBtn.onclick = () => {
       playSelectSound();
+      const detailModal = $('profile-history-detail-modal');
+      if (detailModal) detailModal.style.display = 'none';
       const screen = $('profile-screen');
       if (screen) screen.style.display = 'none';
       archiveHooks.onBackToHome();
     };
   }
+
+  const historyDetailModal = $('profile-history-detail-modal');
+  $('profile-history-detail-close-btn')?.addEventListener('click', () => {
+    playClickSound();
+    if (historyDetailModal) historyDetailModal.style.display = 'none';
+  });
+  historyDetailModal?.addEventListener('click', (e) => {
+    if (e.target === historyDetailModal) {
+      playClickSound();
+      historyDetailModal.style.display = 'none';
+    }
+  });
 
   const closeResultAndGoHome = () => {
     playSelectSound();
@@ -471,6 +490,61 @@ function buildCodexSkillElement(sk) {
   return el;
 }
 
+/**
+ * 表示中の全スキル／カードパネルのピック数オーバーレイ表示状態を同期する
+ */
+function syncCodexPickOverlayState() {
+  const wrap = $('codex-content-wrap');
+  if (!wrap) return;
+  wrap.querySelectorAll('.codex-pickable').forEach((cardEl) => {
+    cardEl.classList.toggle('is-pick-open', isCodexPickOverlayVisible);
+    cardEl.setAttribute('aria-pressed', String(isCodexPickOverlayVisible));
+    const overlayEl = cardEl.querySelector('.codex-pick-overlay');
+    if (overlayEl) {
+      overlayEl.setAttribute('aria-hidden', String(!isCodexPickOverlayVisible));
+    }
+  });
+}
+
+/**
+ * アーカイブのスキル／カードパネルに合計ピック数オーバーレイの全体トグルを付与する
+ */
+function attachCodexPickOverlay(el, pickCount) {
+  const safeCount = Math.max(0, Math.floor(Number(pickCount) || 0));
+  el.classList.add('codex-pickable');
+  if (isCodexPickOverlayVisible) {
+    el.classList.add('is-pick-open');
+  }
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-pressed', String(isCodexPickOverlayVisible));
+
+  const overlay = document.createElement('div');
+  overlay.className = 'codex-pick-overlay';
+  overlay.setAttribute('aria-hidden', String(!isCodexPickOverlayVisible));
+  overlay.innerHTML = `
+    <div class="codex-pick-overlay-label">合計ピック数</div>
+    <div class="codex-pick-overlay-count">${safeCount}<span>回</span></div>
+    <div class="codex-pick-overlay-sub">選択肢 ＋ ショップ購入</div>
+  `;
+  el.appendChild(overlay);
+
+  const toggleAllOverlays = () => {
+    playClickSound();
+    isCodexPickOverlayVisible = !isCodexPickOverlayVisible;
+    syncCodexPickOverlayState();
+  };
+
+  el.addEventListener('click', toggleAllOverlays);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleAllOverlays();
+    }
+  });
+  return el;
+}
+
 function buildCodexLockedCardElement(noLabel, subText, tagText = 'LOCKED') {
   const el = document.createElement('div');
   el.className = 'codex-locked-card';
@@ -493,6 +567,10 @@ function renderCodexContent(profile) {
   const encSkillSet = new Set((prof.encounteredSkillIds || []).map(Number));
   const encCardSet = new Set((prof.encounteredCardIds || []).map(Number));
   const encRuleSet = new Set(prof.encounteredRuleIds || []);
+  const skillPickCounts = prof.stats?.skillPickCounts || {};
+  const cardPickCounts = prof.stats?.cardPickCounts || {};
+  const ruleEncounterCounts = prof.stats?.ruleEncounterCounts || {};
+  const ruleDefeatCounts = prof.stats?.ruleDefeatCounts || {};
 
   const totalSkills = SKILL_MASTER.length;
   const totalCards = CARD_MASTER.length;
@@ -577,7 +655,9 @@ function renderCodexContent(profile) {
     } else {
       list.forEach((sk) => {
         if (encSkillSet.has(sk.id)) {
-          grid.appendChild(buildCodexSkillElement(sk));
+          const skEl = buildCodexSkillElement(sk);
+          attachCodexPickOverlay(skEl, skillPickCounts[String(sk.id)] || 0);
+          grid.appendChild(skEl);
         } else {
           grid.appendChild(buildCodexLockedCardElement(
             `NO.${String(sk.id).padStart(2, '0')}`,
@@ -601,7 +681,9 @@ function renderCodexContent(profile) {
     } else {
       list.forEach((card) => {
         if (encCardSet.has(card.id)) {
-          grid.appendChild(createModalCardElement(card, false));
+          const cardEl = createModalCardElement(card, false);
+          attachCodexPickOverlay(cardEl, cardPickCounts[String(card.id)] || 0);
+          grid.appendChild(cardEl);
         } else {
           const rar = getRarityLabel(card['レアリティ']);
           grid.appendChild(buildCodexLockedCardElement(
@@ -638,6 +720,11 @@ function renderCodexContent(profile) {
         const row = document.createElement('div');
         row.className = `codex-rule-row ${encountered ? 'is-encountered' : 'is-locked'}`;
         if (encountered) {
+          const encCount = Math.max(0, Math.floor(Number(ruleEncounterCounts[r.id]) || 0));
+          const defeatCount = Math.max(0, Math.floor(Number(ruleDefeatCounts[r.id]) || 0));
+          const defeatRateText = encCount > 0
+            ? `${Math.min(100, (defeatCount / encCount) * 100).toFixed(1)}%`
+            : '0.0%';
           row.innerHTML = `
             <div class="codex-rule-accent" style="background:${hex};box-shadow:0 0 12px ${hex}"></div>
             <div class="codex-rule-body">
@@ -651,6 +738,11 @@ function renderCodexContent(profile) {
               </div>
               <div class="codex-rule-desc">${r['説明文']}</div>
               ${statusNames.length ? `<div style="font-size:.76rem;color:#fda4af;margin-top:2px">混入状態異常: ${Array.from(new Set(statusNames)).join('・')}</div>` : ''}
+              <div class="codex-rule-stats">
+                <span class="codex-rule-stat-chip">敗北数: <strong style="color:#fda4af">${defeatCount}</strong></span>
+                <span class="codex-rule-stat-chip">遭遇数: <strong>${encCount}</strong></span>
+                <span class="codex-rule-stat-chip">敗北率: <strong style="color:#fde047">${defeatRateText}</strong></span>
+              </div>
             </div>
           `;
         } else {
@@ -682,6 +774,7 @@ function renderCodexContent(profile) {
  */
 export function openCodexScreen(profileOverride = null) {
   ensureMetaResultListeners();
+  isCodexPickOverlayVisible = false;
   cachedCodexProfile = profileOverride || archiveHooks.getProfile();
   renderCodexContent(cachedCodexProfile);
 
@@ -696,14 +789,278 @@ export function openCodexScreen(profileOverride = null) {
 }
 
 /**
+ * 難易度別クリア数ヒストグラムと連続クリア回数のHTMLを生成する
+ */
+function buildProfileDifficultyPanelHtml(profile, diffCap) {
+  const st = profile?.stats || {};
+  const clearedMap = st.clearedByDifficulty || {};
+  const curStreakMap = st.currentStreakByDifficulty || {};
+  const maxStreakMap = st.maxStreakByDifficulty || {};
+
+  const rows = DIFFICULTY_MASTER
+    .filter((d) => Number(d.difficulty) >= 1)
+    .sort((a, b) => a.difficulty - b.difficulty)
+    .map((cfg) => {
+      const key = String(cfg.difficulty);
+      const count = Math.max(0, Math.floor(Number(clearedMap[key]) || 0));
+      const curStreak = Math.max(0, Math.floor(Number(curStreakMap[key]) || 0));
+      const maxStreak = Math.max(curStreak, Math.floor(Number(maxStreakMap[key]) || 0));
+      return {
+        difficulty: cfg.difficulty,
+        code: cfg.code || `SEC-${key.padStart(2, '0')}`,
+        envRuleName: cfg.envRuleName || '',
+        count,
+        curStreak,
+        maxStreak,
+        isLocked: cfg.difficulty > diffCap,
+      };
+    });
+
+  const maxCount = Math.max(0, ...rows.map((r) => r.count));
+  const totalTrackedClears = rows.reduce((sum, r) => sum + r.count, 0);
+  const peakRows = maxCount > 0 ? rows.filter((r) => r.count === maxCount) : [];
+  const peakLabel = peakRows.length > 0 ? peakRows.map((r) => r.code).join(' / ') : '未達成';
+  const bestStreakAll = Math.max(0, ...rows.map((r) => r.maxStreak));
+  const activeStreaks = rows.filter((r) => r.curStreak > 0);
+  const activeStreakLabel = activeStreaks.length > 0
+    ? activeStreaks.map((r) => `${r.code}(${r.curStreak})`).join(' / ')
+    : 'なし';
+
+  const colsHtml = rows.map((r) => {
+    const heightPct = r.count === 0 ? 0 : Math.max(8, Math.round((r.count / maxCount) * 100));
+    const isPeak = maxCount > 0 && r.count === maxCount;
+    const colClasses = [
+      'profile-diff-col',
+      r.count > 0 ? 'is-cleared' : '',
+      r.curStreak > 0 ? 'is-streaking' : '',
+      r.isLocked ? 'is-locked' : '',
+    ].filter(Boolean).join(' ');
+    const barClasses = [
+      'profile-diff-bar',
+      r.count === 0 ? 'is-zero' : '',
+      isPeak ? 'is-peak' : '',
+    ].filter(Boolean).join(' ');
+    const titleText = `${r.code}（${r.envRuleName}）: クリア ${r.count}回 / 連続 ${r.curStreak}回 / 最高連続 ${r.maxStreak}回`;
+    return `
+      <div class="${colClasses}" title="${titleText}">
+        <div class="profile-diff-count ${r.count === 0 ? 'is-zero' : ''}">${r.count}</div>
+        <div class="profile-diff-bar-track">
+          <div class="${barClasses}" style="height:${heightPct}%"></div>
+        </div>
+        <div class="profile-diff-code">${r.code}</div>
+        <div class="profile-diff-streaks">
+          <div class="profile-diff-streak-row ${r.curStreak > 0 ? 'is-active' : ''}">
+            <span>連続</span><strong>${r.curStreak}</strong>
+          </div>
+          <div class="profile-diff-streak-row ${r.maxStreak > 0 ? 'is-best' : ''}">
+            <span>最高</span><strong>${r.maxStreak}</strong>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="profile-diff-summary">
+      <div class="home-stat-chip"><span class="profile-stat-label">難易度別クリア計:</span><strong>${totalTrackedClears}</strong></div>
+      <div class="home-stat-chip"><span class="profile-stat-label">最多クリア帯:</span><strong>${peakLabel}</strong></div>
+      <div class="home-stat-chip"><span class="profile-stat-label">最長連続クリア:</span><strong>${bestStreakAll} 回</strong></div>
+      <div class="home-stat-chip"><span class="profile-stat-label">連続クリア継続中:</span><strong>${activeStreakLabel}</strong></div>
+    </div>
+    <div class="profile-diff-histogram" role="img" aria-label="難易度別クリア回数ヒストグラムと連続クリア回数">
+      ${colsHtml}
+    </div>
+  `;
+}
+
+/**
+ * ID配列を ID 別に集計して昇順配列 [[id, count], ...] を返す
+ */
+function groupIdsWithCount(ids) {
+  const counts = new Map();
+  for (const rawId of ids || []) {
+    const id = Number(rawId);
+    if (!Number.isFinite(id)) continue;
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return Array.from(counts.entries()).sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * カード・スキル要素に必要時のみ複数枚バッジを付与するラッパーを作成する
+ */
+function wrapDetailCardWithCount(element, count) {
+  const wrap = document.createElement('div');
+  wrap.className = 'profile-detail-card-wrap';
+  wrap.appendChild(element);
+  if (count > 1) {
+    const badge = document.createElement('span');
+    badge.className = 'profile-detail-count-badge';
+    badge.textContent = `×${count}`;
+    wrap.appendChild(badge);
+  }
+  return wrap;
+}
+
+/**
+ * 依頼遂行履歴1件の「詳細」モーダル（装備スキル・デッキ内容・支援アップグレード）を開く
+ */
+function openRunHistoryDetailModal(rec) {
+  ensureMetaResultListeners();
+  const modal = $('profile-history-detail-modal');
+  const titleEl = $('profile-history-detail-title');
+  const subEl = $('profile-history-detail-sub');
+  const bodyEl = $('profile-history-detail-body');
+  if (!modal || !bodyEl) return;
+
+  const diffCfg = getDifficultyConfig(rec?.difficulty ?? 1);
+  const diffCode = diffCfg?.code || `SEC-${rec?.difficulty ?? 1}`;
+  const statusLabel = rec?.isCleared ? '制圧完了' : '作戦失敗';
+  const contractLabel = rec?.contractTitle || (rec?.difficulty === 0 ? '解析シミュレーター演習' : '深層ネットワーク作戦');
+  const dateStr = rec?.timestamp
+    ? new Date(rec.timestamp).toLocaleString('ja-JP', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    : '--/-- --:--';
+
+  if (titleEl) {
+    titleEl.textContent = `[${statusLabel}] ${diffCode} // ${contractLabel}`;
+    titleEl.style.color = rec?.isCleared ? '#34d399' : '#fb7185';
+  }
+  if (subEl) {
+    subEl.textContent = `到達階層: ${rec?.reachedFloor || 1} / ${rec?.totalFloors || 12} F ・ 獲得XP: +${rec?.earnedXp || 0} XP ・ 日時: ${dateStr}`;
+  }
+
+  bodyEl.innerHTML = '';
+
+  const hasSnapshot = Array.isArray(rec?.ownedSkillIds)
+    || Array.isArray(rec?.deckCardIds)
+    || Array.isArray(rec?.activeUpgradeIds);
+
+  if (!hasSnapshot) {
+    const legacyNote = document.createElement('div');
+    legacyNote.className = 'briefing-note';
+    legacyNote.textContent = 'この履歴は詳細データ記録機能追加前のセーブデータのため、装備スキル・デッキ内容・支援アップグレードの情報が保存されていません。';
+    bodyEl.appendChild(legacyNote);
+    modal.style.display = 'flex';
+    return;
+  }
+
+  // 1. 支援アップグレード
+  const upgradeIds = Array.isArray(rec.activeUpgradeIds) ? rec.activeUpgradeIds : [];
+  const resolvedUpgrades = upgradeIds.map((id) => getSupportUpgradeById(id)).filter(Boolean);
+  const totalUpgradeCost = resolvedUpgrades.reduce((sum, up) => sum + getSupportCostPt(up), 0);
+  const upgradeSec = document.createElement('section');
+  upgradeSec.className = 'briefing-panel';
+  upgradeSec.innerHTML = `<h3 class="briefing-sec-title">支援アップグレード（${resolvedUpgrades.length}種 / 合計 ${totalUpgradeCost} pt）</h3>`;
+  if (resolvedUpgrades.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'briefing-note';
+    empty.textContent = '支援アップグレードは装備されていませんでした。';
+    upgradeSec.appendChild(empty);
+  } else {
+    const upGrid = document.createElement('div');
+    upGrid.className = 'profile-detail-upgrade-grid';
+    resolvedUpgrades.forEach((up) => {
+      const card = document.createElement('div');
+      card.className = 'profile-detail-upgrade-card';
+      card.innerHTML = `
+        <div>
+          <div class="profile-detail-upgrade-name">${up['アップグレード名']}</div>
+          <div class="profile-detail-upgrade-desc">${up['説明文'] || ''}</div>
+        </div>
+        <span class="briefing-mini-badge" style="border-color:rgba(250,204,21,.5);color:#fde047;flex-shrink:0">${getSupportCostPt(up)} pt</span>
+      `;
+      upGrid.appendChild(card);
+    });
+    upgradeSec.appendChild(upGrid);
+  }
+  bodyEl.appendChild(upgradeSec);
+
+  // 2. 装備スキル
+  const skillIds = Array.isArray(rec.ownedSkillIds) ? rec.ownedSkillIds : [];
+  const groupedSkills = groupIdsWithCount(skillIds)
+    .map(([id, count]) => ({ skill: getSkillById(id), count }))
+    .filter((entry) => Boolean(entry.skill));
+  const totalSkillCount = groupedSkills.reduce((sum, e) => sum + e.count, 0);
+  const skillSec = document.createElement('section');
+  skillSec.className = 'briefing-panel';
+  skillSec.innerHTML = `<h3 class="briefing-sec-title">装備スキル（計 ${totalSkillCount}個）</h3>`;
+  if (groupedSkills.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'briefing-note';
+    empty.textContent = '装備スキルはありませんでした。';
+    skillSec.appendChild(empty);
+  } else {
+    const skillGrid = document.createElement('div');
+    skillGrid.className = 'codex-grid';
+    groupedSkills.forEach(({ skill, count }) => {
+      skillGrid.appendChild(wrapDetailCardWithCount(buildCodexSkillElement(skill), count));
+    });
+    skillSec.appendChild(skillGrid);
+  }
+  bodyEl.appendChild(skillSec);
+
+  // 3. デッキ内容
+  const deckCardIds = Array.isArray(rec.deckCardIds) ? rec.deckCardIds : [];
+  const groupedCards = groupIdsWithCount(deckCardIds)
+    .map(([id, count]) => ({ card: getCardById(id), count }))
+    .filter((entry) => Boolean(entry.card));
+  const totalCardCount = groupedCards.reduce((sum, e) => sum + e.count, 0);
+  const deckSec = document.createElement('section');
+  deckSec.className = 'briefing-panel';
+  deckSec.innerHTML = `<h3 class="briefing-sec-title">デッキ内容（全 ${totalCardCount}枚 / ${groupedCards.length}種）</h3>`;
+  if (groupedCards.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'briefing-note';
+    empty.textContent = 'デッキにカードがありませんでした。';
+    deckSec.appendChild(empty);
+  } else {
+    const deckGrid = document.createElement('div');
+    deckGrid.className = 'codex-grid';
+    groupedCards.forEach(({ card, count }) => {
+      deckGrid.appendChild(wrapDetailCardWithCount(createModalCardElement(card, false), count));
+    });
+    deckSec.appendChild(deckGrid);
+  }
+  bodyEl.appendChild(deckSec);
+
+  bodyEl.scrollTop = 0;
+  modal.style.display = 'flex';
+}
+
+/**
  * プロフィール・依頼遂行履歴画面を開いて描画する（背面ホログラム地球儀は透過維持）
  */
 export function openProfileScreen(profileOverride = null) {
   ensureMetaResultListeners();
+  const detailModal = $('profile-history-detail-modal');
+  if (detailModal) detailModal.style.display = 'none';
+
   const profile = profileOverride || archiveHooks.getProfile() || loadProfileFromStorage();
   const rankInfo = getProfileRankInfo(profile);
   const st = profile?.stats || {};
   const diffCap = Math.max(7, Math.min(10, Number(profile?.difficultyCap) || 7));
+
+  const totalRuns = Math.max(0, Number(st.totalRuns) || 0);
+  const clearCount = Math.max(0, Number(profile?.clearCount) || 0);
+  const totalGoals = Math.max(0, Number(st.totalGoals) || 0);
+  const totalCardsPlayed = Math.max(0, Number(st.totalCardsPlayed) || 0);
+  const totalDamageTaken = Math.max(0, Number(st.totalDamageTaken) || 0);
+
+  const goalsPerCardText = totalCardsPlayed > 0
+    ? (totalGoals / totalCardsPlayed).toFixed(2)
+    : '0.00';
+  const clearRateText = totalRuns > 0
+    ? `${Math.min(100, (clearCount / totalRuns) * 100).toFixed(1)}%`
+    : '0.0%';
+  const avgDamagePerRunText = totalRuns > 0
+    ? (totalDamageTaken / totalRuns).toFixed(1)
+    : '0.0';
 
   const statsPanel = $('profile-stats-panel');
   if (statsPanel) {
@@ -722,20 +1079,25 @@ export function openProfileScreen(profileOverride = null) {
         </div>
       </div>
       <div class="profile-stats-grid">
-        <div class="home-stat-chip">総出撃回数: <strong>${st.totalRuns || 0}</strong></div>
-        <div class="home-stat-chip">依頼クリア数: <strong>${profile?.clearCount || 0}</strong></div>
-        <div class="home-stat-chip">最高クリア難易度: <strong>${st.maxClearedDifficulty ? `SEC-${String(st.maxClearedDifficulty).padStart(2, '0')}` : '未達成'}</strong></div>
-        <div class="home-stat-chip">最高到達階層: <strong>${profile?.bestFloor || 1} F</strong></div>
-        <div class="home-stat-chip">総ステージ突破: <strong>${st.totalStagesCleared || 0}</strong></div>
-        <div class="home-stat-chip">ノーUNDO突破: <strong>${st.noUndoStageClears || 0}</strong></div>
-        <div class="home-stat-chip">累計ゴール数: <strong>${st.totalGoals || 0}</strong></div>
-        <div class="home-stat-chip">累計カード使用: <strong>${st.totalCardsPlayed || 0}</strong></div>
-        <div class="home-stat-chip">累計移動使用: <strong>${st.totalMoveCards || 0}</strong></div>
-        <div class="home-stat-chip">規定未満クリア: <strong>${st.totalUnderPar || 0}</strong></div>
-        <div class="home-stat-chip">実績解除数: <strong>${(profile?.unlockedAchievements || []).length} / ${ACHIEVEMENT_MASTER.length}</strong></div>
-        <div class="home-stat-chip">オーバーキャップ: <strong>${profile?.rankOvercapUnlocked ? '解放済み (上限999)' : '未解放'}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">総出撃回数</span><strong>${totalRuns}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア数</span><strong>${clearCount}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア率</span><strong>${clearRateText}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">最高クリア難易度</span><strong>${st.maxClearedDifficulty ? `SEC-${String(st.maxClearedDifficulty).padStart(2, '0')}` : '未達成'}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">最高到達階層</span><strong>${profile?.bestFloor || 1} F</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">総ステージ突破</span><strong>${st.totalStagesCleared || 0}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">ノーUNDO突破</span><strong>${st.noUndoStageClears || 0}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">累計ゴール数</span><strong>${totalGoals}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">累計カード使用</span><strong>${totalCardsPlayed}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">ゴール数/使用カード枚数</span><strong>${goalsPerCardText}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">規定未満クリア</span><strong>${st.totalUnderPar || 0}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">平均被ダメージ（依頼毎）</span><strong>${avgDamagePerRunText}</strong></div>
       </div>
     `;
+  }
+
+  const diffPanel = $('profile-difficulty-panel');
+  if (diffPanel) {
+    diffPanel.innerHTML = buildProfileDifficultyPanelHtml(profile, diffCap);
   }
 
   const historyEl = $('profile-history-list');
@@ -762,8 +1124,13 @@ export function openProfileScreen(profileOverride = null) {
             <span>踏破: <strong>${rec.reachedFloor || 1}/${rec.totalFloors || 12}F</strong></span>
             <span style="color:#fde047;font-weight:900">+${rec.earnedXp || 0} XP</span>
             <span style="color:#94a3b8;font-size:.76rem">${dateStr}</span>
+            <button type="button" class="btn profile-history-detail-btn">詳細</button>
           </div>
         `;
+        row.querySelector('.profile-history-detail-btn')?.addEventListener('click', () => {
+          playSelectSound();
+          openRunHistoryDetailModal(rec);
+        });
         historyEl.appendChild(row);
       });
     }

@@ -6,7 +6,9 @@ import {
   playSelectSound,
   playErrorSound,
   playBgm,
+  preloadBgm,
   playCreditCountUpSound,
+  playSkillAcquireSound,
 } from './audio.js';
 import { MapCore } from './map-core.js';
 import {
@@ -29,6 +31,7 @@ import {
   BOSS_SPECIAL_RULES_POOL,
   getCardById,
   isStatusCard,
+  formatXpMultiplier,
 } from './masters.js';
 import {
   selectStageIdForNode,
@@ -98,6 +101,7 @@ const mapHooks = {
   onMapNodeCompleted: () => {},
   persistCurrentRunSnapshot: () => {},
   onEncounter: () => {},
+  onPick: () => {},
 };
 
 export function bindMapScreenHooks(hooks) {
@@ -603,6 +607,8 @@ export function setBattleHudVisible(visible) {
 
 export function showMapScreen(instantScroll = false) {
   playBgm('map');
+  preloadBgm('battle_normal');
+  preloadBgm('battle_hard');
   gameState.isMapMode = true;
   gameState.isBossStage = false;
   gameState.activeShopState = null;
@@ -809,7 +815,7 @@ export function renderMapScreen() {
       const rankStr = rule['危険度ランク'] || '低';
       const dc = DANGER_RANK_CONFIG.find((d) => d.rank === rankStr);
       const hex = dc?.badgeHex || '#fbbf24';
-      const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+      const multText = dc ? `XP倍率 ×${formatXpMultiplier(dc.bossMultiplier)}` : '';
       const tipTitle = `${rule['ルール名']}（危険度：${rankStr}）`;
       const tipDesc = `${rule['説明文']}${multText ? `\n[${multText}]` : ''}`;
       const chip = document.createElement('span');
@@ -998,6 +1004,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         gameState.playerCredits -= item.price;
         recordShopCrSpent(item.price);
         gameState.persistentDeck.push(createDeckEntry(card.id, false));
+        mapHooks.onPick?.({ cardIds: [card.id] });
         item.sold = true;
         setShopStatusMessage(`カード「${card['カード名']}」をデッキに加えました（-${item.price} C）`);
         triggerCardAcquireOrb(cardEl, card);
@@ -1066,6 +1073,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
           gameState.playerCredits -= item.price;
           recordShopCrSpent(item.price);
           gameState.ownedSkills.push(skCopy);
+          mapHooks.onPick?.({ skillIds: [skCopy.id] });
           mapHooks.applySkillImmediateOnGain(skCopy, true);
           updateHPUI();
           item.sold = true;
@@ -1073,6 +1081,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
           triggerSkillAcquireOrb(cardEl, skCopy, () => {
             updateSkillHUD();
             flashSkillHUD(skCopy.id);
+            playSkillAcquireSound();
           });
           renderShopScreen({ skipCredits: true, skipSkillHud: true });
           playCreditCountUpSound();
@@ -1084,6 +1093,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
               const prevCr = gameState.playerCredits;
               gameState.playerCredits -= item.price;
               recordShopCrSpent(item.price);
+              mapHooks.onPick?.({ skillIds: [skCopy.id] });
               item.sold = true;
               updateHPUI();
               setShopStatusMessage(`スキル「${skCopy['スキル名']}」に入れ替えました（-${item.price} C）`);
@@ -1386,7 +1396,6 @@ export function renderRestScreen() {
         playSE('normal_10');
         openSkillRemoveModal(removedSk => {
           if (removedSk) {
-            playSE('rest_select');
             gameState.activeRestState.used = true;
             gameState.activeRestState.chosenId = 'skill_remove';
             setRestStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました。「マップへ戻る」で次へ進めます`);
@@ -1417,7 +1426,6 @@ export function renderRestScreen() {
             renderRestScreen();
           },
           onRemoved: cardData => {
-            playSE('rest_select');
             gameState.activeRestState.used = true;
             gameState.activeRestState.chosenId = 'card_remove';
             setRestStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました。「マップへ戻る」で次へ進めます`);
@@ -1445,11 +1453,8 @@ export function renderRestScreen() {
 }
 
 function openRestSkillDraftWithChoices(choices) {
-  const finishRestSkillDraft = (chosen) => {
+  const finishRestSkillDraft = () => {
     gameState.pendingRestSkillIds = null;
-    if (chosen) {
-      playSE('rest_select');
-    }
     if (isLeavingRest || gameState.isReturningToMap) return;
     isLeavingRest = true;
     setDisp('rest-screen', 'none');
@@ -1459,7 +1464,7 @@ function openRestSkillDraftWithChoices(choices) {
   };
 
   if (!Array.isArray(choices) || choices.length === 0) {
-    finishRestSkillDraft(null);
+    finishRestSkillDraft();
     return;
   }
 
@@ -1469,8 +1474,8 @@ function openRestSkillDraftWithChoices(choices) {
     choices,
     isSkippable: true,
     advanceRate: false,
-    onComplete: chosen => {
-      finishRestSkillDraft(chosen);
+    onComplete: () => {
+      finishRestSkillDraft();
     }
   });
 }
@@ -2213,7 +2218,9 @@ let isLeavingRest = false;
 const leaveRestScreen = () => {
   if (isLeavingRest || gameState.isReturningToMap) return;
   isLeavingRest = true;
-  playSE('normal_10');
+  if (gameState.activeRestState?.chosenId === 'restore') {
+    playSE('normal_10');
+  }
   setDisp('rest-screen', 'none');
   stopRestBackground();
   gameState.activeRestState = null;
@@ -2310,7 +2317,7 @@ export function updateMapPeekSummaryBar() {
         const rankStr = rule['危険度ランク'] || '低';
         const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
         const hex = dc?.badgeHex || '#fbbf24';
-        const multText = dc ? `XP倍率 ×${dc.bossMultiplier.toFixed(2)}` : '';
+        const multText = dc ? `XP倍率 ×${formatXpMultiplier(dc.bossMultiplier)}` : '';
         const tipTitle = `${rule['ルール名']}（危険度：${rankStr}）`;
         const tipDesc = `${rule['説明文']}${multText ? `\n[${multText}]` : ''}`;
         const chip = document.createElement('span');

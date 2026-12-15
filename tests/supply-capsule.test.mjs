@@ -434,8 +434,8 @@ test('9. プレイガイド記事・図解SVG・on_first_supply_capsule 初回�
 
   // 記事・SVG・トリガー定義の確認
   const catBattleArticles = PLAY_GUIDE_ARTICLES.filter(a => a.categoryId === 'cat_battle');
-  assert.equal(catBattleArticles.length, 7);
-  assert.equal(catBattleArticles[catBattleArticles.length - 1].id, 'guide_supply_capsule');
+  assert.equal(catBattleArticles.length, 9);
+  assert.equal(catBattleArticles[6].id, 'guide_supply_capsule');
   const art = PLAY_GUIDE_ARTICLES.find(a => a.id === 'guide_supply_capsule');
   assert.ok(art);
   assert.equal(art.title, '補給カプセル');
