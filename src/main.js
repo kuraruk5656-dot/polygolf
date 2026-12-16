@@ -78,6 +78,8 @@ import {
   closeSystemMenu,
   closeAllOverlays,
   handleEscapeOverlayClose,
+  playTurnWaveEffect,
+  stopTurnWaveEffect,
   hideKwTooltip,
   formatEffectHtml,
   openPileModal,
@@ -843,12 +845,15 @@ function announceTurn(turnNum) {
   if (gameState.isTutorialMode) return;
   playSubmarinePingSound();
   const maxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
+  const isOvertime = turnNum > maxTurns;
+  const isWarning = maxTurns - turnNum + 1 <= 3;
   const el = $('turn-announcement');
-  el.innerText = turnNum > maxTurns ? `Overtime ${turnNum}` : `Turn ${turnNum}`;
-  el.classList.toggle('turn-warning', maxTurns - turnNum + 1 <= 3);
-  $('turn-display').classList.toggle('turn-overtime', turnNum > maxTurns);
+  el.innerText = isOvertime ? `Overtime ${turnNum}` : `Turn ${turnNum}`;
+  el.classList.toggle('turn-warning', isWarning);
+  $('turn-display').classList.toggle('turn-overtime', isOvertime);
   el.classList.remove('hide');
   el.classList.add('show');
+  playTurnWaveEffect({ isWarning, isOvertime, isLite: gameState.renderQuality === 'lite' });
   scheduleStageTimer(() => {
     el.classList.remove('show');
     el.classList.add('hide');
@@ -965,6 +970,7 @@ function clearStageTimers(options = {}) {
   }
   clearAllTempEffects({ preserveClearEffects });
   stopAllLoopSE();
+  stopTurnWaveEffect();
   $('turn-announcement')?.classList.remove('show', 'hide');
   $('boss-warning-banner')?.classList.remove('show', 'hide', 'lite');
   if (activeClearDecodeRafId !== null && typeof cancelAnimationFrame === 'function') {

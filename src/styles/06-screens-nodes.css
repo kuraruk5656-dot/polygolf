@@ -205,7 +205,7 @@
 
 .shop-slot .pile-card,
 .shop-slot .skill-card {
-  flex: 1;
+  flex: 0 0 auto;
   cursor: pointer
 }
 

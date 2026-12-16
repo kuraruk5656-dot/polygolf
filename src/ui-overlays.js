@@ -3824,3 +3824,162 @@ bindPlayGuideModalListeners();
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', bindPlayGuideModalListeners, { once: true });
 }
+
+// ============================================================================
+// ターン開始時 背面ネオンサインカーブエフェクト
+// ============================================================================
+
+let activeTurnWaveRafId = null;
+
+/**
+ * ターン開始時の極細ネオンサインカーブエフェクトを停止・消去する
+ */
+export function stopTurnWaveEffect() {
+  if (activeTurnWaveRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(activeTurnWaveRafId);
+    activeTurnWaveRafId = null;
+  }
+  const canvas = $('turn-wave-canvas');
+  if (!canvas) return;
+  canvas.style.opacity = '0';
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+/**
+ * ターン開始時にフォント背面に極細ネオンのサインカーブを描画する
+ * うねる -> まっすぐになる -> 左右へ引っ張られて消える
+ * @param {{ isWarning?: boolean, isOvertime?: boolean, isLite?: boolean }} [options]
+ */
+export function playTurnWaveEffect({ isWarning = false, isOvertime = false, isLite = false } = {}) {
+  const canvas = $('turn-wave-canvas');
+  if (!canvas || typeof requestAnimationFrame !== 'function') return;
+  stopTurnWaveEffect();
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const dpr = isLite ? 1 : Math.min(2, window.devicePixelRatio || 1);
+  const cssW = Math.max(320, canvas.clientWidth || window.innerWidth || 1280);
+  const cssH = Math.max(120, canvas.clientHeight || 220);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.opacity = '1';
+
+  const coreColor = isWarning ? '#ffccd2' : '#e6ffff';
+  const mainColor = isWarning ? '#ff4757' : '#00d2d3';
+  const glowColor = isWarning ? '#c0392b' : '#0984e3';
+
+  const totalMs = 1350;
+  const startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  const drawWaveSegment = (xStart, xEnd, amp, freq, phase, lineWidth, alpha, strokeStyle, blurPx) => {
+    if (xEnd <= xStart || alpha <= 0.005) return;
+    const step = isLite ? 6 : 3;
+    const midY = cssH * 0.5;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (!isLite && blurPx > 0) {
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = blurPx;
+    }
+    ctx.beginPath();
+    for (let x = xStart; x <= xEnd; x += step) {
+      const nx = x / cssW;
+      const edgeEnv = Math.sin(Math.PI * Math.max(0, Math.min(1, nx)));
+      const y = midY + Math.sin(nx * freq * Math.PI * 2 + phase) * amp * Math.pow(edgeEnv, 0.45);
+      if (x === xStart) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    const endNx = xEnd / cssW;
+    const endEnv = Math.sin(Math.PI * Math.max(0, Math.min(1, endNx)));
+    const endY = midY + Math.sin(endNx * freq * Math.PI * 2 + phase) * amp * Math.pow(endEnv, 0.45);
+    ctx.lineTo(xEnd, endY);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // 通常時 / 警告時（残り3T以下）/ オーバータイム後 で波高・波長を切り替え
+  const baseMainAmp = isOvertime ? 96 : (isWarning ? 64 : 42);
+  const baseSubAmp = isOvertime ? 57 : (isWarning ? 38 : 24);
+  const mainFreq = isOvertime ? 9.2 : (isWarning ? 4.6 : 2.4);
+  const subFreq = isOvertime ? 12.4 : (isWarning ? 6.2 : 3.2);
+
+  const tick = (now) => {
+    const elapsed = Math.max(0, now - startMs);
+    const p = Math.min(1, elapsed / totalMs);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    // 1. 展開（0.00 -> 0.16）: 中央から左右へ広がる
+    const expandP = Math.min(1, p / 0.16);
+    const expandEase = 1 - Math.pow(1 - expandP, 3);
+
+    // 2. うねり -> まっすぐ（0.00 -> 0.63）: 0.30以降で振幅が0へ収束（約850msで直線化）
+    let ampRatio = 1;
+    if (p > 0.30) {
+      const straightP = Math.min(1, (p - 0.30) / 0.33);
+      ampRatio = Math.pow(1 - straightP, 2.3);
+    }
+    const mainAmp = baseMainAmp * ampRatio * (0.35 + 0.65 * expandEase);
+    const subAmp = baseSubAmp * ampRatio * (0.35 + 0.65 * expandEase);
+
+    // 3. 左右へ引っ張られて消える（0.63 -> 1.00、約850msから開始）
+    let splitGap = 0;
+    let fadeAlpha = 1;
+    let pullStretch = 1;
+    if (p > 0.63) {
+      const pullP = (p - 0.63) / 0.37;
+      const pullEase = Math.pow(pullP, 1.85);
+      splitGap = (cssW * 0.54) * pullEase;
+      pullStretch = 1 - pullEase * 0.55;
+      fadeAlpha = Math.max(0, 1 - Math.pow(pullP, 1.35));
+    } else if (p < 0.08) {
+      fadeAlpha = p / 0.08;
+    }
+
+    const halfW = (cssW * 0.5) * expandEase;
+    const leftStart = cssW * 0.5 - halfW;
+    const rightEnd = cssW * 0.5 + halfW;
+    const phase = (elapsed / 1000) * 9.5;
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (splitGap <= 1) {
+      // 1本の連続した極細ネオンサインカーブ（収束時は1本の直線になる）
+      if (!isLite && ampRatio > 0.02) {
+        drawWaveSegment(leftStart, rightEnd, subAmp, subFreq, -phase * 1.15 + 1.1, 0.75, 0.34 * fadeAlpha * ampRatio, glowColor, 8);
+      }
+      drawWaveSegment(leftStart, rightEnd, mainAmp, mainFreq, phase, 2.0 * pullStretch, 0.38 * fadeAlpha, mainColor, 14);
+      drawWaveSegment(leftStart, rightEnd, mainAmp, mainFreq, phase, 1.05 * pullStretch, 0.78 * fadeAlpha, coreColor, 6);
+    } else {
+      // 中央から左右両端へ引っ張られて消える左右セグメント
+      const leftEnd = Math.max(0, cssW * 0.5 - splitGap);
+      const rightStart = Math.min(cssW, cssW * 0.5 + splitGap);
+      const lineWMain = Math.max(0.45, 2.0 * pullStretch);
+      const lineWCore = Math.max(0.35, 1.05 * pullStretch);
+
+      drawWaveSegment(0, leftEnd, 0, 2.4, phase, lineWMain, 0.38 * fadeAlpha, mainColor, 14);
+      drawWaveSegment(0, leftEnd, 0, 2.4, phase, lineWCore, 0.78 * fadeAlpha, coreColor, 6);
+      drawWaveSegment(rightStart, cssW, 0, 2.4, phase, lineWMain, 0.38 * fadeAlpha, mainColor, 14);
+      drawWaveSegment(rightStart, cssW, 0, 2.4, phase, lineWCore, 0.78 * fadeAlpha, coreColor, 6);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+
+    if (p < 1) {
+      activeTurnWaveRafId = requestAnimationFrame(tick);
+    } else {
+      stopTurnWaveEffect();
+    }
+  };
+
+  activeTurnWaveRafId = requestAnimationFrame(tick);
+}

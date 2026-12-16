@@ -1729,7 +1729,7 @@
 .codex-locked-card {
   border-radius: 14px;
   padding: 14px 12px;
-  min-height: 228px;
+  height: 260px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -2653,14 +2653,14 @@
 .reward-opened-visual .pile-card,
 .reward-opened-visual .skill-card {
   width: 100%;
-  flex: 1;
+  flex: 0 0 auto;
   margin: 0;
 }
 
 .reward-rich-card {
   width: 100%;
-  flex: 1;
-  min-height: 205px;
+  flex: 0 0 auto;
+  height: 260px;
   padding: 12px;
   border-radius: 12px;
   box-sizing: border-box;
