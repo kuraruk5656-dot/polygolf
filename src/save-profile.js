@@ -98,11 +98,22 @@ const CUMULATIVE_STAT_MAP = {
   total_hp_healed: 'totalHpHealed',
   total_damage_taken: 'totalDamageTaken',
   total_under_par: 'totalUnderPar',
+  total_no_translate_clears: 'totalNoTranslateClears',
   total_run_clears: 'totalRunClears',
   total_events: 'totalEvents',
   total_shop_cr: 'totalShopCr',
   total_status_drawn: 'totalStatusDrawn',
 };
+
+/** 1依頼内カウンタ方式の実績キー一覧（中断セーブ復元時の0補完対象） */
+const RUN_TRICK_COUNTER_KEYS = [
+  'horizontal_only_goal_in_run',
+  'vertical_only_goal_in_run',
+  'rotate180_goal_in_run',
+  'ortho_mirror_goal_in_run',
+  'diag_mirror_goal_in_run',
+  'under_par>=3_in_run',
+];
 
 const DIFFICULTY_STAT_KEYS = DIFFICULTY_MASTER
   .filter((d) => Number(d.difficulty) >= 1)
@@ -165,6 +176,7 @@ function createDefaultStats() {
     totalHpHealed: 0,
     totalDamageTaken: 0,
     totalUnderPar: 0,
+    totalNoTranslateClears: 0,
     totalRunClears: 0,
     totalEvents: 0,
     totalShopCr: 0,
@@ -237,6 +249,7 @@ export const RUN_SAVE_STATE_KEYS = [
   'runTotalHpHealed',
   'runTotalDamageTaken',
   'runTotalUnderPar',
+  'runTotalNoTranslateClears',
   'runTotalEvents',
   'runTotalShopCr',
   'runTotalStatusDrawn',
@@ -518,10 +531,16 @@ export function isEntityUnlocked(kind, id, profile) {
   return false;
 }
 
-/** 'key>=N' / 'key<=N' / 'key' 形式の条件項を解析する */
+/** 'key>=N' / 'key<=N' / 'key' 形式の条件項を解析する（キー内に '>=3' 等を含む場合も末尾演算子で分割） */
 function parseConditionTerm(text) {
-  const m = String(text).trim().match(/^([A-Za-z0-9_]+)\s*(>=|<=)\s*(-?\d+(?:\.\d+)?)$/);
-  return m ? { key: m[1], op: m[2], value: Number(m[3]) } : { key: String(text).trim(), op: null, value: null };
+  const m = String(text).trim().match(/^(.+?)\s*(>=|<=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) {
+    // 'under_par>=3_in_run>=3' のようにキー内に演算子を含む場合は最後の演算子で分割する
+    const greedy = String(text).trim().match(/^(.+)\s*(>=|<=)\s*(-?\d+(?:\.\d+)?)$/);
+    const hit = greedy || m;
+    return { key: hit[1].trim(), op: hit[2], value: Number(hit[3]) };
+  }
+  return { key: String(text).trim(), op: null, value: null };
 }
 
 function compareValue(actual, term) {
@@ -544,16 +563,25 @@ export function countDiscoveredStatusCards(profile) {
 }
 
 /**
- * 実績1件の達成可否を判定する（ACHIEVEMENT_MASTER の conditionType / conditionParam 準拠）
+ * 実績1件の達成可否を判定する（ACHIEVEMENT_MASTER の conditionType / conditionParam / minDiff 準拠）
  * - clear_diff / rank_reach / clear_diff_and_rank：難易度・ランクの通算統計
  * - cumulative：CUMULATIVE_STAT_MAP の累計統計および discovered_all_status（状態異常発見数）
- * - battle_trick / run_trick：ラン結果で報告された trickRecords（max/min）
+ * - battle_trick / run_trick：runContext（該当ランの難易度・tricks）に基づき判定。
+ *   runContext が存在しない場合（プロフィールロード時の冪等再評価等）は未達成扱い（既解除IDは維持）。
  */
-export function isAchievementSatisfied(ach, profile) {
+export function isAchievementSatisfied(ach, profile, runContext = null) {
   const stats = profile?.stats || {};
   const rank = getProfileRankInfo(profile).rank;
   const terms = String(ach?.conditionParam ?? '').split('&').map(parseConditionTerm);
   if (terms.length === 0) return false;
+
+  if (ach?.conditionType === 'battle_trick' || ach?.conditionType === 'run_trick') {
+    if (!runContext || typeof runContext !== 'object') return false;
+    if (ach.minDiff !== undefined && ach.minDiff !== null) {
+      const runDiff = Number(runContext.difficulty ?? 0);
+      if (!Number.isFinite(runDiff) || runDiff < Number(ach.minDiff)) return false;
+    }
+  }
 
   return terms.every((term) => {
     if (term.key === 'diff') return compareValue(stats.maxClearedDifficulty || 0, term);
@@ -566,10 +594,15 @@ export function isAchievementSatisfied(ach, profile) {
       return field ? compareValue(stats[field] || 0, term) : false;
     }
     if (ach.conditionType === 'battle_trick' || ach.conditionType === 'run_trick') {
-      const rec = stats.trickRecords?.[term.key];
-      if (!rec) return false;
-      if (!term.op) return rec.max > 0; // 値が1以上（達成）のときのみtrueを返す
-      return compareValue(term.op === '<=' ? rec.min : rec.max, term);
+      const runTricks = runContext.tricks;
+      if (!runTricks || typeof runTricks !== 'object') return false;
+      const val = runTricks[term.key];
+      if (val === undefined || val === null) return false;
+      if (!term.op) {
+        return typeof val === 'boolean' ? val : Number(val) > 0;
+      }
+      const numVal = typeof val === 'boolean' ? Number(val) : Number(val);
+      return compareValue(numVal, term);
     }
     return false;
   });
@@ -580,7 +613,7 @@ export function isAchievementSatisfied(ach, profile) {
  * システム開放（難易度上限・オーバーキャップ）を反映する
  * @returns {{ profile: object, newlyUnlocked: Array<object> }}
  */
-export function evaluateAndUnlockAchievements(profile, achievementMaster = ACHIEVEMENT_MASTER) {
+export function evaluateAndUnlockAchievements(profile, achievementMaster = ACHIEVEMENT_MASTER, runContext = null) {
   const nextProfile = normalizeProfileSave(profile);
   const unlockedAchSet = new Set(nextProfile.unlockedAchievements);
   const cardSet = new Set(nextProfile.unlockedCardIds);
@@ -591,7 +624,7 @@ export function evaluateAndUnlockAchievements(profile, achievementMaster = ACHIE
   for (const ach of achievementMaster) {
     if (unlockedAchSet.has(ach.id)) continue;
     // 達成判定は都度最新の（システム開放反映後の）プロフィールで行う
-    if (!isAchievementSatisfied(ach, nextProfile)) continue;
+    if (!isAchievementSatisfied(ach, nextProfile, runContext)) continue;
 
     unlockedAchSet.add(ach.id);
     for (const rw of ach.rewards || []) {
@@ -1199,7 +1232,15 @@ export function applyRunResultToProfile(
     }
   }
 
-  const { profile: updatedProfile, newlyUnlocked } = evaluateAndUnlockAchievements(base);
+  const runContext = {
+    difficulty: diffLevel !== null ? diffLevel : 1,
+    tricks: tricks && typeof tricks === 'object' ? tricks : {},
+  };
+  const { profile: updatedProfile, newlyUnlocked } = evaluateAndUnlockAchievements(
+    base,
+    ACHIEVEMENT_MASTER,
+    runContext
+  );
   const newRankInfo = getProfileRankInfo(updatedProfile);
   const newResourceCap = newRankInfo.resourceCap;
   const supportPointDelta = Math.max(0, newResourceCap - prevResourceCap);
@@ -1626,6 +1667,17 @@ export function applyRunSaveToGameState(runSave) {
   if (!Array.isArray(gameState.stageStartBossRules)) gameState.stageStartBossRules = [];
   if (!Array.isArray(gameState.runBossRules)) gameState.runBossRules = [];
   if (!Array.isArray(gameState.activeUpgradeIds)) gameState.activeUpgradeIds = [];
+  if (!gameState.runTrickRecords || typeof gameState.runTrickRecords !== 'object') {
+    gameState.runTrickRecords = {};
+  }
+  for (const counterKey of RUN_TRICK_COUNTER_KEYS) {
+    const numVal = Number(gameState.runTrickRecords[counterKey]);
+    gameState.runTrickRecords[counterKey] = Number.isFinite(numVal) && numVal > 0 ? Math.floor(numVal) : 0;
+  }
+  const rawNoTranslateClears = Number(runSave.state.runTotalNoTranslateClears);
+  gameState.runTotalNoTranslateClears = Number.isFinite(rawNoTranslateClears) && rawNoTranslateClears > 0
+    ? Math.floor(rawNoTranslateClears)
+    : 0;
   const validCapsuleTypes = new Set(['hp', 'energy', 'draw', 'undo']);
   gameState.supplyCapsules = Array.isArray(gameState.supplyCapsules)
     ? gameState.supplyCapsules

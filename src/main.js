@@ -225,6 +225,8 @@ import {
   isZeroCostSkillActiveFor,
   getEffectiveCost,
   updateTrickRecord,
+  recordGoalTrickAchievements,
+  recordStageClearAchievements,
   canSpawnSupplyCapsuleOnGoal,
   spawnSupplyCapsuleFromHole,
   collectOverlappingSupplyCapsules,
@@ -506,6 +508,7 @@ function finalizeRunAndRecordResult(isVictory) {
       totalHpHealed: gameState.runTotalHpHealed || 0,
       totalDamageTaken: gameState.runTotalDamageTaken || 0,
       totalUnderPar: gameState.runTotalUnderPar || 0,
+      totalNoTranslateClears: gameState.runTotalNoTranslateClears || 0,
       totalEvents: gameState.runTotalEvents || 0,
       totalShopCr: gameState.runTotalShopCr || 0,
       totalStatusDrawn: gameState.runTotalStatusDrawn || 0,
@@ -732,7 +735,6 @@ function drawCard(logs = null) {
     if (!gameState.isTutorialMode && Number(gameState.runDifficulty ?? 1) >= 1) {
       gameState.runTotalStatusDrawn = (gameState.runTotalStatusDrawn || 0) + 1;
     }
-    // draw_status_in_battle はステージ勝利確定時（showStageClear）に記録する
   }
   cardData.costDiscount = 0;
   if (getSkillCount(49) && cardData['種類'] === '状態異常' && sRnd() < 0.5) {
@@ -1056,50 +1058,20 @@ function showStageClear() {
   const { earnedCredits, clearHealData, bonusLogs, isHardNode } = calculateStageClearRewards();
   if (!gameState.isTutorialMode) {
     const stageData = getCurrentStageData();
+    const stageMaxTurns = getEffectiveMaxTurns(stageData?.maxTurns);
+    // 一時状態異常カード除去前・クリア後回復前に勝利確定実績を一括記録
+    recordStageClearAchievements({ stageMaxTurns });
     if (!Array.isArray(gameState.runPlayHistory)) gameState.runPlayHistory = [];
     gameState.runPlayHistory.push({
       floor: gameState.currentMapFloor || (gameState.isBossStage ? mapCore.totalFloors : 1),
       nodeType: gameState.isBossStage ? 'boss' : (gameState.currentMapNodeType || 'normal'),
       stageName: stageData?.stageName || stageData?.['ステージ名'] || formatStageHeaderLabel(stageData),
       turnsUsed: gameState.currentTurn || 1,
-      maxTurns: getEffectiveMaxTurns(stageData?.maxTurns),
+      maxTurns: stageMaxTurns,
       usedUndo: Boolean(gameState.hasUsedUndoInStage),
       ruleRanks: (gameState.bossActiveRules || []).map(r => r['危険度ランク']).filter(Boolean),
       cards: Array.isArray(gameState.currentStagePlayLog) ? [...gameState.currentStagePlayLog] : [],
     });
-    
-    const translateUses = gameState.translateUsesInBattle || 0;
-    const rotateUses = gameState.rotateUsesInBattle || 0;
-    const reflectUses = gameState.reflectUsesInBattle || 0;
-    const otherUses = gameState.otherUsesInBattle || 0;
-    if (translateUses > 0 && rotateUses === 0 && reflectUses === 0 && otherUses === 0) {
-      updateTrickRecord('only_translate_clear', true);
-    }
-    if (translateUses === 1) {
-      updateTrickRecord('single_card_translate_clear', true);
-    }
-    if (rotateUses > 0) {
-      updateTrickRecord('rotate_uses_in_battle', rotateUses);
-    }
-    if ((gameState.destroyInBattle || 0) > 0) {
-      updateTrickRecord('destroy_in_battle', gameState.destroyInBattle);
-    }
-    if ((gameState.statusDrawnInBattle || 0) > 0) {
-      updateTrickRecord('draw_status_in_battle', gameState.statusDrawnInBattle);
-    }
-    const stageMaxTurns = getEffectiveMaxTurns(stageData?.maxTurns);
-    if (gameState.currentTurn < stageMaxTurns) {
-      updateTrickRecord('under_par', stageMaxTurns - gameState.currentTurn);
-      if (Number(gameState.runDifficulty ?? 1) >= 1) {
-        gameState.runTotalUnderPar = (gameState.runTotalUnderPar || 0) + 1;
-      }
-    }
-    if (gameState.clearedWithEmptyHandInStage || gameState.handCards.length === 0) {
-      updateTrickRecord('clear_with_empty_hand', true);
-    }
-    if (gameState.isBossStage || gameState.currentMapNodeType === 'hard') {
-      updateTrickRecord('win_hard_or_boss_hp', gameState.currentHP, true); // true = isMin
-    }
   }
   const clearScreenEl = $('clear-screen');
   const clearTextEl = $('clear-text');
@@ -1789,6 +1761,7 @@ function startNewRunFromBriefing(config) {
   gameState.runTotalHpHealed = 0;
   gameState.runTotalDamageTaken = 0;
   gameState.runTotalUnderPar = 0;
+  gameState.runTotalNoTranslateClears = 0;
   gameState.runTotalEvents = 0;
   gameState.runTotalShopCr = 0;
   gameState.runTotalStatusDrawn = 0;
@@ -3397,24 +3370,8 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
         gameState.runTotalGoals = (gameState.runTotalGoals || 0) + 1;
       }
       gameState.goalsThisTurn = (gameState.goalsThisTurn || 0) + 1;
-      updateTrickRecord('goals_in_turn', gameState.goalsThisTurn);
       const moveData = usedCardData || gameState.selectedCard?.userData;
-      if (moveData) {
-        if (moveData.type === 'translate') {
-          const execVec = moveData.executedVec || gameState.pendingVec;
-          const dx = Math.abs(Math.round(execVec?.x || 0));
-          const dz = Math.abs(Math.round(execVec?.z || 0));
-          if (dx > 0 && dz === 0) updateTrickRecord('horizontal_only_goal', true);
-          if (dx === 0 && dz > 0) updateTrickRecord('vertical_only_goal', true);
-          updateTrickRecord('long_translate_goal', dx + dz);
-          if (gameState.usedRotateThisTurn) updateTrickRecord('rotate_then_translate_goal', true);
-        } else if (moveData.type === 'rotate' && moveData.angle === 180) {
-          updateTrickRecord('rotate180_goal', true);
-        } else if (moveData.type === 'reflect') {
-          if (moveData.axisType === '-' || moveData.axisType === '|') updateTrickRecord('ortho_mirror_goal', true);
-          if (moveData.axisType === '/' || moveData.axisType === '\\') updateTrickRecord('diag_mirror_goal', true);
-        }
-      }
+      recordGoalTrickAchievements(moveData, gameState.pendingVec);
       if (usedCardData?.hasHeal || gameState.selectedCard?.userData?.hasHeal) {
         healedByCard += healHP(5, true);
       }

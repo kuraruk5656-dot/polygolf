@@ -196,6 +196,7 @@ export const defaultState = {
   runTotalHpHealed: 0,
   runTotalDamageTaken: 0,
   runTotalUnderPar: 0,
+  runTotalNoTranslateClears: 0,
   runTotalEvents: 0,
   runTotalShopCr: 0,
   runTotalStatusDrawn: 0,

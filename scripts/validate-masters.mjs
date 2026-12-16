@@ -287,7 +287,46 @@ const achIds = assertUniqueIds(ACHIEVEMENT_MASTER, 'ACHIEVEMENT_MASTER');
 const rewardedCards = new Set();
 const rewardedSkills = new Set();
 const rewardedSupports = new Set();
+const validAchCategories = new Set([
+  '進行・難易度達成',
+  'バトル技巧・学習達成',
+  '累計・プレイ統計',
+  'ハッカーランク到達',
+]);
+const validAchConditionTypes = new Set([
+  'clear_diff',
+  'clear_diff_and_rank',
+  'battle_trick',
+  'run_trick',
+  'cumulative',
+  'rank_reach',
+]);
+const expectedMinDiffById = {
+  ach_22: 3,
+  ach_24: 3,
+  ach_28: 4,
+  ach_29: 4,
+  ach_32: 4,
+  ach_33: 4,
+};
 for (const ach of ACHIEVEMENT_MASTER) {
+  if (!validAchCategories.has(ach.category)) {
+    err(`[ACHIEVEMENT_MASTER] ${ach.id} の category "${ach.category}" が不正です`);
+  }
+  if (!validAchConditionTypes.has(ach.conditionType)) {
+    err(`[ACHIEVEMENT_MASTER] ${ach.id} の conditionType "${ach.conditionType}" が不正です`);
+  }
+  if (typeof ach.conditionParam !== 'string' || !ach.conditionParam.trim()) {
+    err(`[ACHIEVEMENT_MASTER] ${ach.id} の conditionParam が空または不正です`);
+  }
+  if (ach.minDiff !== undefined) {
+    if (!Number.isInteger(ach.minDiff) || ach.minDiff < 1 || ach.minDiff > 10) {
+      err(`[ACHIEVEMENT_MASTER] ${ach.id} の minDiff=${ach.minDiff} が不正です`);
+    }
+  }
+  if (ach.id in expectedMinDiffById && ach.minDiff !== expectedMinDiffById[ach.id]) {
+    err(`[ACHIEVEMENT_MASTER] ${ach.id} の minDiff が期待値(${expectedMinDiffById[ach.id]})と一致しません: ${ach.minDiff}`);
+  }
   for (const rw of ach.rewards || []) {
     if (rw.type === 'card') {
       if (!cardIds.has(rw.id)) err(`[ACHIEVEMENT_MASTER] ${ach.id} が存在しない card ID=${rw.id} を参照`);
@@ -300,6 +339,15 @@ for (const ach of ACHIEVEMENT_MASTER) {
       rewardedSupports.add(rw.id);
     }
   }
+}
+const ach14 = ACHIEVEMENT_MASTER.find(a => a.id === 'ach_14');
+if (
+  !ach14 ||
+  ach14.category !== '累計・プレイ統計' ||
+  ach14.conditionType !== 'cumulative' ||
+  ach14.conditionParam !== 'total_no_translate_clears>=5'
+) {
+  err(`[ACHIEVEMENT_MASTER] ach_14 の定義が v3 仕様と一致しません: ${JSON.stringify(ach14)}`);
 }
 if (rewardedCards.size !== 43 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
   err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待43), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);

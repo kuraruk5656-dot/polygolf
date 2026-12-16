@@ -9,6 +9,7 @@ import {
   getCardById,
   getStageById,
   getDifficultyConfig,
+  isStatusCard,
 } from './masters.js';
 import { sRnd, shuffleArray } from './prng.js';
 import {
@@ -89,6 +90,122 @@ export function updateTrickRecord(key, value, isMin = false) {
     } else {
       gameState.runTrickRecords[key] = isMin ? Math.min(current, value) : Math.max(current, value);
     }
+  }
+}
+
+/**
+ * バトル・ラン中の1依頼内カウンタ実績を加算する（UNDO スナップショットで巻き戻る）。
+ * @param {string} key 実績のキー
+ * @param {number} [delta=1] 加算量
+ */
+export function incrementTrickRecord(key, delta = 1) {
+  if (!gameState.runTrickRecords) gameState.runTrickRecords = {};
+  const current = Number(gameState.runTrickRecords[key]) || 0;
+  gameState.runTrickRecords[key] = current + delta;
+  return gameState.runTrickRecords[key];
+}
+
+/**
+ * 現在のバトル中（山札・手札・捨て札）に存在する全状態異常カード（永続＋一時）の合計枚数を返す。
+ * 【破壊】済みカードは各パイルから除去済みのため対象外。
+ */
+export function countStatusCardsInBattle() {
+  const isBattleStatusCard = (entry) => {
+    const card = entry?.userData || entry;
+    if (!card || typeof card !== 'object') return false;
+    if (isStatusCard(card)) return true;
+    if (card['種類'] === '状態異常' || card['レアリティ'] === 'status' || card.type === 'status') return true;
+    const id = Number(card.id ?? card.cardId);
+    return Number.isFinite(id) && id >= 100 && id <= 108;
+  };
+  let count = 0;
+  for (const pile of [gameState.drawPile, gameState.handCards, gameState.discardPile]) {
+    if (!Array.isArray(pile)) continue;
+    for (const entry of pile) {
+      if (isBattleStatusCard(entry)) count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * パネルがゴールした瞬間の技巧・1依頼内カウンタ実績を記録する。
+ * @param {object|null} moveData 使用した移動カードデータ
+ * @param {{ x?: number, z?: number }|null} [fallbackVec=null] pendingVec 等のフォールバック移動ベクトル
+ */
+export function recordGoalTrickAchievements(moveData, fallbackVec = null) {
+  updateTrickRecord('goals_in_turn', gameState.goalsThisTurn || 0);
+  if (!moveData) return;
+  if (moveData.type === 'translate') {
+    const execVec = moveData.executedVec || fallbackVec;
+    const dx = Math.abs(Math.round(execVec?.x || 0));
+    const dz = Math.abs(Math.round(execVec?.z || 0));
+    if (dx > 0 && dz === 0) incrementTrickRecord('horizontal_only_goal_in_run', 1);
+    if (dx === 0 && dz > 0) incrementTrickRecord('vertical_only_goal_in_run', 1);
+    updateTrickRecord('long_translate_goal', dx + dz);
+  } else if (moveData.type === 'rotate' && moveData.angle === 180) {
+    incrementTrickRecord('rotate180_goal_in_run', 1);
+  } else if (moveData.type === 'reflect') {
+    if (moveData.axisType === '-' || moveData.axisType === '|') {
+      incrementTrickRecord('ortho_mirror_goal_in_run', 1);
+    }
+    if (moveData.axisType === '/' || moveData.axisType === '\\') {
+      incrementTrickRecord('diag_mirror_goal_in_run', 1);
+    }
+    if (gameState.usedRotateThisTurn) {
+      updateTrickRecord('rotate_then_mirror_goal', true);
+    }
+  }
+}
+
+/**
+ * ステージ勝利確定時（showStageClear 冒頭・一時カード除去前）の実績・ラン統計を記録する。
+ * @param {{ stageMaxTurns?: number, emptyHand?: boolean }} [options]
+ */
+export function recordStageClearAchievements({ stageMaxTurns, emptyHand = false } = {}) {
+  if (gameState.isTutorialMode) return;
+
+  const translateUses = gameState.translateUsesInBattle || 0;
+  const rotateUses = gameState.rotateUsesInBattle || 0;
+  const reflectUses = gameState.reflectUsesInBattle || 0;
+  const otherUses = gameState.otherUsesInBattle || 0;
+  const isRankedRun = Number(gameState.runDifficulty ?? 1) >= 1;
+
+  if (translateUses > 0 && rotateUses === 0 && reflectUses === 0 && otherUses === 0) {
+    updateTrickRecord('only_translate_clear', true);
+  }
+  if (translateUses === 0 && isRankedRun) {
+    gameState.runTotalNoTranslateClears = (gameState.runTotalNoTranslateClears || 0) + 1;
+  }
+  if (rotateUses > 0) {
+    updateTrickRecord('rotate_uses_in_battle', rotateUses);
+  }
+  if ((gameState.destroyInBattle || 0) > 0) {
+    updateTrickRecord('destroy_in_battle', gameState.destroyInBattle);
+  }
+  if (gameState.isBossStage) {
+    const statusCount = countStatusCardsInBattle();
+    if (statusCount > 0) {
+      updateTrickRecord('boss_win_status_count', statusCount);
+    }
+  }
+  const resolvedMaxTurns = Number.isFinite(Number(stageMaxTurns))
+    ? Number(stageMaxTurns)
+    : getEffectiveMaxTurns();
+  if (gameState.currentTurn < resolvedMaxTurns) {
+    const parDiff = resolvedMaxTurns - gameState.currentTurn;
+    if (parDiff >= 3) {
+      incrementTrickRecord('under_par>=3_in_run', 1);
+    }
+    if (isRankedRun) {
+      gameState.runTotalUnderPar = (gameState.runTotalUnderPar || 0) + 1;
+    }
+  }
+  if (gameState.clearedWithEmptyHandInStage || emptyHand || (gameState.handCards?.length || 0) === 0) {
+    updateTrickRecord('clear_with_empty_hand', true);
+  }
+  if (gameState.isBossStage || gameState.currentMapNodeType === 'hard') {
+    updateTrickRecord('win_hard_or_boss_hp', gameState.currentHP, true); // true = isMin
   }
 }
 
