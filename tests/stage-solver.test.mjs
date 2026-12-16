@@ -74,7 +74,7 @@ for (const st of STAGE_DATA) {
     const boss = getCurrentStageData();
     assert(boss.id === st.id && boss.isBoss === true, `ボスステージ解決失敗: ${st.id}`);
     assert(boss.maxTurns === st.maxTurns, `ボス規定ターンがマスター値と一致: ${st.id}`);
-    assert(boss.bossMaxHP === 8, `難易度4ボス基礎HP=8: got ${boss.bossMaxHP}`);
+    assert(boss.bossMaxHP === 7, `難易度4ボス基礎HP=7: got ${boss.bossMaxHP}`);
     assert(boss.initialShapes.length >= 2, `ボス初期図形マージ確認: ${st.id}`);
     assert(boss.spawnPoolShapes.length >= 4, `ボス補充図形プールマージ確認: ${st.id}`);
   }

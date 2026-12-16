@@ -329,8 +329,8 @@ export const STAGE_DATA = [
   [803, 'コアユニットT1-C(二等辺)', 2, 0, 3, null, [[2, 0, 270, 0]]],
   [804, 'コアユニットT1-D(平行)', 2, 0, 3, null, [[3, 1, 90, 0]]],
   [805, 'コアユニットT1-E(鏡像)', 2, 0, 3, null, [[3, 0, 0, 1]]],
-  [901, '中枢防衛プロトコル・α', 3, 0, 3, 16, [801, 802], [801, 802, 803, 804, 805]],
-  [902, '中枢防衛プロトコル・β', 3, 0, 3, 16, [803, 804], [801, 802, 803, 804, 805]],
+  [901, '中枢防衛プロトコル・α', 3, 0, 3, 14, [801, 802], [801, 802, 803, 804, 805]],
+  [902, '中枢防衛プロトコル・β', 3, 0, 3, 14, [803, 804], [801, 802, 803, 804, 805]],
 
   // --- Tier 2 ---
   [125, '斜交軸リフレクション', 0, 1, 0, 6, [[3, 0, 0, 1]]],
@@ -368,8 +368,8 @@ export const STAGE_DATA = [
   [809, 'コアユニットT2-D(平行中)', 2, 1, 3, null, [[3, 1, 270, 0]]],
   [810, 'コアユニットT2-E(平行鏡)', 2, 1, 3, null, [[3, 1, 0, 1]]],
   [811, 'コアユニットT2-F(不等鏡)', 2, 1, 3, null, [[4, 0, 90, 1]]],
-  [903, '多重量子センチネル・α', 3, 1, 3, 17, [807, 810], [806, 807, 808, 810, 811]],
-  [904, '多重量子センチネル・β', 3, 1, 3, 18, [806, 808], [806, 808, 809, 810, 811]],
+  [903, '多重量子センチネル・α', 3, 1, 3, 15, [807, 810], [806, 807, 808, 810, 811]],
+  [904, '多重量子センチネル・β', 3, 1, 3, 16, [806, 808], [806, 808, 809, 810, 811]],
 
   // --- Tier 3 ---
   [149, '凹面ベクトル反転', 0, 2, 0, 8, [[7, 1, 0, 1]]],
@@ -408,8 +408,8 @@ export const STAGE_DATA = [
   [815, 'コアユニットT3-D(鏡L字)', 2, 2, 3, null, [[6, 1, 0, 1]]],
   [816, 'コアユニットT3-E(鏡凹面)', 2, 2, 3, null, [[7, 0, 90, 1]]],
   [817, 'コアユニットT3-F(遠鏡不等)', 2, 2, 3, null, [[5, 2, 180, 1]]],
-  [905, '高次元演算バースト', 3, 2, 3, 19, [812, 815], [812, 813, 814, 815, 816]],
-  [906, '特異点プロトタイプα', 3, 2, 3, 20, [813, 815, 816], [812, 813, 815, 816, 817]],
+  [905, '高次元演算バースト', 3, 2, 3, 17, [812, 815], [812, 813, 814, 815, 816]],
+  [906, '特異点プロトタイプα', 3, 2, 3, 18, [813, 815, 816], [812, 813, 815, 816, 817]],
 
   // --- Tier 4 ---
   [173, '臨界座標シフトT4-1', 0, 3, 0, 11, [[7, 2, 90, 1], [6, 1, 180, 0]]],
@@ -449,8 +449,8 @@ export const STAGE_DATA = [
   [822, 'コアユニットT4-E(遠L字鏡)', 2, 3, 3, null, [[6, 2, 90, 1]]],
   [823, 'コアユニットT4-F(中凹鏡)', 2, 3, 3, null, [[7, 1, 270, 1]]],
   [824, 'コアユニットT4-G(遠不等鏡)', 2, 3, 3, null, [[5, 2, 0, 1]]],
-  [907, 'オメガ・シンギュラリティ', 3, 3, 3, 22, [818, 821, 822], [818, 819, 821, 822, 823]],
-  [908, 'アビス・アーキテクトコア', 3, 3, 3, 23, [819, 821, 824], [818, 820, 821, 822, 824]],
+  [907, 'オメガ・シンギュラリティ', 3, 3, 3, 20, [818, 821, 822], [818, 819, 821, 822, 823]],
+  [908, 'アビス・アーキテクトコア', 3, 3, 3, 21, [819, 821, 824], [818, 820, 821, 822, 824]],
 ].map(row => {
   const [id, name, ntIdx, tierIdx, pbIdx, maxTurns, a6, a7] = row;
   const nodeType = _NODE_TYPES[ntIdx];
@@ -547,16 +547,16 @@ export const SPECIAL_FLOOR_CONFIGS = {
 
 export const DIFFICULTY_MASTER = [
   { difficulty: 0, code: 'SIM-00', envRuleName: '解析補助プロトコル（練習モード）', envRuleDesc: '常設シミュレーター専用。出撃時からスキル枠に『プレディクション』を1枠初期装備した状態で開始する。支援アップグレード無効、ハード・ボス特殊条件の付与なし、XP・ボーナスクレジットの獲得および消費なし。', totalFloors: 10, bossBaseHp: 5, bossRuleCount: 0, dangerWeights: { '低': 0, '中': 0, '高': 0, '極高': 0 }, hardRateBonus: 0.00, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [5], baseClearXp: 0, nextRunBonusCr: 0 },
-  { difficulty: 1, code: 'SEC-01', envRuleName: '標準監視網', envRuleDesc: '基礎セキュリティ環境。環境ペナルティはなく、ハードノードに特殊条件1個が付与される標準依頼。', totalFloors: 12, bossBaseHp: 7, bossRuleCount: 1, dangerWeights: { '低': 75, '中': 25, '高': 0, '極高': 0 }, hardRateBonus: 0.00, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [], baseClearXp: 100, nextRunBonusCr: 35 },
-  { difficulty: 2, code: 'SEC-02', envRuleName: '巡回強化プロトコル', envRuleDesc: '中層以降の迎撃防壁（ハードノード）出現率が+5%上昇。ハードノード特殊条件1個付与。', totalFloors: 12, bossBaseHp: 7, bossRuleCount: 1, dangerWeights: { '低': 75, '中': 25, '高': 0, '極高': 0 }, hardRateBonus: 0.05, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [], baseClearXp: 130, nextRunBonusCr: 40 },
-  { difficulty: 3, code: 'SEC-03', envRuleName: '暗号階層拡張', envRuleDesc: '総階層数が14Fへ拡張され、ボスHPが8に上昇。ハード出現率+5%、ハードノード特殊条件1個付与。', totalFloors: 14, bossBaseHp: 8, bossRuleCount: 1, dangerWeights: { '低': 65, '中': 35, '高': 0, '極高': 0 }, hardRateBonus: 0.05, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 170, nextRunBonusCr: 45 },
-  { difficulty: 4, code: 'SEC-04', envRuleName: '二重防壁展開', envRuleDesc: 'ボス特殊条件が2個選出され、危険度「高」が解禁。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 14, bossBaseHp: 8, bossRuleCount: 2, dangerWeights: { '低': 40, '中': 45, '高': 15, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 240, nextRunBonusCr: 50 },
-  { difficulty: 5, code: 'SEC-05', envRuleName: '深層パケット監視', envRuleDesc: '総階層数が15Fへ拡張、ボスHPが9に上昇。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 15, bossBaseHp: 9, bossRuleCount: 2, dangerWeights: { '低': 30, '中': 45, '高': 25, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 330, nextRunBonusCr: 55 },
-  { difficulty: 6, code: 'SEC-06', envRuleName: '演算タイムアウト制限', envRuleDesc: '全ステージの規定ターン-1。ハード出現率+15%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.85。', totalFloors: 15, bossBaseHp: 9, bossRuleCount: 2, dangerWeights: { '低': 20, '中': 45, '高': 35, '極高': 0 }, hardRateBonus: 0.15, diffHardCapBonus: 1, creditMult: 0.85, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 440, nextRunBonusCr: 60 },
-  { difficulty: 7, code: 'SEC-07', envRuleName: '高密度迎撃網', envRuleDesc: '総階層数16F、ボスHP10。ボス特殊条件が3個選出され、危険度「極高」が解禁。規定ターン-1、ハード出現率+15%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 10, bossRuleCount: 3, dangerWeights: { '低': 10, '中': 35, '高': 40, '極高': 15 }, hardRateBonus: 0.15, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 570, nextRunBonusCr: 65 },
-  { difficulty: 8, code: 'SEC-08', envRuleName: '三重複合プロテクト', envRuleDesc: '規定ターン-1、ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 10, bossRuleCount: 3, dangerWeights: { '低': 5, '中': 30, '高': 45, '極高': 20 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 720, nextRunBonusCr: 70 },
-  { difficulty: 9, code: 'SEC-09', envRuleName: '臨界クロック圧縮', envRuleDesc: '総階層数17F、ボスHP11。全ステージの規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）。ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.75。', totalFloors: 17, bossBaseHp: 11, bossRuleCount: 3, dangerWeights: { '低': 0, '中': 25, '高': 50, '極高': 25 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.75, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 900, nextRunBonusCr: 75 },
-  { difficulty: 10, code: 'SEC-10', envRuleName: '特異点絶対防衛線', envRuleDesc: '最高難度18F、ボスHP12、ボス特殊条件4個（極高率40%）。規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）、ハード出現率+25%、ハード特殊条件1個付与、獲得CR×0.70。', totalFloors: 18, bossBaseHp: 12, bossRuleCount: 4, dangerWeights: { '低': 0, '中': 15, '高': 45, '極高': 40 }, hardRateBonus: 0.25, diffHardCapBonus: 0, creditMult: 0.70, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 1100, nextRunBonusCr: 80 },
+  { difficulty: 1, code: 'SEC-01', envRuleName: '標準監視網', envRuleDesc: '基礎セキュリティ環境。環境ペナルティはなく、ハードノードに特殊条件1個が付与される標準依頼。', totalFloors: 12, bossBaseHp: 5, bossRuleCount: 1, dangerWeights: { '低': 75, '中': 25, '高': 0, '極高': 0 }, hardRateBonus: 0.00, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [], baseClearXp: 100, nextRunBonusCr: 35 },
+  { difficulty: 2, code: 'SEC-02', envRuleName: '巡回強化プロトコル', envRuleDesc: '中層以降の迎撃防壁（ハードノード）出現率が+5%上昇。ハードノード特殊条件1個付与。', totalFloors: 12, bossBaseHp: 6, bossRuleCount: 1, dangerWeights: { '低': 75, '中': 25, '高': 0, '極高': 0 }, hardRateBonus: 0.05, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_1', initialSkillIds: [], baseClearXp: 130, nextRunBonusCr: 40 },
+  { difficulty: 3, code: 'SEC-03', envRuleName: '暗号階層拡張', envRuleDesc: '総階層数が14Fへ拡張され、ボスHPが6に上昇。ハード出現率+5%、ハードノード特殊条件1個付与。', totalFloors: 14, bossBaseHp: 6, bossRuleCount: 1, dangerWeights: { '低': 65, '中': 35, '高': 0, '極高': 0 }, hardRateBonus: 0.05, diffHardCapBonus: 0, creditMult: 1.00, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 170, nextRunBonusCr: 45 },
+  { difficulty: 4, code: 'SEC-04', envRuleName: '二重防壁展開', envRuleDesc: 'ボス特殊条件が2個選出され、危険度「高」が解禁。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 14, bossBaseHp: 7, bossRuleCount: 2, dangerWeights: { '低': 40, '中': 45, '高': 15, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 240, nextRunBonusCr: 50 },
+  { difficulty: 5, code: 'SEC-05', envRuleName: '深層パケット監視', envRuleDesc: '総階層数が15Fへ拡張、ボスHPが7に上昇。ハード出現率+10%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.90。', totalFloors: 15, bossBaseHp: 7, bossRuleCount: 2, dangerWeights: { '低': 30, '中': 45, '高': 25, '極高': 0 }, hardRateBonus: 0.10, diffHardCapBonus: 1, creditMult: 0.90, turnLimitMod: 0, stagePoolTier: 'tier_2', initialSkillIds: [], baseClearXp: 330, nextRunBonusCr: 55 },
+  { difficulty: 6, code: 'SEC-06', envRuleName: '演算タイムアウト制限', envRuleDesc: '全ステージの規定ターン-1。ハード出現率+15%、ハード上限+1、ハード特殊条件1個付与、獲得CR×0.85。', totalFloors: 15, bossBaseHp: 8, bossRuleCount: 2, dangerWeights: { '低': 20, '中': 45, '高': 35, '極高': 0 }, hardRateBonus: 0.15, diffHardCapBonus: 1, creditMult: 0.85, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 440, nextRunBonusCr: 60 },
+  { difficulty: 7, code: 'SEC-07', envRuleName: '高密度迎撃網', envRuleDesc: '総階層数16F、ボスHP8。ボス特殊条件が3個選出され、危険度「極高」が解禁。規定ターン-1、ハード出現率+15%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 8, bossRuleCount: 3, dangerWeights: { '低': 10, '中': 35, '高': 40, '極高': 15 }, hardRateBonus: 0.15, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 570, nextRunBonusCr: 65 },
+  { difficulty: 8, code: 'SEC-08', envRuleName: '三重複合プロテクト', envRuleDesc: '規定ターン-1、ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 9, bossRuleCount: 3, dangerWeights: { '低': 5, '中': 30, '高': 45, '極高': 20 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 720, nextRunBonusCr: 70 },
+  { difficulty: 9, code: 'SEC-09', envRuleName: '臨界クロック圧縮', envRuleDesc: '総階層数17F、ボスHP9。全ステージの規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）。ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.75。', totalFloors: 17, bossBaseHp: 9, bossRuleCount: 3, dangerWeights: { '低': 0, '中': 25, '高': 50, '極高': 25 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.75, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 900, nextRunBonusCr: 75 },
+  { difficulty: 10, code: 'SEC-10', envRuleName: '特異点絶対防衛線', envRuleDesc: '最高難度18F、ボスHP10、ボス特殊条件4個（極高率40%）。規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）、ハード出現率+25%、ハード特殊条件1個付与、獲得CR×0.70。', totalFloors: 18, bossBaseHp: 10, bossRuleCount: 4, dangerWeights: { '低': 0, '中': 15, '高': 45, '極高': 40 }, hardRateBonus: 0.25, diffHardCapBonus: 0, creditMult: 0.70, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 1100, nextRunBonusCr: 80 },
 ];
 
 // ============================================================================

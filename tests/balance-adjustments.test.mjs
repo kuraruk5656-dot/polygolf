@@ -503,10 +503,10 @@ test('SIM-00（接続テスト）バランス設定: 10F・ボスHP5・相対階
   assert.equal(simCfg.totalFloors, 10);
   assert.equal(simCfg.bossBaseHp, 5);
 
-  // SEC-01〜SEC-10 の totalFloors / bossBaseHp が変更されていないこと
+  // SEC-01〜SEC-10 の totalFloors / bossBaseHp が調整後の期待値と一致すること
   const expectedSec = [
-    [1, 12, 7], [2, 12, 7], [3, 14, 8], [4, 14, 8], [5, 15, 9],
-    [6, 15, 9], [7, 16, 10], [8, 16, 10], [9, 17, 11], [10, 18, 12],
+    [1, 12, 5], [2, 12, 6], [3, 14, 6], [4, 14, 7], [5, 15, 7],
+    [6, 15, 8], [7, 16, 8], [8, 16, 9], [9, 17, 9], [10, 18, 10],
   ];
   for (const [diff, floors, hp] of expectedSec) {
     const cfg = getDifficultyConfig(diff);
