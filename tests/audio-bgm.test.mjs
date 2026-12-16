@@ -92,6 +92,12 @@ assert(
   'BGM_PATHS.battle_hard が定義されていること'
 );
 assert(
+  BGM_PATHS.battle_final &&
+    BGM_PATHS.battle_final.src.endsWith('assets/bgm/battle_final.ogg') &&
+    BGM_PATHS.battle_final.loopStart === 19.4,
+  'BGM_PATHS.battle_final が loopStart=19.4 で定義されていること'
+);
+assert(
   BGM_PATHS.map?.bpm === 100 && BGM_PATHS.map?.beatsPerBar === 4,
   'BGM_PATHS.map に bpm=100, beatsPerBar=4 が定義されていること'
 );

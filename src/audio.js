@@ -147,6 +147,10 @@ export const BGM_PATHS = {
     src: `${BGM_BASE_URL}assets/bgm/battle_boss.ogg`,
     loopStart: 11.11,
   },
+  battle_final: {
+    src: `${BGM_BASE_URL}assets/bgm/battle_final.ogg`,
+    loopStart: 19.4,
+  },
   result: {
     src: `${BGM_BASE_URL}assets/bgm/result.ogg`,
     loopStart: 27.98,
@@ -563,7 +567,7 @@ export class BgmManager {
 
   /**
    * 指定キーのBGMファイルを事前にフェッチ＆デコードしておく
-   * @param {'title'|'home'|'map'|'battle_normal'|'battle_hard'|'battle_boss'|'result'} key
+   * @param {'title'|'home'|'map'|'battle_normal'|'battle_hard'|'battle_boss'|'battle_final'|'result'} key
    * @returns {Promise<AudioBuffer|null>}
    */
   preload(key) {
@@ -576,7 +580,7 @@ export class BgmManager {
    * 指定キーのBGMを再生する。同一BGMが既に再生中なら途切れさせず継続する。
    * 別のBGMが再生中の場合はクロスフェードで切り替える。
    * 両トラックに同一テンポの小節長が定義されている場合は小節内位置を同期して開始する。
-   * @param {'title'|'home'|'map'|'battle_normal'|'battle_hard'|'battle_boss'|'result'} key
+   * @param {'title'|'home'|'map'|'battle_normal'|'battle_hard'|'battle_boss'|'battle_final'|'result'} key
    * @param {{ fadeMs?: number, fadeInMs?: number, fadeOutMs?: number, restart?: boolean, syncBar?: boolean }} [options]
    */
   play(key, { fadeMs = 450, fadeInMs = fadeMs, fadeOutMs = fadeMs, restart = false, syncBar = true } = {}) {

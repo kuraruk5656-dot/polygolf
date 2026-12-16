@@ -300,6 +300,7 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
     uIntensity: { value: 0.85 },
     uNormalize: { value: 0 },
     uZoomOut: { value: 0 },
+    uDamageFlash: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -314,6 +315,7 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
     uniform float uIntensity;
     uniform float uNormalize;
     uniform float uZoomOut;
+    uniform float uDamageFlash;
 
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -422,6 +424,20 @@ const bossBhShaderMat = new THREE.ShaderMaterial({
       // 盤面直下（中央エリア）をしっかり暗く落として図形・グリッドの視認性を最優先に確保
       float boardSafeDim = mix(mix(0.32, 0.78, norm), 0.94, smoothstep(0.24, 0.86, r));
       finalCol *= boardSafeDim * uIntensity;
+
+      // ボス被ダメージ時の緑ネオン発光（縁ほど明るく、中央部はほとんど発光しない）
+      float dmgFlash = clamp(uDamageFlash, 0.0, 1.5);
+      if (dmgFlash > 0.001) {
+        float radialNorm = clamp(r / coreR, 0.0, 1.0);
+        float innerMask = 1.0 - smoothstep(coreR - 0.008, coreR + 0.012, r);
+        float innerRim = pow(radialNorm, 5.0) * innerMask;
+        float edgeNeon = exp(-abs(r - coreR) * 44.0);
+        float outerNeon = exp(-max(0.0, r - coreR) * 16.0) * smoothstep(coreR - 0.02, coreR + 0.02, r) * 0.55;
+        vec3 dmgGreenCore = vec3(0.04, 0.92, 0.36);
+        vec3 dmgGreenHot = vec3(0.60, 1.0, 0.74);
+        vec3 dmgNeonGlow = dmgGreenCore * (innerRim * 0.95 + outerNeon) + dmgGreenHot * (edgeNeon * 1.15);
+        finalCol += dmgNeonGlow * dmgFlash * (1.0 - smoothstep(0.45, 0.95, norm)) * uIntensity;
+      }
 
       // 外周は漆黒の宇宙空間へ自然に溶け込ませる
       float edgeAlpha = smoothstep(1.36, 0.58, length(p * vec2(0.76, 1.05)));
@@ -917,6 +933,18 @@ function spawnBossCoreNormCompletePulse(liteActive = isLiteRenderActive()) {
   });
 }
 
+const bossCoreDamageFlashState = {
+  intensity: 0,
+  lastUpdateMs: 0,
+};
+
+export function triggerBossCoreDamageGlow(tier = 1) {
+  const clampedTier = max(1, min(4, Number(tier) || 1));
+  const boost = 0.92 + (clampedTier - 1) * 0.16;
+  bossCoreDamageFlashState.intensity = min(1.45, max(bossCoreDamageFlashState.intensity, boost) + (bossCoreDamageFlashState.intensity > 0.1 ? 0.14 : 0));
+  bossCoreDamageFlashState.lastUpdateMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
 export function resetBossCoreNormalizationEffect() {
   if (bossCoreNormState.resolve) {
     const fn = bossCoreNormState.resolve;
@@ -929,6 +957,9 @@ export function resetBossCoreNormalizationEffect() {
   bossCoreNormState.completionPulseFired = false;
   bossBhShaderMat.uniforms.uNormalize.value = 0;
   bossBhShaderMat.uniforms.uZoomOut.value = 0;
+  bossBhShaderMat.uniforms.uDamageFlash.value = 0;
+  bossCoreDamageFlashState.intensity = 0;
+  bossCoreDamageFlashState.lastUpdateMs = 0;
   bossCoreGroup.visible = false;
   bossCoreGroup.position.set(0, 2.2, 0);
   bossCoreGroup.scale.setScalar(1);
@@ -1003,6 +1034,18 @@ function updateBossBlackHoleBackdrop(liteActive) {
   bossBhShaderMat.uniforms.uIntensity.value = liteActive ? 0.72 : 0.84;
   bossBhShaderMat.uniforms.uNormalize.value = norm;
   bossBhShaderMat.uniforms.uZoomOut.value = zoomOut;
+  if (bossCoreDamageFlashState.intensity > 0.001) {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dtSec = bossCoreDamageFlashState.lastUpdateMs > 0
+      ? max(0, min(0.1, (nowMs - bossCoreDamageFlashState.lastUpdateMs) / 1000))
+      : 1 / 60;
+    bossCoreDamageFlashState.lastUpdateMs = nowMs;
+    bossCoreDamageFlashState.intensity *= M.exp(-dtSec * 3.6);
+    if (bossCoreDamageFlashState.intensity < 0.002) {
+      bossCoreDamageFlashState.intensity = 0;
+    }
+  }
+  bossBhShaderMat.uniforms.uDamageFlash.value = bossCoreDamageFlashState.intensity;
 
   const coreAppear = smoothstep01(0.14, 0.80, norm);
   if (coreAppear > 0.005) {
@@ -4305,6 +4348,7 @@ function tickBossBeamOverlay(now) {
       playBossImpactExplosionSE(b.tier);
       spawnBossImpactExplosion2D(endX, endY, b.tier);
       triggerBossHpCardImpactVisual(target.el, b.tier);
+      triggerBossCoreDamageGlow(b.tier);
       b.onImpact?.({
         comboCount: b.comboCount,
         damage: b.damage,
@@ -4430,6 +4474,7 @@ export function spawnBossDamageBeamEffect(options = {}) {
   if (typeof requestAnimationFrame !== 'function' || !ensureBossBeamOverlayCanvas()) {
     playBossImpactExplosionSE(tier);
     triggerBossHpCardImpactVisual(target.el, tier);
+    triggerBossCoreDamageGlow(tier);
     onImpact?.({ comboCount, damage, tier });
     viewHooks.onBossBeamImpact?.({ comboCount, damage, tier });
     return;

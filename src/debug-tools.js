@@ -15,7 +15,42 @@ import {
   isStatusCard,
 } from './masters.js';
 import { getGameSeed, setGameSeed, setStageStartSeed, sRnd } from './prng.js';
-import { playSelectSound, playHealSound, playErrorSound } from './audio.js';
+import {
+  BGM_PATHS,
+  bgmManager,
+  playBgm,
+  stopBgm,
+  playSE,
+  stopAllLoopSE,
+  playSound,
+  playSonarSound,
+  playSubmarinePingSound,
+  playSelectSound,
+  playClickSound,
+  playHealSound,
+  playDamageSound,
+  playLinkSound,
+  playDestroySound,
+  playErrorSound,
+  playHoleInSound,
+  playStageClearFanfare,
+  playGameOverSound,
+  startMoveBassSound,
+  playComboHoleInSound,
+  playBossSpawnSound,
+  playBossImpactExplosionSound,
+  playRankUpSound,
+  playRewardBoxOpenSound,
+  playCreditCountUpSound,
+  playRewardModalOpenSound,
+  playStageEnterTransitionSE,
+  playBoardShatterSound,
+  playSupportUpgradeToggleSound,
+  playGameOverSequenceSE,
+  playSupplyCapsulePickupSound,
+  playSupplyCapsuleMissSound,
+  playSkillAcquireSound,
+} from './audio.js';
 import { MAX_HAND_IN_TURN, PHASE, gameState, createDeckEntry } from './state.js';
 import {
   getEffectiveMaxEnergy,
@@ -48,6 +83,78 @@ import {
 } from './ui-overlays.js';
 import { mapCore, renderMapScreen, renderShopScreen } from './map-screens.js';
 import { refreshActiveMetaScreen } from './meta-home-briefing.js';
+
+const DBG_BGM_USAGE_LABELS = {
+  title: 'タイトル画面',
+  home: 'ホーム／ブリーフィング',
+  map: 'ノードマップ画面',
+  battle_normal: '通常バトル',
+  battle_hard: 'ハードバトル',
+  battle_boss: 'ボスバトル',
+  battle_final: 'ストーリー最終戦（未実装）',
+  result: 'リザルト画面',
+};
+
+const DBG_SE_GROUPS = [
+  { key: 'ui', label: '基本UI・操作' },
+  { key: 'battle', label: 'バトル・盤面アクション' },
+  { key: 'node', label: 'マップ・拠点・報酬' },
+  { key: 'boss', label: 'ボス・演出・ジングル' },
+];
+
+const DBG_SE_CATALOG = [
+  // 基本UI・操作
+  { id: 'select', group: 'ui', name: 'select', usage: '選択・ボタン決定（ホーム/メニュー/報酬受取等）', play: () => playSelectSound() },
+  { id: 'click', group: 'ui', name: 'click', usage: 'クリック・キャンセル・トグル（ガイド/閉じる等）', play: () => playClickSound() },
+  { id: 'normal_10', group: 'ui', name: 'normal_10', usage: '共通UI操作・確認・ショップ/モーダル/マップ操作', play: () => playSE('normal_10') },
+  { id: 'normal_08', group: 'ui', name: 'normal_08', usage: 'UI高音チャイム（カスタムSE・予備）', play: () => playSE('normal_08') },
+  { id: 'error', group: 'ui', name: 'error', usage: 'エラー・操作不可・クレジット/エナジー不足', play: () => playErrorSound() },
+  { id: 'support_toggle', group: 'ui', name: 'support_toggle', usage: 'ブリーフィング：支援アップグレード ON/OFF', play: () => playSupportUpgradeToggleSound() },
+
+  // バトル・盤面アクション
+  { id: 'card_whoosh', group: 'battle', name: 'card_whoosh', usage: 'カードドロー・使用・移動・回転・反転', play: () => playSound() },
+  { id: 'move_bass', group: 'battle', name: 'move_bass (ループ)', usage: '図形移動中のループ低音（⏹ SE停止で停止）', play: () => startMoveBassSound() },
+  { id: 'sonar_start', group: 'battle', name: 'sonar_start', usage: 'ステージ突入・スキャン演出（ソナー開始）', play: () => playSonarSound() },
+  { id: 'turn_ping', group: 'battle', name: 'turn_ping', usage: 'ターン開始・敵行動・ボス警告ソナー音', play: () => playSubmarinePingSound() },
+  { id: 'link', group: 'battle', name: 'link', usage: 'カード効果発動・連携・エナジー回復・スキル発動', play: () => playLinkSound() },
+  { id: 'heal', group: 'battle', name: 'heal', usage: 'HP回復（リペア系カード・セーフゾーン回復）', play: () => playHealSound() },
+  { id: 'damage', group: 'battle', name: 'damage', usage: '被ダメージ（ターン超過・特殊床・敵攻撃）', play: () => playDamageSound() },
+  { id: 'destroy', group: 'battle', name: 'destroy', usage: 'カード破壊・破棄・ボスパーツ破壊・消滅', play: () => playDestroySound() },
+  { id: 'hole_in', group: 'battle', name: 'hole_in', usage: 'ゴール到達（単発・1枚目）', play: () => playHoleInSound() },
+  { id: 'combo_hole_in_2', group: 'battle', name: 'combo_hole_in x2', usage: 'ボス戦コンボゴール x2（ピッチアップ）', play: () => playComboHoleInSound(2) },
+  { id: 'combo_hole_in_3', group: 'battle', name: 'combo_hole_in x3', usage: 'ボス戦コンボゴール x3', play: () => playComboHoleInSound(3) },
+  { id: 'combo_hole_in_4', group: 'battle', name: 'combo_hole_in x4', usage: 'ボス戦コンボゴール x4', play: () => playComboHoleInSound(4) },
+  { id: 'combo_hole_in_5', group: 'battle', name: 'combo_hole_in x5', usage: 'ボス戦コンボゴール x5', play: () => playComboHoleInSound(5) },
+  { id: 'supply_pickup', group: 'battle', name: 'supply_pickup', usage: '補給カプセル取得（回復・エナジー・ドロー等）', play: () => playSupplyCapsulePickupSound() },
+  { id: 'supply_miss', group: 'battle', name: 'supply_miss', usage: '補給カプセル満タン空振り消滅', play: () => playSupplyCapsuleMissSound() },
+  { id: 'board_shatter', group: 'battle', name: 'board_shatter', usage: 'ステージ敗北・盤面崩壊ガラス破砕', play: () => playBoardShatterSound() },
+
+  // マップ・拠点・報酬
+  { id: 'node_normal', group: 'node', name: 'node_normal', usage: 'マップ：通常バトルノード選択', play: () => playSE('node_normal') },
+  { id: 'node_hard', group: 'node', name: 'node_hard', usage: 'マップ：ハードノード選択', play: () => playSE('node_hard') },
+  { id: 'node_rest', group: 'node', name: 'node_rest', usage: 'マップ：セーフゾーンノード選択', play: () => playSE('node_rest') },
+  { id: 'rest_select', group: 'node', name: 'rest_select', usage: 'セーフゾーン：機能選択（回復/強化/削除）', play: () => playSE('rest_select') },
+  { id: 'node_event', group: 'node', name: 'node_event', usage: 'マップ：イベントノード選択', play: () => playSE('node_event') },
+  { id: 'node_shop', group: 'node', name: 'node_shop', usage: 'マップ：ショップノード選択', play: () => playSE('node_shop') },
+  { id: 'credit_count', group: 'node', name: 'credit_count', usage: 'ショップ購入・報酬クレジット増減カウント', play: () => playCreditCountUpSound() },
+  { id: 'skill_acquire', group: 'node', name: 'skill_acquire', usage: 'スキル取得（ドロップ・ショップ・イベント）', play: () => playSkillAcquireSound() },
+  { id: 'reward_modal', group: 'node', name: 'reward_modal', usage: '報酬モーダル表示（ステージクリア報酬画面）', play: () => playRewardModalOpenSound() },
+
+  // ボス・演出・ジングル
+  { id: 'boss_09', group: 'boss', name: 'boss_09', usage: 'マップ：ボスノード選択（警報スイープ）', play: () => playSE('boss_09') },
+  { id: 'boss_10', group: 'boss', name: 'boss_10', usage: 'マップ：ボスノード選択（重低音インパクト）', play: () => playSE('boss_10') },
+  { id: 'boss_06', group: 'boss', name: 'boss_06', usage: 'ボス戦：WARNING演出・新規パーツ出現（心拍）', play: () => playBossSpawnSound() },
+  { id: 'boss_impact_t1', group: 'boss', name: 'boss_impact Tier1', usage: 'ボス光弾着弾爆発 Tier1（1〜2連）', play: () => playBossImpactExplosionSound(1) },
+  { id: 'boss_impact_t2', group: 'boss', name: 'boss_impact Tier2', usage: 'ボス光弾着弾爆発 Tier2（3〜4連）', play: () => playBossImpactExplosionSound(2) },
+  { id: 'boss_impact_t3', group: 'boss', name: 'boss_impact Tier3', usage: 'ボス光弾着弾爆発 Tier3（5連以上）', play: () => playBossImpactExplosionSound(3) },
+  { id: 'stage_enter', group: 'boss', name: 'stage_enter (1.5s)', usage: '出撃トランジション（ブリーフィング→ラン開始）', play: () => playStageEnterTransitionSE(1.5) },
+  { id: 'stage_clear', group: 'boss', name: 'stage_clear', usage: 'ステージクリア・ファンファーレ', play: () => playStageClearFanfare() },
+  { id: 'last_node_clear', group: 'boss', name: 'last_node_clear', usage: '最終ノード（ボス）撃破ジングル', play: () => playSE('last_node_clear') },
+  { id: 'game_over', group: 'boss', name: 'game_over', usage: 'ゲームオーバー基本ジングル', play: () => playGameOverSound() },
+  { id: 'game_over_seq', group: 'boss', name: 'game_over_seq (3.0s)', usage: 'ゲームオーバー演出シーケンス（3秒）', play: () => playGameOverSequenceSE(3.0) },
+  { id: 'rank_up', group: 'boss', name: 'rank_up', usage: 'リザルト：ハッカーランクアップ', play: () => playRankUpSound() },
+  { id: 'reward_box', group: 'boss', name: 'reward_box', usage: 'リザルト：報酬ボックス破壊・開封', play: () => playRewardBoxOpenSound(false) },
+];
 
 const $ = (id) => document.getElementById(id);
 
@@ -308,6 +415,24 @@ function buildDebugPanelHtml() {
       </details>
 
       <details class="debug-sub-box" open>
+        <summary class="debug-sub-title"><span>🔊 サウンドテスト</span><span>▾</span></summary>
+        <div class="debug-sub-body">
+          <div class="dbg-status-line" id="dbg-bgm-status">BGM: 停止中</div>
+          <select class="dbg-select" id="dbg-bgm-select"></select>
+          <div class="dbg-row">
+            <button class="dbg-action-btn dbg-skill-btn" id="dbg-bgm-play-btn" style="flex:1">▶ BGM再生</button>
+            <button class="dbg-action-btn off" id="dbg-bgm-stop-btn" style="flex:1">⏹ BGM停止</button>
+          </div>
+          <select class="dbg-select" id="dbg-se-select"></select>
+          <div class="dbg-status-line" id="dbg-se-status">場面: -</div>
+          <div class="dbg-row">
+            <button class="dbg-action-btn" id="dbg-se-play-btn" style="flex:1">▶ SE再生</button>
+            <button class="dbg-action-btn off" id="dbg-se-stop-btn" style="flex:1">⏹ SE停止</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="debug-sub-box" open>
         <summary class="debug-sub-title"><span>🎨 描画テスト</span><span>▾</span></summary>
         <div class="debug-sub-body">
           <label class="debug-item">
@@ -490,6 +615,17 @@ export function initDebugTools(hooks = {}) {
     }
     if (chkBossInvincible) {
       chkBossInvincible.checked = Boolean(hooks.isBossInvincible?.());
+    }
+    const bgmStatusEl = $('dbg-bgm-status');
+    if (bgmStatusEl) {
+      const curKey = bgmManager.getCurrentTrackKey();
+      if (curKey) {
+        const label = DBG_BGM_USAGE_LABELS[curKey] || curKey;
+        const loopInfo = Number.isFinite(BGM_PATHS[curKey]?.loopStart) ? ` / loop:${BGM_PATHS[curKey].loopStart}s` : '';
+        bgmStatusEl.textContent = `BGM: ${curKey}（${label}${loopInfo}）`;
+      } else {
+        bgmStatusEl.textContent = 'BGM: 停止中';
+      }
     }
     updateDebugBadgeState();
     refreshForcedSupportPills();
@@ -1408,6 +1544,93 @@ export function initDebugTools(hooks = {}) {
         openChromebookPreview();
       });
     }
+  }
+
+  // --- サウンドテスト初期化 ---
+  {
+    const bgmSel = $('dbg-bgm-select');
+    const bgmPlayBtn = $('dbg-bgm-play-btn');
+    const bgmStopBtn = $('dbg-bgm-stop-btn');
+    const seSel = $('dbg-se-select');
+    const seStatusEl = $('dbg-se-status');
+    const sePlayBtn = $('dbg-se-play-btn');
+    const seStopBtn = $('dbg-se-stop-btn');
+    let activeDebugSeHandle = null;
+
+    if (bgmSel) {
+      bgmSel.innerHTML = '';
+      Object.entries(BGM_PATHS).forEach(([key, def]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        const label = DBG_BGM_USAGE_LABELS[key] || key;
+        const loopTag = Number.isFinite(def?.loopStart) ? ` [loop:${def.loopStart}s]` : '';
+        opt.textContent = `${key}｜${label}${loopTag}`;
+        bgmSel.appendChild(opt);
+      });
+      const currentBgm = bgmManager.getCurrentTrackKey();
+      if (currentBgm && BGM_PATHS[currentBgm]) {
+        bgmSel.value = currentBgm;
+      }
+    }
+
+    const syncSeStatusText = (extra = '') => {
+      if (!seStatusEl || !seSel) return;
+      const item = DBG_SE_CATALOG.find((s) => s.id === seSel.value);
+      const base = item ? `場面: ${item.usage}` : '場面: -';
+      seStatusEl.textContent = extra ? `${base}（${extra}）` : base;
+    };
+
+    if (seSel) {
+      populateGroupedSelect(
+        seSel,
+        DBG_SE_CATALOG,
+        DBG_SE_GROUPS.map((g) => g.key),
+        (it) => it.group,
+        (gKey) => DBG_SE_GROUPS.find((g) => g.key === gKey)?.label || gKey,
+        (it) => `[${it.name}] ${it.usage}`,
+      );
+      seSel.addEventListener('change', () => syncSeStatusText());
+      syncSeStatusText();
+    }
+
+    bgmPlayBtn?.addEventListener('click', () => {
+      const key = bgmSel?.value;
+      if (!key || !BGM_PATHS[key]) return;
+      playBgm(key, { fadeMs: 250, restart: true, syncBar: false });
+      refreshStatusDisplays();
+    });
+
+    bgmStopBtn?.addEventListener('click', () => {
+      stopBgm(250);
+      const bgmStatusEl = $('dbg-bgm-status');
+      if (bgmStatusEl) bgmStatusEl.textContent = 'BGM: 停止中';
+    });
+
+    sePlayBtn?.addEventListener('click', () => {
+      const item = DBG_SE_CATALOG.find((s) => s.id === seSel?.value);
+      if (!item) return;
+      if (activeDebugSeHandle && typeof activeDebugSeHandle.stop === 'function') {
+        activeDebugSeHandle.stop();
+        activeDebugSeHandle = null;
+      }
+      if (item.id === 'move_bass') {
+        stopAllLoopSE();
+      }
+      const res = item.play();
+      if (res && typeof res.stop === 'function') {
+        activeDebugSeHandle = res;
+      }
+      syncSeStatusText(item.id === 'move_bass' ? 'ループ再生中' : '再生');
+    });
+
+    seStopBtn?.addEventListener('click', () => {
+      stopAllLoopSE();
+      if (activeDebugSeHandle && typeof activeDebugSeHandle.stop === 'function') {
+        activeDebugSeHandle.stop();
+        activeDebugSeHandle = null;
+      }
+      syncSeStatusText('停止');
+    });
   }
 
   refreshStatusDisplays();

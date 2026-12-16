@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:copy": "vite build && powershell -NoProfile -Command \"Get-Content -Raw -Encoding UTF8 dist/index.html | Set-Clipboard\"",
     "validate": "node scripts/validate-masters.mjs",
     "test": "node scripts/validate-masters.mjs && node --test tests/*.test.mjs"
   },

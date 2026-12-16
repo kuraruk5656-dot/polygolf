@@ -29,6 +29,7 @@ description: 日本語での回答方針および Node.js (Vite / Three.js) 開�
 - `node_modules/`、`dist/`、環境変数ファイル（`.env*`）、ログファイル、一時バックアップフォルダ（`.backup-*` など）はコミットしない。
 - `.agents/rules/` や `docs/` はチーム・プロジェクト共有資産として Git で管理する。
 - 破壊的な変更や大規模なリファクタリングを行う前は、変更範囲を明確にしてから進める。
+- ユーザーからプッシュ（`git push`）を依頼された際は、Google サイトの HTML 埋め込みページ更新用として、プッシュ処理とあわせて `npm run build:copy` を自動実行し、`dist/index.html` の内容をクリップボードへコピーすること。同時に、対象ページ（https://sites.google.com/d/1qWM9-4U4QIDJdgp8_nvIyj1KUblIOmH4/p/1DaGTztUZpYQVF502og0XFURxG4PKrNEn/edit ）を既定のブラウザで開くこと（Windows クリップボード操作・ブラウザ起動が必要なため、エージェント実行時は `BypassSandbox: true` で実行する）。
 
 ## 5. バージョン更新時の変更箇所
 
