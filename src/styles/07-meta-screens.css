@@ -37,6 +37,7 @@
 
 #home-screen .meta-top-bar,
 #home-screen .home-menu-bare,
+#home-screen .home-mail-tray,
 #contract-select-screen .meta-top-bar,
 #contract-select-screen .contract-target-hud,
 #contract-select-screen .contract-mission-dock {
@@ -239,6 +240,7 @@
   position: relative;
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
   padding-top: 0;
 }
@@ -2861,7 +2863,8 @@
   .home-theme-corner {
     justify-content: space-between;
   }
-  .home-menu-bare {
+  .home-menu-bare,
+  .home-mail-section {
     width: 100%;
     min-width: 0;
   }
@@ -3354,3 +3357,254 @@
 .medal-tooltip-body{display:none}
 @media (max-width:900px){.home-hub-body{flex-direction:column;gap:6px}#home-rank-medal.home-rank-medal-floating.home-header-outer-bottom-right{position:relative;top:auto;right:auto;align-self:flex-end}}
 @media (max-width:720px){#home-rank-medal.home-rank-medal-floating.home-header-outer-bottom-right,.header-medal-canvas-wrap{height:36px}.header-medal-canvas-wrap{max-width:calc(100vw - 84px)}}
+
+/* ==========================================================================
+   ホーム画面：受信メールトレイ（#home-mail-tray）＆アーカイブ「ログ」タブ
+   ========================================================================== */
+.home-mail-section {
+  width: min(500px, 100%);
+  min-width: 320px;
+  max-width: 100%;
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  z-index: 3;
+}
+
+.home-mail-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  position: relative;
+  z-index: 3;
+}
+
+.home-mail-tile {
+  position: relative;
+  width: 120px;
+  min-height: 98px;
+  padding: 10px 8px 9px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  background: var(--ui-panel-tint, rgba(8, 15, 28, 0.88));
+  border: 1.5px solid color-mix(in srgb, var(--ui-accent, #38bdf8) 55%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), 0 0 12px var(--ui-glow, rgba(56, 189, 248, 0.18));
+  color: #e2e8f0;
+  cursor: pointer;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+  box-sizing: border-box;
+}
+
+.home-mail-tile:hover,
+.home-mail-tile:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--ui-accent, #38bdf8);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.58), 0 0 18px var(--ui-glow, rgba(56, 189, 248, 0.34));
+  outline: none;
+}
+
+.home-mail-tile.is-story {
+  border-color: rgba(255, 59, 92, 0.82);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.52), 0 0 16px rgba(255, 59, 92, 0.32);
+}
+
+.home-mail-tile.is-story:hover,
+.home-mail-tile.is-story:focus-visible {
+  border-color: #ff3b5c;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.62), 0 0 22px rgba(255, 59, 92, 0.48);
+}
+
+.home-mail-tile.is-read {
+  opacity: 0.68;
+  border-color: rgba(148, 163, 184, 0.42);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+.home-mail-tile.is-read:hover,
+.home-mail-tile.is-read:focus-visible {
+  opacity: 0.96;
+  border-color: rgba(203, 213, 225, 0.72);
+}
+
+.home-mail-icon-wrap {
+  position: relative;
+  width: 44px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-mail-svg {
+  width: 40px;
+  height: 32px;
+  display: block;
+}
+
+.home-mail-unread-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ui-accent, #38bdf8);
+  border: 1.5px solid #060c18;
+  box-shadow: 0 0 8px var(--ui-accent, #38bdf8);
+}
+
+.home-mail-tile.is-story .home-mail-unread-dot {
+  background: #ff3b5c;
+  box-shadow: 0 0 10px #ff3b5c;
+}
+
+.home-mail-subject {
+  width: 100%;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.32;
+  color: #f1f5f9;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: break-word;
+}
+
+.home-mail-tile.is-story:not(.is-read) .home-mail-subject {
+  color: #ffe4e9;
+}
+
+.home-mail-tile.is-read .home-mail-subject {
+  color: #cbd5e1;
+}
+
+.home-mail-tile.mail-attention-pulse {
+  animation: homeMailAttentionPulse 0.45s ease-in-out 4;
+}
+
+@keyframes homeMailAttentionPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.52), 0 0 16px rgba(255, 59, 92, 0.35);
+    border-color: #ff3b5c;
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 28px rgba(255, 59, 92, 0.92), 0 0 10px rgba(255, 255, 255, 0.5);
+    border-color: #ff8aa0;
+  }
+}
+
+@media (max-width: 900px) {
+  .home-mail-section {
+    margin-top: 12px;
+    margin-bottom: 12px;
+    max-width: 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .home-mail-tray {
+    justify-content: flex-start;
+  }
+}
+
+/* アーカイブ画面「ログ」タブ */
+.archive-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px 14px;
+}
+
+.archive-log-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--ui-panel-tint, rgba(8, 15, 28, 0.84));
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+  box-sizing: border-box;
+}
+
+.archive-log-row:hover,
+.archive-log-row:focus-visible {
+  border-color: var(--ui-accent, #38bdf8);
+  background: rgba(15, 28, 52, 0.92);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.archive-log-row.is-story {
+  border-color: rgba(255, 59, 92, 0.42);
+}
+
+.archive-log-row.is-story:hover,
+.archive-log-row.is-story:focus-visible {
+  border-color: #ff3b5c;
+}
+
+.archive-log-icon {
+  width: 38px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.archive-log-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.archive-log-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.archive-log-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.archive-log-empty {
+  padding: 36px 20px;
+  border-radius: 12px;
+  background: rgba(8, 15, 28, 0.62);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  color: #94a3b8;
+  text-align: center;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}

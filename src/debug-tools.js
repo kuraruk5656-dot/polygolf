@@ -92,6 +92,8 @@ const DBG_BGM_USAGE_LABELS = {
   battle_hard: 'ハードバトル',
   battle_boss: 'ボスバトル',
   battle_final: 'ストーリー最終戦（未実装）',
+  battle_cult: 'カルトバトル（未実装）',
+  battle_g2c2: 'G2C2バトル（未実装）',
   result: 'リザルト画面',
 };
 

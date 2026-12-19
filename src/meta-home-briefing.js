@@ -38,9 +38,12 @@ import {
   exportSaveToJsonString,
   parseAndValidateSaveJson,
   importValidatedSaveBundle,
+  markHomeMailAsRead,
+  hasUnreadStoryHomeMail,
+  getUnreadStoryHomeMails,
 } from './save-profile.js';
 import { playSelectSound, playClickSound, playErrorSound, playBgm, unlockAudio, setBgmVolume, setSeVolume, playStageEnterTransitionSE, playSupportUpgradeToggleSound } from './audio.js';
-import { showToast, hideKwTooltip, showEuclidMessage, showEuclidDirectMessage, setEuclidAvatarLiteMode, openPlayGuideModal, triggerPlayGuideEvents, syncPlayGuideControlsUI, resetAllSeenPlayGuides, renderBossRuleChipsHtml, getDifficultyStarsHtml, renderContractDetailHtml } from './ui-overlays.js';
+import { showToast, hideKwTooltip, showEuclidMessage, showEuclidDirectMessage, setEuclidAvatarLiteMode, openPlayGuideModal, triggerPlayGuideEvents, syncPlayGuideControlsUI, resetAllSeenPlayGuides, renderBossRuleChipsHtml, getDifficultyStarsHtml, renderContractDetailHtml, playCommDialogue } from './ui-overlays.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1229,8 +1232,230 @@ function syncHeaderRankMedal(rank) {
   startHeaderMedalLoop();
 }
 
+let activeMailModalType = null;
+let activeMailAttachmentDialogueId = null;
+let mailPulseResetTimer = null;
+let mailPhaseTimer = null;
+const MAIL_UNFOLD_DURATION_MS = 240;
+const MAIL_LOAD_DURATION_MS = 500;
+const MAIL_FOLD_DURATION_MS = 220;
+
+function clearMailPhaseTimer() {
+  if (mailPhaseTimer) {
+    clearTimeout(mailPhaseTimer);
+    mailPhaseTimer = null;
+  }
+}
+
+function buildHomeMailEnvelopeSvg({ isStory = false, isRead = false } = {}) {
+  const stroke = isRead
+    ? '#94a3b8'
+    : (isStory ? '#ff3b5c' : 'var(--ui-accent, #38bdf8)');
+  const fillBody = isRead
+    ? 'rgba(30, 41, 59, 0.55)'
+    : (isStory ? 'rgba(255, 59, 92, 0.16)' : 'rgba(56, 189, 248, 0.16)');
+  if (isRead) {
+    // 開封済み封筒（フラップ開放・メッセージシートが覗く形状）
+    return `<svg class="home-mail-svg is-read" viewBox="0 0 40 32" fill="none" aria-hidden="true">
+      <rect x="8" y="4" width="24" height="15" rx="1.5" fill="rgba(226, 232, 240, 0.18)" stroke="${stroke}" stroke-width="1.4"/>
+      <line x1="12" y1="8.5" x2="28" y2="8.5" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round"/>
+      <line x1="12" y1="12.5" x2="23" y2="12.5" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M4 13L20 2L36 13V27C36 28.1 35.1 29 34 29H6C4.9 29 4 28.1 4 27V13Z" fill="${fillBody}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M4 13L20 22L36 13" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round"/>
+    </svg>`;
+  }
+  // 未読封筒（フラップ閉鎖）
+  return `<svg class="home-mail-svg is-unread" viewBox="0 0 40 32" fill="none" aria-hidden="true">
+    <rect x="4" y="7" width="32" height="21" rx="2.5" fill="${fillBody}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M5 8.5L20 19.5L35 8.5" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5 26.5L14.5 16.5M35 26.5L25.5 16.5" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round" opacity="0.55"/>
+  </svg>`;
+}
+
+/**
+ * ホーム画面・アーカイブ共通のメール閲覧モーダルを開く
+ */
+export function openMailModal(mail, options = {}) {
+  if (!mail) return;
+  const modal = $('home-mail-modal');
+  if (!modal) return;
+  const mailType = mail.mailType === 'story' ? 'story' : 'flavor';
+  const box = modal.querySelector('.home-mail-modal-box');
+  if (box) box.dataset.mailKind = mailType;
+  const badgeEl = $('home-mail-modal-badge');
+  if (badgeEl) {
+    badgeEl.textContent = options.badgeText || (mailType === 'story' ? '重要通信' : '依頼完了通信');
+  }
+  const senderEl = $('home-mail-modal-sender');
+  if (senderEl) senderEl.textContent = mail.sender || '不明な送信元';
+  const subjectEl = $('home-mail-modal-subject');
+  if (subjectEl) subjectEl.textContent = mail.subject || '';
+  const bodyEl = $('home-mail-modal-body');
+  if (bodyEl) bodyEl.textContent = mail.body || '';
+  const attachWrap = $('home-mail-attachment-wrap');
+  const attachLabel = $('home-mail-attachment-label');
+  const attachId = typeof mail.attachmentDialogueId === 'string' ? mail.attachmentDialogueId.trim() : '';
+  activeMailAttachmentDialogueId = attachId || null;
+  if (attachWrap) {
+    attachWrap.style.display = activeMailAttachmentDialogueId ? 'flex' : 'none';
+  }
+  if (attachLabel) {
+    attachLabel.textContent = (typeof mail.attachmentLabel === 'string' && mail.attachmentLabel.trim())
+      ? mail.attachmentLabel.trim()
+      : '添付ファイルを再生';
+  }
+  activeMailModalType = options.allowBackdropClose === true ? 'flavor' : mailType;
+  const loadingEl = $('home-mail-modal-loading');
+  clearMailPhaseTimer();
+  if (box) {
+    box.dataset.phase = 'closed';
+    box.setAttribute('aria-busy', 'true');
+    if (loadingEl) loadingEl.setAttribute('aria-hidden', 'true');
+    void box.offsetWidth;
+    box.dataset.phase = 'opening';
+  }
+  modal.style.display = 'flex';
+  mailPhaseTimer = setTimeout(() => {
+    mailPhaseTimer = null;
+    if (box) box.dataset.phase = 'loading';
+    if (loadingEl) loadingEl.setAttribute('aria-hidden', 'false');
+    mailPhaseTimer = setTimeout(() => {
+      mailPhaseTimer = null;
+      if (box) {
+        box.dataset.phase = 'ready';
+        box.setAttribute('aria-busy', 'false');
+      }
+      if (loadingEl) loadingEl.setAttribute('aria-hidden', 'true');
+    }, MAIL_LOAD_DURATION_MS);
+  }, MAIL_UNFOLD_DURATION_MS);
+}
+
+/**
+ * メール閲覧モーダルを閉じる
+ */
+export function closeMailModal({ force = false, immediate = false } = {}) {
+  const modal = $('home-mail-modal');
+  if (!modal || modal.style.display !== 'flex') return false;
+  const box = modal.querySelector('.home-mail-modal-box');
+  const loadingEl = $('home-mail-modal-loading');
+  if (!force && activeMailModalType === 'story') return false;
+  if (!immediate && box?.dataset.phase === 'closing') return false;
+
+  clearMailPhaseTimer();
+  if (loadingEl) loadingEl.setAttribute('aria-hidden', 'true');
+
+  if (immediate || !box) {
+    if (box) {
+      box.dataset.phase = 'closed';
+      box.setAttribute('aria-busy', 'false');
+    }
+    modal.style.display = 'none';
+    activeMailModalType = null;
+    activeMailAttachmentDialogueId = null;
+    return true;
+  }
+
+  box.dataset.phase = 'closing';
+  box.setAttribute('aria-busy', 'false');
+  mailPhaseTimer = setTimeout(() => {
+    mailPhaseTimer = null;
+    box.dataset.phase = 'closed';
+    modal.style.display = 'none';
+    activeMailModalType = null;
+    activeMailAttachmentDialogueId = null;
+  }, MAIL_FOLD_DURATION_MS);
+  return true;
+}
+
+/**
+ * Escapeキー押下時のメール閲覧モーダル閉鎖ハンドラ
+ * - flavor（またはログ再閲覧）は閉じて true
+ * - story（未確認防止のため明示ボタン閉鎖が基本）は閉じずにイベント消費（true）
+ */
+export function handleMailModalEscape() {
+  const modal = $('home-mail-modal');
+  if (!modal || modal.style.display !== 'flex') return false;
+  const box = modal.querySelector('.home-mail-modal-box');
+  if (box?.dataset.phase === 'closing') return true;
+  if (activeMailModalType === 'story') return true;
+  playClickSound();
+  closeMailModal({ force: true });
+  return true;
+}
+
+function pulseUnreadStoryMailTiles(profile) {
+  const trayEl = $('home-mail-tray');
+  if (!trayEl) return;
+  const unreadIds = new Set(getUnreadStoryHomeMails(profile).map((m) => m.id));
+  if (unreadIds.size === 0) return;
+  trayEl.querySelectorAll('.home-mail-tile').forEach((tile) => {
+    if (!unreadIds.has(tile.dataset.mailId)) return;
+    tile.classList.remove('mail-attention-pulse');
+    void tile.offsetWidth;
+    tile.classList.add('mail-attention-pulse');
+  });
+  if (mailPulseResetTimer) clearTimeout(mailPulseResetTimer);
+  mailPulseResetTimer = setTimeout(() => {
+    trayEl.querySelectorAll('.home-mail-tile.mail-attention-pulse').forEach((tile) => {
+      tile.classList.remove('mail-attention-pulse');
+    });
+    mailPulseResetTimer = null;
+  }, 2000);
+}
+
+function renderHomeMailTray(profile) {
+  const sectionEl = $('home-mail-section');
+  const trayEl = $('home-mail-tray');
+  if (!trayEl) return;
+  const mails = Array.isArray(profile?.storyState?.pendingHomeMails)
+    ? profile.storyState.pendingHomeMails
+    : [];
+  if (mails.length === 0) {
+    trayEl.innerHTML = '';
+    trayEl.style.display = 'none';
+    if (sectionEl) sectionEl.style.display = 'none';
+    return;
+  }
+  trayEl.innerHTML = '';
+  trayEl.style.display = 'flex';
+  if (sectionEl) sectionEl.style.display = 'flex';
+  mails.forEach((mail) => {
+    const isStory = mail.mailType === 'story';
+    const isRead = Boolean(mail.isRead);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `home-mail-tile ${isStory ? 'is-story' : 'is-flavor'} ${isRead ? 'is-read' : 'is-unread'}`;
+    btn.dataset.mailId = mail.id;
+    btn.setAttribute(
+      'aria-label',
+      `${isStory ? '重要通信' : '依頼完了通信'}${isRead ? '（既読）' : '（未読）'}: ${mail.subject}`
+    );
+    btn.innerHTML = `
+      <span class="home-mail-icon-wrap">
+        ${buildHomeMailEnvelopeSvg({ isStory, isRead })}
+        ${isRead ? '' : '<span class="home-mail-unread-dot" aria-hidden="true"></span>'}
+      </span>
+      <span class="home-mail-subject"></span>
+    `;
+    const subjEl = btn.querySelector('.home-mail-subject');
+    if (subjEl) subjEl.textContent = mail.subject || '';
+    btn.addEventListener('click', () => {
+      playSelectSound();
+      const latestProf = metaHooks.getProfile() || loadProfileFromStorage();
+      const updatedProf = markHomeMailAsRead(latestProf, mail.id);
+      const savedProf = saveProfileToStorage(updatedProf);
+      metaHooks.setProfile(savedProf);
+      renderHomeMailTray(savedProf);
+      const openedMail = savedProf.storyState.pendingHomeMails.find((m) => m.id === mail.id) || { ...mail, isRead: true };
+      openMailModal(openedMail);
+    });
+    trayEl.appendChild(btn);
+  });
+}
+
 export function closeMetaScreens() {
   hideKwTooltip();
+  closeMailModal({ force: true, immediate: true });
   setScreenDisplay('home-screen', 'none');
   setScreenDisplay('home-system-modal', 'none');
   setScreenDisplay('confirm-sim-start-modal', 'none');
@@ -1267,6 +1492,7 @@ export function openHomeScreen(options = {}) {
   playBgm('home', options?.bgmOptions);
   setScreenDisplay('title-screen', 'none');
   setScreenDisplay('home-system-modal', 'none');
+  closeMailModal({ force: true, immediate: true });
   setScreenDisplay('confirm-sim-start-modal', 'none');
   setScreenDisplay('contract-select-screen', 'none');
   setScreenDisplay('briefing-screen', 'none');
@@ -1366,6 +1592,7 @@ export function openBriefingScreen() {
 function renderHomeScreen() {
   const profile = metaHooks.getProfile() || loadProfileFromStorage();
   applyProfileUiTheme(profile);
+  renderHomeMailTray(profile);
   const rankInfo = getProfileRankInfo(profile);
 
   const badgeEl = $('home-rank-badge');
@@ -1952,8 +2179,37 @@ function bindHomeListeners() {
   });
 
   $('home-contracts-btn')?.addEventListener('click', () => {
+    const profile = metaHooks.getProfile() || loadProfileFromStorage();
+    if (hasUnreadStoryHomeMail(profile)) {
+      playErrorSound();
+      showEuclidMessage('home_story_mail_block', {}, { duration: 5000, layout: 'meta' });
+      pulseUnreadStoryMailTiles(profile);
+      return;
+    }
     playSelectSound();
     openContractSelectScreen({ regenerate: contractCandidates.length === 0 });
+  });
+
+  const homeMailModal = $('home-mail-modal');
+  $('home-mail-attachment-btn')?.addEventListener('click', () => {
+    if (!activeMailAttachmentDialogueId) return;
+    playSelectSound();
+    const targetDialogueId = activeMailAttachmentDialogueId;
+    playCommDialogue(targetDialogueId, {
+      onComplete: () => {
+        // 元の #home-mail-modal は開いたまま維持してフォーカスを戻す
+        $('home-mail-attachment-btn')?.focus?.();
+      },
+    });
+  });
+  $('home-mail-modal-close-footer-btn')?.addEventListener('click', () => {
+    playClickSound();
+    closeMailModal({ force: true });
+  });
+  homeMailModal?.addEventListener('click', (e) => {
+    if (e.target === homeMailModal && closeMailModal({ force: false })) {
+      playClickSound();
+    }
   });
 
   const simStartModal = $('confirm-sim-start-modal');
@@ -2273,9 +2529,9 @@ let isStageTransitionRunning = false;
 /**
  * ブリーフィングからマップへの画面切り替え演出（PTN-04: 量子暗号防壁ブレイク + SE-08）を再生する
  * @param {object} config
- * @param {{ onCovered?: () => void, onComplete?: () => void }} callbacks
+ * @param {{ onCovered?: () => void, onComplete?: () => void, mode?: 'launch' | 'reboot', floorLabel?: string }} callbacks
  */
-function playStageEnterTransition(config, { onCovered, onComplete } = {}) {
+export function playStageEnterTransition(config, { onCovered, onComplete, mode = 'launch', floorLabel = '' } = {}) {
   const overlayEl = $('cyber-transition-overlay');
   const mountEl = $('transition-dynamic-mount');
   const blTelemetryEl = $('hud-bl-telemetry');
@@ -2286,14 +2542,22 @@ function playStageEnterTransition(config, { onCovered, onComplete } = {}) {
     onComplete?.();
     return;
   }
-  if (isStageTransitionRunning) return;
+  if (isStageTransitionRunning) {
+    onCovered?.();
+    onComplete?.();
+    return;
+  }
   isStageTransitionRunning = true;
 
+  const isReboot = mode === 'reboot';
   const diffCfg = getDifficultyConfig(config?.difficulty);
   const secCode = diffCfg?.code || (config?.difficulty === 0 ? 'SIM-00' : `SEC-0${config?.difficulty ?? 1}`);
   const floorsStr = String(config?.totalFloors || 14).padStart(2, '0');
+  const resolvedFloor = floorLabel || '01F';
   if (trTelemetryEl) {
-    trTelemetryEl.innerHTML = `${secCode}<br>FLOOR: 01F → ${floorsStr}F`;
+    trTelemetryEl.innerHTML = isReboot
+      ? `${secCode}<br>FLOOR: ${resolvedFloor} [REBOOT]`
+      : `${secCode}<br>FLOOR: 01F → ${floorsStr}F`;
   }
   if (blTelemetryEl) {
     blTelemetryEl.textContent = 'LINK STABILITY: 0.0%';
@@ -2304,11 +2568,11 @@ function playStageEnterTransition(config, { onCovered, onComplete } = {}) {
       <div class="p4-door-left"></div>
       <div class="p4-door-right"></div>
     </div>
-    <div class="p4-cipher-box" id="p4-scramble">AUTH-KEY: #9F4A-7C2E-00X1</div>
+    <div class="p4-cipher-box" id="p4-scramble">${isReboot ? 'AUTH-KEY: #REBOOT-CONTRACT-SYNC' : 'AUTH-KEY: #9F4A-7C2E-00X1'}</div>
     <div class="tx-status-box">
-      <div class="tx-phase-pill state-warn" id="tx-pill">AUTH BARRIER // DECRYPTING</div>
-      <div class="tx-main-label" id="tx-main">量子暗号防壁を解除中...</div>
-      <div class="tx-sub-label" id="tx-sub">BYPASSING SECTOR FIREWALL</div>
+      <div class="tx-phase-pill state-warn" id="tx-pill">${isReboot ? 'CONTRACT OVERRIDE // REBOOTING' : 'AUTH BARRIER // DECRYPTING'}</div>
+      <div class="tx-main-label" id="tx-main">${isReboot ? 'システム再接続中...' : '量子暗号防壁を解除中...'}</div>
+      <div class="tx-sub-label" id="tx-sub">${isReboot ? 'RESTORING SECTOR SESSION' : 'BYPASSING SECTOR FIREWALL'}</div>
       <div class="tx-progress-track">
         <div class="tx-progress-fill" id="tx-bar"></div>
       </div>
@@ -2424,11 +2688,11 @@ function playStageEnterTransition(config, { onCovered, onComplete } = {}) {
         pillEl.textContent = 'LINK ESTABLISHED // 100%';
       }
       if (mainEl) {
-        mainEl.textContent = '接続完了';
+        mainEl.textContent = isReboot ? '再接続完了' : '接続完了';
         mainEl.style.color = 'var(--tx-emerald)';
       }
       if (subEl) {
-        subEl.textContent = 'ENTERING STAGE MAP // 01F';
+        subEl.textContent = isReboot ? `REJOINING SECTOR // ${resolvedFloor}` : 'ENTERING STAGE MAP // 01F';
       }
     }
 

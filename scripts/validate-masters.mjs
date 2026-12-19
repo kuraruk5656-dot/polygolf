@@ -23,6 +23,10 @@ import {
   ACHIEVEMENT_MASTER,
   UI_THEME_MASTER,
   CONTRACT_FLAVOR_MASTER,
+  HOME_MAIL_MASTER,
+  ARCHIVE_LOG_MASTER,
+  AVATAR_MASTER,
+  DIALOGUE_MASTER,
   PLAY_GUIDE_CATEGORIES,
   PLAY_GUIDE_ARTICLES,
   GUIDE_SVGS,
@@ -67,7 +71,7 @@ if (CARD_MASTER.length !== 85) {
   err(`[CARD_MASTER] 件数不一致: 期待=85, 実際=${CARD_MASTER.length}`);
 }
 const cardIds = assertUniqueIds(CARD_MASTER, 'CARD_MASTER');
-const expectedMissingCardIds = [50, ...Array.from({ length: 22 }, (_, i) => 78 + i)];
+const expectedMissingCardIds = [16, 50, ...Array.from({ length: 21 }, (_, i) => 79 + i)];
 for (const mid of expectedMissingCardIds) {
   if (cardIds.has(mid)) {
     err(`[CARD_MASTER] 欠番想定の ID=${mid} が存在しています`);
@@ -91,8 +95,8 @@ for (const c of CARD_MASTER) {
     normalUnlockCount++;
   }
 }
-if (normalDefaultCount !== 33 || normalUnlockCount !== 43 || statusCount !== 9) {
-  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待33), 実績=${normalUnlockCount}(期待43), 状態異常=${statusCount}(期待9)`);
+if (normalDefaultCount !== 32 || normalUnlockCount !== 44 || statusCount !== 9) {
+  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待32), 実績=${normalUnlockCount}(期待44), 状態異常=${statusCount}(期待9)`);
 }
 const freezeCard = CARD_MASTER.find(c => c.id === 103);
 if (!freezeCard?.discardGuard || freezeCard.discardGuard.minFrozenInHand !== 3 || freezeCard.discardGuard.immuneToRefresh !== true) {
@@ -349,8 +353,8 @@ if (
 ) {
   err(`[ACHIEVEMENT_MASTER] ach_14 の定義が v3 仕様と一致しません: ${JSON.stringify(ach14)}`);
 }
-if (rewardedCards.size !== 43 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
-  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待43), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);
+if (rewardedCards.size !== 44 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
+  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待44), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);
 }
 const ach22 = ACHIEVEMENT_MASTER.find(a => a.id === 'ach_22');
 const ach22CardIds = (ach22?.rewards || []).filter(r => r.type === 'card').map(r => r.id).sort((a, b) => a - b);
@@ -367,6 +371,68 @@ if (CONTRACT_FLAVOR_MASTER.contracts.length !== 30 || CONTRACT_FLAVOR_MASTER.slo
   err('[CONTRACT_FLAVOR_MASTER] contracts(30) または slotDefinitions(4) の件数が不正です');
 }
 assertUniqueIds(CONTRACT_FLAVOR_MASTER.contracts, 'CONTRACT_FLAVOR_MASTER.contracts');
+for (const ctr of CONTRACT_FLAVOR_MASTER.contracts) {
+  const cm = ctr.completionMail;
+  if (!cm || typeof cm.subject !== 'string' || !cm.subject.trim()) {
+    err(`[CONTRACT_FLAVOR_MASTER] ${ctr.id} の completionMail.subject が空または未定義です`);
+  }
+  if (!cm || typeof cm.body !== 'string' || !cm.body.trim()) {
+    err(`[CONTRACT_FLAVOR_MASTER] ${ctr.id} の completionMail.body が空または未定義です`);
+  }
+}
+
+if (!Array.isArray(HOME_MAIL_MASTER)) {
+  err('[HOME_MAIL_MASTER] 配列である必要があります');
+} else {
+  assertUniqueIds(HOME_MAIL_MASTER, 'HOME_MAIL_MASTER');
+}
+if (!Array.isArray(ARCHIVE_LOG_MASTER)) {
+  err('[ARCHIVE_LOG_MASTER] 配列である必要があります');
+} else {
+  assertUniqueIds(ARCHIVE_LOG_MASTER, 'ARCHIVE_LOG_MASTER');
+}
+
+// 8.4 AVATAR_MASTER / DIALOGUE_MASTER 検証
+const requiredAvatarIds = ['euclid', 'alan_ecdsa', 'alan_private', 'g2c2', 'ecdsa_sys', 'cult'];
+for (const avatarId of requiredAvatarIds) {
+  const av = AVATAR_MASTER?.[avatarId];
+  if (!av || av.id !== avatarId) {
+    err(`[AVATAR_MASTER] 必須ID "${avatarId}" が未定義またはID不一致です`);
+    continue;
+  }
+  const svgEntries = av.expressions ? Object.values(av.expressions) : [av.svg];
+  if (!svgEntries.length || svgEntries.some(s => typeof s !== 'string' || !s.includes('<svg'))) {
+    err(`[AVATAR_MASTER] "${avatarId}" のインラインSVG定義が不正です`);
+  }
+}
+if (!AVATAR_MASTER?.euclid?.expressions || !['NORMAL', 'JOY', 'ALERT', 'FEAR', 'SADNESS'].every(k => AVATAR_MASTER.euclid.expressions[k])) {
+  err('[AVATAR_MASTER] euclid の表情5種（NORMAL/JOY/ALERT/FEAR/SADNESS）が揃っていません');
+}
+const validSlots = new Set(['center', 'left', 'right']);
+const validActions = new Set(['open', 'speak', 'close']);
+for (const [dlgKey, dlg] of Object.entries(DIALOGUE_MASTER || {})) {
+  if (!dlg || dlg.id !== dlgKey || !Array.isArray(dlg.steps) || dlg.steps.length === 0) {
+    err(`[DIALOGUE_MASTER] "${dlgKey}" の定義が不正です`);
+    continue;
+  }
+  const stepIdSet = new Set();
+  for (const st of dlg.steps) {
+    if (st.stepId) {
+      if (stepIdSet.has(st.stepId)) err(`[DIALOGUE_MASTER] "${dlgKey}" で stepId "${st.stepId}" が重複しています`);
+      stepIdSet.add(st.stepId);
+    }
+  }
+  for (const st of dlg.steps) {
+    if (!validSlots.has(st.slot)) err(`[DIALOGUE_MASTER] "${dlgKey}" の slot "${st.slot}" が不正です`);
+    if (!validActions.has(st.action)) err(`[DIALOGUE_MASTER] "${dlgKey}" の action "${st.action}" が不正です`);
+    if (!AVATAR_MASTER?.[st.speakerId]) err(`[DIALOGUE_MASTER] "${dlgKey}" が未定義 speakerId "${st.speakerId}" を参照しています`);
+    for (const ch of st.choices || []) {
+      if (ch.nextStepId && !stepIdSet.has(ch.nextStepId)) {
+        err(`[DIALOGUE_MASTER] "${dlgKey}" の choice.nextStepId "${ch.nextStepId}" が存在しません`);
+      }
+    }
+  }
+}
 
 // 8.5 プレイガイド検証（記事23件・トリガー10件・ID規約・絵文字禁止）
 const guideCatIds = assertUniqueIds(PLAY_GUIDE_CATEGORIES, 'PLAY_GUIDE_CATEGORIES');
@@ -418,9 +484,23 @@ const mastersRaw = JSON.stringify({
   ACHIEVEMENT_MASTER,
   UI_THEME_MASTER,
   CONTRACT_FLAVOR_MASTER,
+  HOME_MAIL_MASTER,
+  ARCHIVE_LOG_MASTER,
+  AVATAR_MASTER,
+  DIALOGUE_MASTER,
   PLAY_GUIDE_CATEGORIES,
   PLAY_GUIDE_ARTICLES,
 });
+const mailPayloadText = JSON.stringify({
+  completionMails: CONTRACT_FLAVOR_MASTER.contracts.map(c => c.completionMail),
+  HOME_MAIL_MASTER,
+  ARCHIVE_LOG_MASTER,
+  AVATAR_MASTER,
+  DIALOGUE_MASTER,
+});
+if (emojiRegex.test(mailPayloadText)) {
+  err('[HOME_MAIL/ARCHIVE_LOG/DIALOGUE] 絵文字の使用が検出されました（絵文字使用禁止規約違反）');
+}
 for (const bannedWord of ['EXP', 'マリガン', '防御フィールド', 'スクウェア', 'STRANGE']) {
   if (mastersRaw.includes(bannedWord)) {
     err(`[表記規約違反] マスターデータ内に禁止表記 "${bannedWord}" が含まれています`);

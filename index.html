@@ -12,7 +12,7 @@
       <span class="gear-icon" aria-hidden="true"><svg width="18" height="18" style="width:1.15em;height:1.15em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
       <span class="title-system-label">システム</span>
     </button>
-    <div class="title-flavor-tag">QUANTUM GEOMETRY INTRUSION PROTOCOL // v0.2.0(BETA)</div>
+    <div class="title-flavor-tag">QUANTUM GEOMETRY INTRUSION PROTOCOL // v0.2.1(BETA)</div>
     <h1 id="game-title">ポリゴルフ</h1>
     <p class="subtitle">- 中学校数学 図形の移動学習アプリ -</p>
     <div class="title-menu flex-col">
@@ -29,7 +29,7 @@
     </div>
   </div>
   <div id="cyber-gameover-overlay" class="is-hidden" role="dialog" aria-modal="true" aria-live="assertive" aria-label="ミッション失敗" style="display:none;">
-    <div class="corner-hud corner-tl">NAVIGATOR // EUCLID<br>PROTOCOL: FORCE-SEVER</div>
+    <div class="corner-hud corner-tl" id="go-hud-tl">NAVIGATOR // EUCLID<br>PROTOCOL: FORCE-SEVER</div>
     <div class="corner-hud corner-tr" id="go-hud-tr">SEC-01<br>FLOOR: 01F</div>
     <div class="corner-hud corner-bl" id="go-hud-bl">LINK STABILITY: 100.0%</div>
     <div class="corner-hud corner-br" id="go-hud-br">AUTH BARRIER: BREACHED<br>STATUS: TERMINATING</div>
@@ -57,6 +57,22 @@
       <div class="mf-divider"></div>
       <div class="mf-sub" id="go-mf-sub">SPATIAL LINK TERMINATED — REACHED FLOOR 01F</div>
     </div>
+
+    <div class="go-reboot-wrap" id="go-reboot-wrap" aria-hidden="true">
+      <div class="go-reboot-frame">
+        <span class="go-reboot-corner tl" aria-hidden="true"></span>
+        <span class="go-reboot-corner tr" aria-hidden="true"></span>
+        <span class="go-reboot-corner bl" aria-hidden="true"></span>
+        <span class="go-reboot-corner br" aria-hidden="true"></span>
+        <div class="go-reboot-tag">CONTRACT OVERRIDE // SUP-15</div>
+        <div class="go-reboot-title" data-text="REBOOT">REBOOT</div>
+        <div class="go-reboot-bar" aria-hidden="true">
+          <span class="go-reboot-bar-fill"></span>
+        </div>
+        <div class="go-reboot-sub" id="go-reboot-sub">SYSTEM RECOVERY INITIATED</div>
+      </div>
+    </div>
+    <div class="go-reboot-flash" aria-hidden="true"></div>
 
     <div class="go-blackout-curtain" id="go-blackout-curtain"></div>
   </div>
@@ -678,8 +694,52 @@
             </div>
           </div>
         </nav>
+        <section id="home-mail-section" class="home-mail-section" style="display:none" aria-label="受信メールトレイ">
+          <div class="home-menu-section-label home-mail-section-label">MESSAGE//受信メール</div>
+          <div id="home-mail-tray" class="home-mail-tray"></div>
+        </section>
       </div>
     </div>
+  </div>
+  <div id="home-mail-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="home-mail-modal-subject">
+    <div class="home-mail-modal-box" data-mail-kind="flavor" data-phase="closed">
+      <div class="home-mail-modal-head">
+        <span class="home-mail-modal-badge" id="home-mail-modal-badge">依頼完了通信</span>
+      </div>
+      <div class="home-mail-modal-meta">
+        <span class="home-mail-modal-sender-label">FROM:</span>
+        <span class="home-mail-modal-sender" id="home-mail-modal-sender"></span>
+      </div>
+      <h3 class="home-mail-modal-subject" id="home-mail-modal-subject"></h3>
+      <div class="home-mail-modal-body" id="home-mail-modal-body"></div>
+      <div class="home-mail-attachment-wrap" id="home-mail-attachment-wrap" style="display:none">
+        <button type="button" class="btn home-mail-attachment-btn" id="home-mail-attachment-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" fill-opacity="0.24"/></svg>
+          <span id="home-mail-attachment-label">添付ファイルを再生</span>
+        </button>
+      </div>
+      <div class="home-mail-modal-footer">
+        <button type="button" class="btn home-mail-modal-close-footer" id="home-mail-modal-close-footer-btn">閉じる</button>
+      </div>
+      <div class="home-mail-modal-loading" id="home-mail-modal-loading" aria-hidden="true">
+        <div class="home-mail-loading-spinner" aria-hidden="true"></div>
+        <div class="home-mail-loading-label">LOADING MESSAGE...</div>
+        <div class="home-mail-loading-bar" aria-hidden="true">
+          <div class="home-mail-loading-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="comm-dialogue-overlay" class="comm-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="comm-dialogue-title" style="display:none">
+    <div class="comm-dialogue-topbar">
+      <div class="comm-dialogue-title-wrap">
+        <span class="comm-live-dot" aria-hidden="true"></span>
+        <span id="comm-dialogue-title" class="comm-dialogue-title">INCOMING TRANSMISSION</span>
+      </div>
+      <button type="button" class="btn comm-skip-btn" id="btn-comm-skip">SKIP</button>
+    </div>
+    <div id="comm-window-stage" class="comm-window-stage" aria-live="polite"></div>
+    <div class="comm-dialogue-hint" id="comm-dialogue-hint">クリック／タップで次へ</div>
   </div>
   <div id="home-system-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="home-system-title">
     <div class="confirm-quit-box home-system-box">

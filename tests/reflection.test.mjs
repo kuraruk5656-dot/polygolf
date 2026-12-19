@@ -319,11 +319,10 @@ for (const id of [1, 2, 3]) {
 }
 for (const [id, expLimit] of [
   [15, 2],
-  [16, 3],
   [17, 4],
   [18, 6],
   [25, 3],
-  [26, 6],
+  [26, 5],
   [27, 5],
 ]) {
   const c = CARD_MASTER.find((x) => x.id === id);

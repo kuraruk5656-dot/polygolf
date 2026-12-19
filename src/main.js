@@ -94,6 +94,8 @@ import {
   getIconSVG,
   syncHeaderMapPeekButton,
   triggerPlayGuideEvents,
+  playCommDialogue,
+  handleCommDialogueEscape,
 } from './ui-overlays.js';
 import {
   stopEventBackground,
@@ -137,6 +139,7 @@ import {
   applyRunSaveToGameState,
   applyRunConfigToGameState,
   applyRunResultToProfile,
+  consumeHomeMailsOnLaunch,
   calculateRunClearXp,
   calculateRunXpBreakdown,
   getAvailableCardPool,
@@ -149,6 +152,9 @@ import {
   closeMetaScreens,
   isFreeplayModeActive,
   requestSaveImportWithConfirm,
+  openMailModal,
+  handleMailModalEscape,
+  playStageEnterTransition,
 } from './meta-home-briefing.js';
 import {
   bindMetaArchiveResultHooks,
@@ -214,6 +220,7 @@ import {
   evaluateSpecialFloorTurnEndPenalties,
   evaluateTurnEndRules,
   tryTriggerRebootContract,
+  getDataErosionReplacementCandidates,
   getSpecialFloorConfigsForRules,
   calculateStageClearRewards,
   getSkillCount,
@@ -226,6 +233,7 @@ import {
   getInefficiencyCount,
   isZeroCostSkillActiveFor,
   getEffectiveCost,
+  getCardPlayCostSnapshot,
   updateTrickRecord,
   recordGoalTrickAchievements,
   recordStageClearAchievements,
@@ -244,6 +252,7 @@ import {
   restoreGameStateSnapshot,
   cloneDeck,
   createDeckEntry,
+  normalizeDeckEntries,
 } from './state.js';
 import {
   V3,
@@ -276,6 +285,7 @@ import {
   spawnDrawFromDeckEffect,
   spawnRewardCardToDeckOrbEffect,
   spawnLinkParticles,
+  spawnTeleportRings,
   pivot,
   clearBoardMeshes,
   syncObstaclesFromSpecs,
@@ -494,6 +504,7 @@ function finalizeRunAndRecordResult(isVictory) {
     difficulty,
     reachedFloor: gameState.currentMapFloor || 1,
     totalFloors,
+    contractId: gameState.runContractId || null,
     contractTitle: contractObj?.title || '',
     stagesClearedDelta: history.length,
     noUndoClearsDelta,
@@ -757,9 +768,7 @@ function drawCard(logs = null) {
       const targetMesh = moveTargets[M.floor(sRnd() * moveTargets.length)];
       const oldName = targetMesh.userData['カード名'];
       const oldId = targetMesh.userData.id;
-      const moveAvailable = getCurrentAvailableCardPool().filter(m => ['平行移動', '回転移動', '対称移動'].includes(m['種類']));
-      const movePool = moveAvailable.filter(m => m.id !== oldId);
-      const activeMovePool = movePool.length > 0 ? movePool : moveAvailable;
+      const activeMovePool = getDataErosionReplacementCandidates(oldId);
       if (activeMovePool.length > 0) {
         const picked = activeMovePool[M.floor(sRnd() * activeMovePool.length)];
         const entry = createDeckEntry(picked.id, true);
@@ -779,6 +788,8 @@ function drawCard(logs = null) {
         refreshCardVisual(targetMesh);
         refreshAllHandCardVisuals();
         erodeMsg = `【データ侵食】「${oldName}」が「${newInst['カード名']}」に変化（データ侵食を破壊）`;
+      } else {
+        erodeMsg = '【データ侵食】変化先候補がないため不発（データ侵食を破壊）';
       }
     }
     playDestroySound();
@@ -1079,6 +1090,15 @@ function showStageClear() {
       cards: Array.isArray(gameState.currentStagePlayLog) ? [...gameState.currentStagePlayLog] : [],
     });
   }
+  if (!gameState.isTutorialMode && !gameState.isBossStage && gameState.currentMapNodeId) {
+    resetTargetingUI();
+    clearHandCards();
+    gameState.discardPile = [];
+    gameState.drawPile = normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) =>
+      createCardInstance(entry.cardId, idx + 1, entry)
+    );
+    updateDeckUI();
+  }
   const clearScreenEl = $('clear-screen');
   const clearTextEl = $('clear-text');
   const targetClearLabel = gameState.isBossStage ? 'MISSION COMPLETED' : 'STAGE CLEAR';
@@ -1212,8 +1232,10 @@ function showStageClear() {
             healHP(baseHeal, false);
             if (getSkillCount(58) && overflowHeal > 0) {
               const bonusCredit = overflowHeal * 20 * getSkillCount(58);
+              const startCredits = gameState.playerCredits;
               gameState.playerCredits += bonusCredit;
-              updateCreditsUI();
+              playCreditCountUpSound();
+              animateCreditsCountUp(startCredits, gameState.playerCredits, 1000);
               flashSkillHUD(58);
             }
             markClaimed();
@@ -1437,6 +1459,527 @@ function stopGameOverOverlayEffect() {
     goOverlay.className = 'is-hidden';
     goOverlay.style.display = 'none';
   }
+  const goTl = $('go-hud-tl');
+  if (goTl) goTl.innerHTML = 'NAVIGATOR // EUCLID<br>PROTOCOL: FORCE-SEVER';
+}
+
+let activeRebootPurgeCleanup = null;
+
+function stopRebootPurgeEffect() {
+  if (activeRebootPurgeCleanup) {
+    activeRebootPurgeCleanup();
+    activeRebootPurgeCleanup = null;
+  }
+  const el = $('reboot-purge-overlay');
+  if (el) el.remove();
+  $('deck-view-btn')?.classList.remove('reboot-pile-pulse');
+  $('discard-view-btn')?.classList.remove('reboot-pile-pulse');
+}
+
+function isStatusCardEntryForReboot(c) {
+  return Boolean(c && (c['種類'] === '状態異常' || c['レアリティ'] === 'status' || c.type === 'status'));
+}
+
+/**
+ * 再起動契約（sup_15）で消去される状態異常カードを、除去実行直前にスナップショット収集する
+ */
+function captureRebootPurgeCards() {
+  const hasReboot = !gameState.isTutorialMode
+    && Number(gameState.runDifficulty ?? 1) !== 0
+    && Array.isArray(gameState.activeUpgradeIds)
+    && gameState.activeUpgradeIds.includes('sup_15')
+    && !gameState.usedRebootContractInRun;
+  if (!hasReboot) return [];
+
+  const entries = [];
+  const readInfo = (raw) => {
+    const name = raw?.['カード名'] || raw?.name || '状態異常';
+    const rawCost = raw?.['コスト'];
+    const costText = (rawCost !== null && rawCost !== undefined && rawCost !== '' && Number.isFinite(Number(rawCost)))
+      ? String(Number(rawCost))
+      : '—';
+    return { name, costText };
+  };
+
+  (gameState.drawPile || []).forEach((c) => {
+    if (isStatusCardEntryForReboot(c)) entries.push({ source: 'deck', ...readInfo(c) });
+  });
+  (gameState.discardPile || []).forEach((c) => {
+    if (isStatusCardEntryForReboot(c)) entries.push({ source: 'discard', ...readInfo(c) });
+  });
+  (gameState.handCards || []).forEach((mesh) => {
+    const u = mesh?.userData;
+    if (!isStatusCardEntryForReboot(u)) return;
+    let startX = window.innerWidth * 0.5;
+    let startY = window.innerHeight * 0.84;
+    if (mesh?.position && uiCamera) {
+      const p = mesh.position.clone().project(uiCamera);
+      startX = (p.x * 0.5 + 0.5) * window.innerWidth;
+      startY = (-p.y * 0.5 + 0.5) * window.innerHeight;
+    }
+    entries.push({ source: 'hand', startX, startY, ...readInfo(u) });
+  });
+  return entries;
+}
+
+/**
+ * 接続確立演出の終了直後に、山札・捨て札から状態異常カードを飛び出させ、
+ * 手札のものも含めて中央で一斉にグリッチ破壊する演出を再生する。
+ */
+function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
+  stopRebootPurgeEffect();
+  if (!Array.isArray(purgeCards) || purgeCards.length === 0) {
+    onComplete?.();
+    return;
+  }
+
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const isCompact = vw <= 600;
+  const maxShown = isCompact ? 8 : 14;
+  const shown = purgeCards.slice(0, maxShown);
+  const overflowCount = purgeCards.length - shown.length;
+
+  const getBtnCenter = (id, fallbackX, fallbackY) => {
+    const btn = $(id);
+    if (!btn) return { x: fallbackX, y: fallbackY };
+    const r = btn.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return { x: fallbackX, y: fallbackY };
+    return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+  };
+  const deckOrigin = getBtnCenter('deck-view-btn', 120, 44);
+  const discardOrigin = getBtnCenter('discard-view-btn', 210, 44);
+
+  if (shown.some((c) => c.source === 'deck')) {
+    const deckBtn = $('deck-view-btn');
+    if (deckBtn) {
+      deckBtn.classList.remove('reboot-pile-pulse');
+      void deckBtn.offsetWidth;
+      deckBtn.classList.add('reboot-pile-pulse');
+    }
+  }
+  if (shown.some((c) => c.source === 'discard')) {
+    const discardBtn = $('discard-view-btn');
+    if (discardBtn) {
+      discardBtn.classList.remove('reboot-pile-pulse');
+      void discardBtn.offsetWidth;
+      discardBtn.classList.add('reboot-pile-pulse');
+    }
+  }
+
+  const overlay = document.createElement('div');
+  overlay.id = 'reboot-purge-overlay';
+  overlay.setAttribute('aria-hidden', 'true');
+
+  const banner = document.createElement('div');
+  banner.className = 'reboot-purge-banner';
+  banner.textContent = `PURGING STATUS // ${purgeCards.length} CARD${purgeCards.length > 1 ? 'S' : ''}`;
+  overlay.appendChild(banner);
+
+  const cardW = isCompact ? 74 : 96;
+  const cardH = isCompact ? 106 : 136;
+  const maxCols = isCompact ? 4 : 7;
+  const rows = Math.ceil(shown.length / maxCols);
+  const gapX = isCompact ? 10 : 14;
+  const gapY = isCompact ? 12 : 16;
+
+  const cardItems = shown.map((info, idx) => {
+    const row = Math.floor(idx / maxCols);
+    const colsInRow = row === rows - 1 ? shown.length - row * maxCols : maxCols;
+    const col = idx - row * maxCols;
+    const stepX = Math.min(cardW + gapX, (vw - 36) / Math.max(1, colsInRow));
+    const targetX = vw * 0.5 + (col - (colsInRow - 1) * 0.5) * stepX;
+    const centerY = vh * 0.45;
+    const targetY = centerY + (row - (rows - 1) * 0.5) * (cardH + gapY);
+
+    let originX = deckOrigin.x;
+    let originY = deckOrigin.y;
+    let sourceLabel = '山札';
+    if (info.source === 'discard') {
+      originX = discardOrigin.x;
+      originY = discardOrigin.y;
+      sourceLabel = '捨て札';
+    } else if (info.source === 'hand') {
+      originX = info.startX ?? vw * 0.5;
+      originY = info.startY ?? vh * 0.84;
+      sourceLabel = '手札';
+    }
+
+    const el = document.createElement('div');
+    el.className = 'reboot-purge-card';
+    el.style.setProperty('--rp-w', `${cardW}px`);
+    el.style.setProperty('--rp-h', `${cardH}px`);
+    el.innerHTML = `
+      <div class="reboot-purge-card-head">
+        <span class="reboot-purge-card-err">ERROR</span>
+        <span class="reboot-purge-card-cost"></span>
+      </div>
+      <div class="reboot-purge-card-name"></div>
+      <div class="reboot-purge-card-source"></div>
+    `;
+    const costEl = el.querySelector('.reboot-purge-card-cost');
+    const nameEl = el.querySelector('.reboot-purge-card-name');
+    const srcEl = el.querySelector('.reboot-purge-card-source');
+    if (costEl) costEl.textContent = info.costText;
+    if (nameEl) nameEl.textContent = info.name;
+    if (srcEl) srcEl.textContent = sourceLabel;
+
+    el.style.transform = `translate(${originX}px, ${originY}px) scale(0.28) rotate(${(idx % 2 === 0 ? -1 : 1) * 18}deg)`;
+    el.style.opacity = '0';
+    overlay.appendChild(el);
+
+    return {
+      el,
+      originX,
+      originY,
+      targetX,
+      targetY,
+      startDelay: Math.min(200, idx * 28),
+      rotOffset: (col - (colsInRow - 1) * 0.5) * 3.5,
+      arcLift: info.source === 'hand' ? 42 : -36,
+    };
+  });
+
+  let overflowTimer = null;
+  if (overflowCount > 0) {
+    const ov = document.createElement('div');
+    ov.className = 'reboot-purge-overflow';
+    ov.textContent = `+${overflowCount} MORE STATUS CARDS PURGED`;
+    overlay.appendChild(ov);
+    overflowTimer = setTimeout(() => {
+      overflowTimer = null;
+      ov.classList.add('is-visible');
+    }, 220);
+  }
+
+  document.body.appendChild(overlay);
+  requestAnimationFrame(() => banner.classList.add('is-visible'));
+
+  const gen = gameState.stageGeneration;
+  const startTime = performance.now();
+  const flyDurationMs = 380;
+  const lockAtMs = flyDurationMs + Math.min(200, (shown.length - 1) * 28) + 30;
+  const destroyAtMs = lockAtMs + 260;
+  const endAtMs = destroyAtMs + 480;
+
+  let rafId = null;
+  let locked = false;
+  let destroyed = false;
+  let finished = false;
+  const shards = [];
+  const shardColors = ['#ff2a85', '#ff77aa', '#00f3ff', '#ffffff', '#b565ff'];
+
+  const cleanup = () => {
+    finished = true;
+    if (overflowTimer) {
+      clearTimeout(overflowTimer);
+      overflowTimer = null;
+    }
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    overlay.remove();
+    $('deck-view-btn')?.classList.remove('reboot-pile-pulse');
+    $('discard-view-btn')?.classList.remove('reboot-pile-pulse');
+  };
+  activeRebootPurgeCleanup = cleanup;
+
+  const spawnShards = (cx, cy) => {
+    const count = isCompact ? 8 : 12;
+    for (let i = 0; i < count; i++) {
+      const s = document.createElement('div');
+      s.className = 'reboot-purge-shard';
+      const sz = 4 + Math.random() * 8;
+      s.style.width = `${sz}px`;
+      s.style.height = `${sz * (0.45 + Math.random() * 0.9)}px`;
+      s.style.background = shardColors[i % shardColors.length];
+      s.style.boxShadow = `0 0 8px ${shardColors[i % shardColors.length]}`;
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+      const speed = 130 + Math.random() * 210;
+      overlay.appendChild(s);
+      shards.push({
+        el: s,
+        x: cx + (Math.random() - 0.5) * 28,
+        y: cy + (Math.random() - 0.5) * 34,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 60,
+        rot: Math.random() * 360,
+        vRot: (Math.random() - 0.5) * 720,
+      });
+    }
+  };
+
+  const tick = (now) => {
+    if (finished || gen !== gameState.stageGeneration) {
+      if (!finished) {
+        cleanup();
+        activeRebootPurgeCleanup = null;
+      }
+      return;
+    }
+    const elapsed = Math.max(0, now - startTime);
+
+    if (!destroyed) {
+      cardItems.forEach((item) => {
+        const localT = Math.max(0, Math.min(1, (elapsed - item.startDelay) / flyDurationMs));
+        if (localT <= 0) return;
+        const ease = 1 - Math.pow(1 - localT, 3);
+        const x = item.originX + (item.targetX - item.originX) * ease;
+        const linearY = item.originY + (item.targetY - item.originY) * ease;
+        const y = linearY - Math.sin(localT * Math.PI) * item.arcLift;
+        const scale = 0.28 + 0.72 * ease;
+        const rot = item.rotOffset * ease + (1 - ease) * 16;
+        item.el.style.opacity = `${Math.min(1, localT * 2.6)}`;
+        item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`;
+      });
+    }
+
+    if (!locked && elapsed >= lockAtMs) {
+      locked = true;
+      cardItems.forEach((item) => item.el.classList.add('is-locking'));
+    }
+
+    if (!destroyed && elapsed >= destroyAtMs) {
+      destroyed = true;
+      playDestroySound();
+      banner.classList.remove('is-visible');
+      cardItems.forEach((item) => {
+        item.el.classList.remove('is-locking');
+        item.el.classList.add('is-destroying');
+        item.el.style.transform = `translate(${item.targetX.toFixed(1)}px, ${item.targetY.toFixed(1)}px) scale(1.08) rotate(${item.rotOffset.toFixed(1)}deg)`;
+        spawnShards(item.targetX, item.targetY);
+      });
+    }
+
+    if (destroyed) {
+      const dRatio = Math.max(0, Math.min(1, (elapsed - destroyAtMs) / (endAtMs - destroyAtMs)));
+      const sec = (elapsed - destroyAtMs) / 1000;
+      shards.forEach((sh) => {
+        const px = sh.x + sh.vx * sec;
+        const py = sh.y + sh.vy * sec + 260 * sec * sec;
+        const rot = sh.rot + sh.vRot * sec;
+        sh.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) rotate(${rot.toFixed(1)}deg) scale(${(1 - dRatio * 0.7).toFixed(2)})`;
+        sh.el.style.opacity = `${Math.max(0, 1 - dRatio * 1.15).toFixed(2)}`;
+      });
+    }
+
+    if (elapsed >= endAtMs) {
+      cleanup();
+      activeRebootPurgeCleanup = null;
+      onComplete?.();
+      return;
+    }
+
+    rafId = requestAnimationFrame(tick);
+  };
+
+  rafId = requestAnimationFrame(tick);
+}
+
+function resumeCurrentBattleBgm() {
+  if (gameState.isBossStage) {
+    playBgm('battle_boss', { fadeMs: 400 });
+  } else if (gameState.currentMapNodeType === 'hard') {
+    playBgm('battle_hard', { fadeMs: 400 });
+  } else {
+    playBgm('battle_normal', { fadeMs: 400 });
+  }
+}
+
+/**
+ * 再起動契約（sup_15）発動演出：
+ * ゲームオーバー演出へ入り、途中70%でサイバーパンク風 REBOOT テロップを割り込ませ、
+ * ラン開始時の接続演出（playStageEnterTransition）経由でバトル画面へ復帰する。
+ * 接続確立演出の終了直後に、山札・捨て札・手札の状態異常カード飛び出し＆破壊演出を再生する。
+ */
+function playRebootContractSequence({ logs = [], purgeCards = [], onComplete = null, showLogMessage = true } = {}) {
+  const finishWithPurgeOrImmediate = () => {
+    const finalize = () => {
+      gameState.isGameOverTransitioning = false;
+      playHealSound();
+      if (showLogMessage && logs.length > 0) showMessage(logs.join(' / '));
+      onComplete?.();
+    };
+    if (purgeCards.length > 0) {
+      playRebootStatusPurgeEffect(purgeCards, finalize);
+      return;
+    }
+    finalize();
+  };
+
+  if (gameState.isGameOverTransitioning) {
+    onComplete?.();
+    return;
+  }
+
+  const overlayEl = $('cyber-gameover-overlay');
+  if (!overlayEl) {
+    finishWithPurgeOrImmediate();
+    return;
+  }
+
+  clearStageTimers();
+  closeAllOverlays();
+  stopAllLoopSE();
+  gameState.isGameOverTransitioning = true;
+  if ($('pass-btn')) $('pass-btn').disabled = true;
+  stopBgm(400);
+
+  const seDurationSec = 3.0;
+  const seBaseMs = seDurationSec * 1000;
+  const rebootAtMs = seBaseMs * 0.70; // 2.10s: 演出70%地点で REBOOT 割り込み
+  const rebootHoldMs = 1450;          // REBOOT テロップ表示時間
+  activeGameOverSeHandle = playGameOverSequenceSE(seDurationSec);
+
+  const tlEl = $('go-hud-tl');
+  const trEl = $('go-hud-tr');
+  const blEl = $('go-hud-bl');
+  const brEl = $('go-hud-br');
+  const scrambleEl = $('go-p1-scramble');
+  const pillEl = $('go-dc-pill');
+  const mainEl = $('go-dc-main');
+  const subEl = $('go-dc-sub');
+  const barEl = $('go-dc-bar');
+  const rebootSubEl = $('go-reboot-sub');
+
+  const diffCfg = getDifficultyConfig(gameState.runDifficulty ?? 1);
+  const sectorCode = diffCfg?.code || 'SEC-01';
+  const floorLabel = `${String(gameState.currentMapFloor || 1).padStart(2, '0')}F`;
+
+  overlayEl.className = '';
+  overlayEl.style.display = 'flex';
+  if (tlEl) tlEl.innerHTML = 'NAVIGATOR // EUCLID<br>PROTOCOL: FORCE-SEVER';
+  if (trEl) trEl.innerHTML = `${sectorCode}<br>FLOOR: ${floorLabel}`;
+  if (blEl) blEl.textContent = 'LINK STABILITY: 100.0%';
+  if (brEl) brEl.innerHTML = 'AUTH BARRIER: BREACHED<br>STATUS: TERMINATING';
+  if (pillEl) pillEl.textContent = 'COUNTDOWN DECAY // SYNC LOST';
+  if (mainEl) mainEl.textContent = '同期クロック減速中...';
+  if (subEl) subEl.textContent = `REVOKING ${sectorCode} ACCESS KEY`;
+  if (barEl) barEl.style.width = '100%';
+  if (scrambleEl) scrambleEl.textContent = 'AUTH-KEY: #EUCLID-VERIFIED-OK';
+  if (rebootSubEl) {
+    const rebootLog = logs.find((l) => l.includes('【再起動契約】')) || '';
+    const statusMatch = rebootLog.match(/状態異常(\d+)枚/);
+    const statusPart = statusMatch ? ` // PURGED ${statusMatch[1]} STATUS` : '';
+    rebootSubEl.textContent = `SYSTEM RECOVERY INITIATED — HP ${gameState.currentHP} RESTORED${statusPart}`;
+  }
+
+  const triggerShake = () => {
+    overlayEl.classList.remove('fx-shake');
+    void overlayEl.offsetWidth;
+    overlayEl.classList.add('fx-shake');
+  };
+
+  let slammed = false;
+  let rebooting = false;
+  let rebootShownAt = null;
+  let transitionStarted = false;
+  const gen = gameState.stageGeneration;
+  const startTime = performance.now();
+  const hexChars = '0123456789ABCDEF#X!?';
+
+  const applySlamPhase = () => {
+    if (slammed) return;
+    slammed = true;
+    overlayEl.classList.add('p1-slammed');
+    if (pillEl) pillEl.textContent = 'LINK SEVERED // LOCKDOWN';
+    if (mainEl) mainEl.textContent = '接続強制切断完了';
+    triggerShake();
+  };
+
+  const applyRebootPhase = (nowMs = performance.now()) => {
+    if (rebooting) return;
+    rebooting = true;
+    rebootShownAt = nowMs;
+    if (activeGameOverSeHandle) {
+      try {
+        activeGameOverSeHandle.stop();
+      } catch {
+        // ignore stop errors
+      }
+      activeGameOverSeHandle = null;
+    }
+    playSkillAcquireSound();
+    overlayEl.classList.add('is-dimmed', 'p1-slammed', 'is-rebooting');
+    if (tlEl) tlEl.innerHTML = 'OVERRIDE // SUP-15<br>PROTOCOL: REBOOT-SYNC';
+    if (blEl) blEl.textContent = 'LINK STABILITY: RECOVERING...';
+    if (brEl) brEl.innerHTML = 'CONTRACT: ACTIVE<br>STATUS: REBOOTING';
+    triggerShake();
+  };
+
+  const beginReconnectTransition = () => {
+    if (transitionStarted || gen !== gameState.stageGeneration) return;
+    transitionStarted = true;
+    if (activeGameOverRafId !== null) {
+      cancelAnimationFrame(activeGameOverRafId);
+      activeGameOverRafId = null;
+    }
+    playStageEnterTransition(
+      { difficulty: gameState.runDifficulty ?? 1 },
+      {
+        mode: 'reboot',
+        floorLabel,
+        onCovered: () => {
+          stopGameOverOverlayEffect();
+        },
+        onComplete: () => {
+          if (gen !== gameState.stageGeneration) return;
+          resumeCurrentBattleBgm();
+          finishWithPurgeOrImmediate();
+        },
+      }
+    );
+  };
+
+  const tick = (now) => {
+    if (transitionStarted || gen !== gameState.stageGeneration) {
+      activeGameOverRafId = null;
+      return;
+    }
+    const elapsed = Math.max(0, now - startTime);
+    const ratio = Math.min(1, elapsed / seBaseMs);
+    const stability = Math.max(0, (1 - Math.min(1, ratio / 0.72)) * 100);
+
+    if (!rebooting) {
+      if (barEl) barEl.style.width = `${stability.toFixed(1)}%`;
+      if (blEl) blEl.textContent = `LINK STABILITY: ${stability.toFixed(1)}%`;
+      if (ratio > 0.1) overlayEl.classList.add('is-dimmed');
+
+      if (scrambleEl) {
+        if (ratio < 0.52) {
+          let code = 'AUTH-KEY: ';
+          for (let i = 0; i < 14; i++) {
+            code += (i === 4 || i === 9) ? '-' : hexChars[Math.floor(Math.random() * hexChars.length)];
+          }
+          scrambleEl.textContent = code;
+        } else {
+          scrambleEl.textContent = 'AUTH-KEY: #REVOKED-FORCE-CUT';
+        }
+      }
+
+      if (ratio >= 0.38 && ratio < 0.52 && !slammed) {
+        if (pillEl) pillEl.textContent = 'CLOCK STALL // CRITICAL';
+        if (mainEl) mainEl.textContent = '量子防壁 緊急閉鎖中...';
+      }
+
+      if (ratio >= 0.52 && !slammed) {
+        applySlamPhase();
+      }
+
+      if (elapsed >= rebootAtMs) {
+        applyRebootPhase(now);
+      }
+    } else if (rebootShownAt !== null && (now - rebootShownAt) >= rebootHoldMs) {
+      activeGameOverRafId = null;
+      beginReconnectTransition();
+      return;
+    }
+
+    activeGameOverRafId = requestAnimationFrame(tick);
+  };
+
+  activeGameOverRafId = requestAnimationFrame(tick);
 }
 
 /**
@@ -1478,10 +2021,15 @@ function showGameOver(options = {}) {
 
   if (!abortedByPlayer && !gameState.isTutorialMode && gameState.currentHP <= 0) {
     const rebootLogs = [];
+    const purgeCards = captureRebootPurgeCards();
     if (tryTriggerRebootContract(rebootLogs)) {
-      playHealSound();
-      if (rebootLogs.length > 0) showMessage(rebootLogs.join(' / '));
-      checkDeckOutDefeat();
+      playRebootContractSequence({
+        logs: rebootLogs,
+        purgeCards,
+        onComplete: () => {
+          checkDeckOutDefeat();
+        },
+      });
       return;
     }
   }
@@ -1507,6 +2055,7 @@ function showGameOver(options = {}) {
   activeGameOverSeHandle = playGameOverSequenceSE(seDurationSec);
 
   const overlayEl = $('cyber-gameover-overlay');
+  const tlEl = $('go-hud-tl');
   const trEl = $('go-hud-tr');
   const blEl = $('go-hud-bl');
   const brEl = $('go-hud-br');
@@ -1536,6 +2085,7 @@ function showGameOver(options = {}) {
 
   overlayEl.className = '';
   overlayEl.style.display = 'flex';
+  if (tlEl) tlEl.innerHTML = 'NAVIGATOR // EUCLID<br>PROTOCOL: FORCE-SEVER';
   if (trEl) trEl.innerHTML = `${sectorCode}<br>FLOOR: ${floorLabel}`;
   if (blEl) blEl.textContent = 'LINK STABILITY: 100.0%';
   if (brEl) {
@@ -1782,15 +2332,20 @@ function startNewRunFromBriefing(config) {
 
   // 確定情報を現在のラン状態へ保存（HP・クレジット・UNDO・引き直し・初期スキル・ボス特殊条件・シード）
   const { validUpgradeIds, effects } = applyRunConfigToGameState(config, currentProfile);
+  const mailConsumedProfile = consumeHomeMailsOnLaunch(currentProfile);
+  const didConsumeMails = (mailConsumedProfile.storyState?.pendingHomeMails?.length ?? 0)
+    !== (currentProfile.storyState?.pendingHomeMails?.length ?? 0);
   if (!config.freeplay && config.difficulty >= 1) {
     currentProfile = saveProfileToStorage({
-      ...currentProfile,
+      ...mailConsumedProfile,
       pendingBonusCr: 0,
       lastLoadout: {
         difficulty: config.difficulty,
         activeUpgradeIds: [...validUpgradeIds],
       },
     });
+  } else if (didConsumeMails) {
+    currentProfile = saveProfileToStorage(mailConsumedProfile);
   }
   setGameSeed(config.mapSeed);
   setStageStartSeed(config.mapSeed);
@@ -2247,6 +2802,13 @@ $('mulligan-btn').onclick = () => {
     }
     clearHandCards();
     shuffleArray(gameState.drawPile);
+    gameState.currentEnergy = getEffectiveMaxEnergy() + (turnNum === 1 ? getTurn1SupportEnergyBonus() : 0);
+    gameState.energySpentThisTurn = 0;
+    gameState.rule12TriggeredThisTurn = false;
+    if (getSkillCount(60) && gameState.currentHP === 1) {
+      gameState.currentEnergy += 2 * getSkillCount(60);
+    }
+    updateEnergyUI();
     const startLogs = [];
     const drawTargetCount = turnNum === 1 ? getTurnStartDrawCount(1, startLogs) : max(1, prevHandCount);
     for (let i = 0; i < drawTargetCount; i++) drawCard(startLogs);
@@ -2367,14 +2929,14 @@ function spawnBossObstacles(rules = []) {
   const specs = [];
   for (const r of rules || []) {
     switch (r.id) {
-      case 'rule_22': specs.push([1, 1]); break;
-      case 'rule_23': specs.push([1, 1], [1, 1]); break;
-      case 'rule_24': specs.push([1, 1], [1, 1], [1, 1]); break;
+      case 'rule_22': specs.push([1, 1], [1, 1]); break;
+      case 'rule_23': specs.push(...Array.from({ length: 4 }, () => [1, 1])); break;
+      case 'rule_24': specs.push(...Array.from({ length: 8 }, () => [1, 1])); break;
       case 'rule_25': specs.push(sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
       case 'rule_26': specs.push(sRnd() < 0.5 ? [1, 4] : [4, 1], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
       case 'rule_27': specs.push([3, 3]); break;
       case 'rule_28': specs.push([3, 3], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
-      case 'rule_33': specs.push([1, 1], [1, 1], [1, 1], [1, 1]); break;
+      case 'rule_33': specs.push(...Array.from({ length: 12 }, () => [1, 1])); break;
       case 'rule_34': specs.push(sRnd() < 0.5 ? [1, 4] : [4, 1], sRnd() < 0.5 ? [1, 4] : [4, 1], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
       case 'rule_35': specs.push([3, 3], [1, 1], [1, 1], [1, 1], [1, 1]); break;
       default: break;
@@ -2570,9 +3132,10 @@ function loadStage(stageIdx, isRetry = false, options = {}) {
   updateSkillHUD();
   gameState.currentEnergy = getEffectiveMaxEnergy() + getTurn1SupportEnergyBonus();
   if (getSkillCount(60) && gameState.currentHP === 1) {
-    gameState.currentEnergy += getSkillCount(60);
+    const gain = 2 * getSkillCount(60);
+    gameState.currentEnergy += gain;
     flashSkillHUD(60);
-    startLogs.push('【デッドライン】エナジー+1');
+    startLogs.push(`【デッドライン】エナジー+${gain}`);
   }
   gameState.lastRenderedEnergy = null;
   updateEnergyUI();
@@ -3860,24 +4423,15 @@ function commitCardPlayState(usedCard, u, logs, moveSummary = '') {
     }
   }
   const cardSnapshot = extractCardData(u);
-  const isZeroCost = isZeroCostSkillActiveFor(u);
-  const effCost = getEffectiveCost(u);
-  const baseCost = u.baseCost !== undefined ? u.baseCost : (parseInt(u['コスト'], 10) || 0);
-  const penalty = u.id !== 102 ? getInefficiencyCount() : 0;
-  const effCostWithoutSwing = isZeroCost ? 0 : max(0, baseCost - (u.costDiscount || 0) + penalty);
-  let actualSpent = 0;
-  if (!gameState.isTutorialMode) {
-    actualSpent = min(gameState.currentEnergy, effCost);
-    gameState.currentEnergy = max(0, gameState.currentEnergy - effCost);
+  const costSnapshot = getCardPlayCostSnapshot(u, gameState.currentEnergy);
+  const actualSpent = costSnapshot.actualSpent;
+  if (!gameState.isTutorialMode && costSnapshot.effCost !== null) {
+    gameState.currentEnergy = max(0, gameState.currentEnergy - costSnapshot.effCost);
   }
   updateEnergyUI();
   const idx = gameState.handCards.indexOf(usedCard);
   if (idx >= 0) gameState.handCards.splice(idx, 1);
-  applyCardPlayedSkillTriggers(cardSnapshot, actualSpent, logs, {
-    isZeroCost,
-    effCost,
-    effCostWithoutSwing,
-  });
+  applyCardPlayedSkillTriggers(cardSnapshot, actualSpent, logs, costSnapshot);
   return cardSnapshot;
 }
 
@@ -3982,7 +4536,7 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
         endQuat,
         endScale: endScale || startScale,
       });
-      spawnParticles(startPos, 0x2ee59d, 45, 0.25, 0.2);
+      spawnTeleportRings(startPos, 0x2ee59d, 'depart');
       startMoveBassSound();
       gameState.animations.push({
         age: 0,
@@ -4000,16 +4554,25 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
           tp.quaternion.copy(endQuat);
           if (endScale) tp.scale.copy(endScale);
           strictSnap(tp);
-          spawnParticles(endPos, 0x2ee59d, 55, 0.3, 0.25);
+          spawnTeleportRings(endPos, 0x2ee59d, 'arrive');
           logs.push('図形をランダムに転送しました');
           animateShake(tp, () => onCardActionCompleted(cardSnapshot, logs, tp));
         }
       });
     } else {
       if (gameState.currentHP <= 0 && !gameState.isTutorialMode) {
+        const purgeCards = captureRebootPurgeCards();
         if (tryTriggerRebootContract(logs)) {
-          playHealSound();
-          if (checkDeckOutDefeat()) return;
+          playRebootContractSequence({
+            logs,
+            purgeCards,
+            onComplete: () => {
+              if (!checkDeckOutDefeat()) {
+                onCardActionCompleted(cardSnapshot, logs);
+              }
+            },
+          });
+          return;
         } else {
           showGameOver({ reason: 'HP 0（作戦失敗）' });
           return;
@@ -4089,26 +4652,35 @@ function handleCardClick(clicked) {
     animateDiscard(clicked);
     refreshAllHandCardVisuals();
     updateCardPositions();
+    const continueAfterHeatDiscard = () => {
+      if (gameState.handCards.length <= getEndTurnHandLimit()) {
+        executeNextTurn();
+      } else {
+        const over = gameState.handCards.length - getEndTurnHandLimit();
+        showMessage(`${wasOverheat ? '【熱暴走】2ダメージ！ ' : ''}あと${over}枚捨ててください`, wasOverheat);
+      }
+    };
     if (wasOverheat && !gameState.isTutorialMode && !gameState.rebootDamageImmuneUntilNextTurn) {
       damageHP(2);
       if (gameState.currentHP <= 0) {
         const rebootLogs = [];
+        const purgeCards = captureRebootPurgeCards();
         if (tryTriggerRebootContract(rebootLogs)) {
-          playHealSound();
-          if (rebootLogs.length > 0) showMessage(rebootLogs.join(' / '));
-          if (checkDeckOutDefeat()) return;
+          playRebootContractSequence({
+            logs: rebootLogs,
+            purgeCards,
+            onComplete: () => {
+              if (!checkDeckOutDefeat()) continueAfterHeatDiscard();
+            },
+          });
+          return;
         } else {
           showGameOver({ reason: 'HP 0（熱暴走）' });
           return;
         }
       }
     }
-    if (gameState.handCards.length <= getEndTurnHandLimit()) {
-      executeNextTurn();
-    } else {
-      const over = gameState.handCards.length - getEndTurnHandLimit();
-      showMessage(`${wasOverheat ? '【熱暴走】2ダメージ！ ' : ''}あと${over}枚捨ててください`, wasOverheat);
-    }
+    continueAfterHeatDiscard();
     return;
   }
   if (gameState.isTutorialMode && ((gameState.tutorialStep === 1 && clicked.userData.type !== 'translate') || (gameState.tutorialStep === 2 && clicked.userData.type !== 'rotate') || (gameState.tutorialStep === 3 && clicked.userData.type !== 'reflect'))) return;
@@ -4522,7 +5094,20 @@ function triggerTurnEnd(isAuto = false) {
 
   // 1. 特殊床ペナルティ判定・適用（手札上限ディスカード・規定ターン超過ダメージより先に実行）
   const specialFloorLogs = [];
+  const proceedAfterSpecialFloor = () => {
+    // 2. 手札保持上限超過のディスカード処理
+    const endHandLimit = getEndTurnHandLimit();
+    if (gameState.handCards.length > endHandLimit) {
+      gameState.currentPhase = PHASE.DISCARD;
+      updateMulliganUI();
+      const sfPrefix = specialFloorLogs.length > 0 ? `${specialFloorLogs.join(' / ')} / ` : '';
+      showMessage(`${sfPrefix}手札が${endHandLimit}枚を超えています。捨てるカードを${gameState.handCards.length - endHandLimit}枚クリックしてください`, false);
+      return;
+    }
+    executeNextTurn(specialFloorLogs);
+  };
   if (!gameState.specialFloorProcessedThisTurn) {
+    const sfPurgeCards = captureRebootPurgeCards();
     const sfRes = evaluateSpecialFloorTurnEndPenalties(specialFloorLogs);
     gameState.specialFloorProcessedThisTurn = true;
     if (sfRes.isGameOver) {
@@ -4531,20 +5116,18 @@ function triggerTurnEnd(isAuto = false) {
       return;
     }
     if (specialFloorLogs.some(l => l.includes('【再起動契約】'))) {
-      playHealSound();
+      playRebootContractSequence({
+        logs: specialFloorLogs,
+        purgeCards: sfPurgeCards,
+        showLogMessage: false,
+        onComplete: () => {
+          if (!checkDeckOutDefeat()) proceedAfterSpecialFloor();
+        },
+      });
+      return;
     }
   }
-
-  // 2. 手札保持上限超過のディスカード処理
-  const endHandLimit = getEndTurnHandLimit();
-  if (gameState.handCards.length > endHandLimit) {
-    gameState.currentPhase = PHASE.DISCARD;
-    updateMulliganUI();
-    const sfPrefix = specialFloorLogs.length > 0 ? `${specialFloorLogs.join(' / ')} / ` : '';
-    showMessage(`${sfPrefix}手札が${endHandLimit}枚を超えています。捨てるカードを${gameState.handCards.length - endHandLimit}枚クリックしてください`, false);
-    return;
-  }
-  executeNextTurn(specialFloorLogs);
+  proceedAfterSpecialFloor();
 }
 
 $('pass-btn').onclick = () => triggerTurnEnd(false);
@@ -4552,6 +5135,7 @@ $('pass-btn').onclick = () => triggerTurnEnd(false);
 function executeNextTurn(initialLogs = []) {
   clearGeometricMoveHighlight();
   const currentTurn = gameState.currentTurn;
+  const rulePurgeCards = captureRebootPurgeCards();
   const { isGameOver, gameOverReason, turnEndLogs: ruleLogs } = evaluateTurnEndRules();
   const turnEndLogs = [...(initialLogs || []), ...ruleLogs];
   if (isGameOver) {
@@ -4575,6 +5159,8 @@ function executeNextTurn(initialLogs = []) {
   updateMulliganUI();
   gameState.bossGoalsThisTurn = 0;
   processObstacleWarpOnTurnEnd(turnEndLogs);
+  let bossFullRebootTriggered = false;
+  let bossFullPurgeCards = [];
   if (gameState.isBossStage) {
     if (gameState.bossSpawnCountdown > 0) gameState.bossSpawnCountdown--;
     if (gameState.bossSpawnCountdown <= 0) {
@@ -4590,8 +5176,10 @@ function executeNextTurn(initialLogs = []) {
         const ruleName = hasActiveStageRule('rule_19') ? '急速展開+' : '急速展開';
         turnEndLogs.push(`【${ruleName}】盤面満杯により1ダメージ！`);
         if (gameState.currentHP <= 0 && !gameState.isTutorialMode) {
+          const candidatePurge = captureRebootPurgeCards();
           if (tryTriggerRebootContract(turnEndLogs)) {
-            playHealSound();
+            bossFullRebootTriggered = true;
+            bossFullPurgeCards = candidatePurge;
           } else {
             if (turnEndLogs.length > 0) showMessage(turnEndLogs.join(' / '), true);
             showGameOver({ reason: 'HP 0（作戦失敗）' });
@@ -4620,7 +5208,7 @@ function executeNextTurn(initialLogs = []) {
     turnEndLogs.push(`【リアクターブースト】エナジー+${gain}`);
   }
   if (!gameState.isTutorialMode && getSkillCount(60) && gameState.currentHP === 1) {
-    const gain = getSkillCount(60);
+    const gain = 2 * getSkillCount(60);
     gameState.currentEnergy += gain;
     flashSkillHUD(60);
     turnEndLogs.push(`【デッドライン】エナジー+${gain}`);
@@ -4635,21 +5223,31 @@ function executeNextTurn(initialLogs = []) {
   refreshAllHandCardVisuals();
   updateCardPositions();
   checkBackupPowerTrigger(turnEndLogs);
-  if (turnEndLogs.some(l => l.includes('【再起動契約】'))) {
-    playHealSound();
+  const finalizeNextTurn = () => {
+    if (checkDeckOutDefeat()) return;
+    $('pass-btn').disabled = false;
+    gameState.currentPhase = PHASE.MAIN;
+    gameState.rebootDamageImmuneUntilNextTurn = false;
+    updateMulliganUI();
+    announceTurn(newTurn);
+    const effMaxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
+    if (newTurn > effMaxTurns) {
+      triggerPlayGuideEvents('on_overtime_start');
+    }
+    const prefix = turnEndLogs.length ? `${turnEndLogs.join(' / ')} / ` : '';
+    checkAutoEndOrUrgentPass(`${prefix}次のターンです`);
+  };
+  const hasNewReboot = ruleLogs.some(l => l.includes('【再起動契約】')) || bossFullRebootTriggered;
+  if (hasNewReboot) {
+    playRebootContractSequence({
+      logs: turnEndLogs,
+      purgeCards: bossFullRebootTriggered ? bossFullPurgeCards : rulePurgeCards,
+      showLogMessage: false,
+      onComplete: finalizeNextTurn,
+    });
+    return;
   }
-  if (checkDeckOutDefeat()) return;
-  $('pass-btn').disabled = false;
-  gameState.currentPhase = PHASE.MAIN;
-  gameState.rebootDamageImmuneUntilNextTurn = false;
-  updateMulliganUI();
-  announceTurn(newTurn);
-  const effMaxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
-  if (newTurn > effMaxTurns) {
-    triggerPlayGuideEvents('on_overtime_start');
-  }
-  const prefix = turnEndLogs.length ? `${turnEndLogs.join(' / ')} / ` : '';
-  checkAutoEndOrUrgentPass(`${prefix}次のターンです`);
+  finalizeNextTurn();
 }
 
 const showMessage = (text, isError = false) => {
@@ -4876,6 +5474,8 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Escape') {
+    if (handleCommDialogueEscape()) return;
+    if (handleMailModalEscape()) return;
     if (handleEscapeOverlayClose()) return;
     if ([PHASE.SELECT_PANEL, PHASE.TARGETING, PHASE.SELECT_HAND_CARD, PHASE.CONFIRM_CARD].includes(gameState.currentPhase) || gameState.selectedCard) {
       cancelCardSelection();
@@ -4987,6 +5587,7 @@ bindBattleRuleHooks({
   refreshCardVisual, // ▼ 追加: 連携の即時反映用フックを登録
   updateCardPositions,
   spawnLinkParticles,
+  spawnTeleportRings,
   playLinkSound,
   playDestroySound,
   animateCardDestroy,
@@ -5076,7 +5677,10 @@ setSeVolume(currentProfile.seVolume ?? 1.0);
 syncRenderQuality(currentProfile.renderQuality || 'high');
 initHome(metaCommonHooks);
 initBriefing(metaCommonHooks);
-bindMetaArchiveResultHooks(metaCommonHooks);
+bindMetaArchiveResultHooks({
+  ...metaCommonHooks,
+  onOpenMailModal: (mail, options) => openMailModal(mail, options),
+});
 
 bindMapScreenHooks({
   getCurrentStageData,
@@ -5113,6 +5717,8 @@ if (import.meta.env?.DEV) {
       returnToTitle,
       setRenderQuality: syncRenderQuality,
       openResultScreen,
+      playCommDialogue,
+      openMailModal,
       spawnBossComboEffect: (pos, comboCount, comboDamage) => spawnBossComboEffect(pos, comboCount, comboDamage),
       spawnBossDamageBeamEffect: (opts) => spawnBossDamageBeamEffect(opts),
       playHoleInSound,

@@ -3,13 +3,17 @@
 
 import {
   ACHIEVEMENT_MASTER,
+  ARCHIVE_LOG_MASTER,
   BOSS_SPECIAL_RULES_POOL,
   CARD_MASTER,
   DANGER_RANK_CONFIG,
   DIFFICULTY_MASTER,
+  HOME_MAIL_MASTER,
   SKILL_MASTER,
+  getArchiveLogById,
   getCardById,
   getDifficultyConfig,
+  getHomeMailById,
   getSkillById,
   getSupportCostPt,
   getSupportUpgradeById,
@@ -44,6 +48,7 @@ let archiveHooks = {
   getProfile: () => loadProfileFromStorage(),
   onBackToHome: () => {},
   onBackToTitle: () => {},
+  onOpenMailModal: () => {},
   prepareReward3dStage: () => {},
   leaveReward3dStage: () => {},
   playRewardBoxUnlockEffect: async () => {},
@@ -86,6 +91,61 @@ const ARCHIVE_SVG_STAR = '<svg class="archive-inline-svg is-star" viewBox="0 0 2
 const ARCHIVE_SVG_SPARKLE = '<svg class="archive-inline-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" fill="currentColor" fill-opacity="0.22"/><path d="M19 3v3M17.5 4.5h3M5 17v3M3.5 18.5h3"/></svg>';
 const ARCHIVE_SVG_CARDS = '<svg class="archive-inline-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="12" height="16" rx="2" fill="currentColor" fill-opacity="0.18"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/><path d="M13 8l2.5 3-2.5 3-2.5-3z" fill="currentColor" fill-opacity="0.4"/></svg>';
 const ARCHIVE_SVG_WARN = '<svg class="archive-inline-svg is-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="currentColor" fill-opacity="0.18"/><path d="M12 9v4M12 17h.01"/></svg>';
+const ARCHIVE_SVG_LOG = '<svg class="archive-inline-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2" fill="currentColor" fill-opacity="0.16"/><path d="M3.5 8l8.5 6 8.5-6"/></svg>';
+
+function buildArchiveLogRowIconSvg(isStory = false) {
+  const stroke = isStory ? '#ff7a92' : 'var(--ui-accent, #38bdf8)';
+  const fillBody = isStory ? 'rgba(255, 59, 92, 0.14)' : 'rgba(56, 189, 248, 0.14)';
+  return `<svg width="34" height="28" viewBox="0 0 40 32" fill="none" aria-hidden="true">
+    <rect x="8" y="4" width="24" height="15" rx="1.5" fill="rgba(226, 232, 240, 0.16)" stroke="${stroke}" stroke-width="1.4"/>
+    <line x1="12" y1="8.5" x2="28" y2="8.5" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round"/>
+    <line x1="12" y1="12.5" x2="23" y2="12.5" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M4 13L20 2L36 13V27C36 28.1 35.1 29 34 29H6C4.9 29 4 28.1 4 27V13Z" fill="${fillBody}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M4 13L20 22L36 13" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+function resolveUnlockedArchiveLogs(profile) {
+  const unlockedIds = Array.isArray(profile?.storyState?.unlockedLogIds)
+    ? profile.storyState.unlockedLogIds
+    : [];
+  const pendingMails = Array.isArray(profile?.storyState?.pendingHomeMails)
+    ? profile.storyState.pendingHomeMails
+    : [];
+  const pendingById = new Map(pendingMails.map((m) => [m.id, m]));
+  const result = [];
+  const seen = new Set();
+  for (const rawId of unlockedIds) {
+    if (typeof rawId !== 'string' || !rawId.trim() || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const logDef = getArchiveLogById(rawId);
+    if (logDef) {
+      const cat = logDef.category === 'story' ? 'story' : 'flavor';
+      result.push({
+        id: logDef.id,
+        category: cat,
+        sender: logDef.sender || '記録アーカイブ',
+        subject: logDef.subject || logDef.title || rawId,
+        body: logDef.body || '',
+        badgeText: cat === 'story' ? '重要通信' : '発見した記録',
+      });
+      continue;
+    }
+    const mailDef = getHomeMailById(rawId) || pendingById.get(rawId);
+    if (mailDef) {
+      const cat = mailDef.mailType === 'story' ? 'story' : 'flavor';
+      result.push({
+        id: mailDef.id,
+        category: cat,
+        sender: mailDef.sender || '不明な送信元',
+        subject: mailDef.subject || rawId,
+        body: mailDef.body || '',
+        badgeText: cat === 'story' ? '重要通信' : '発見した記録',
+      });
+    }
+  }
+  return result;
+}
 
 const ARCHIVE_TABS = [
   { id: 'all', label: 'すべて', category: null },
@@ -434,6 +494,7 @@ const CODEX_TABS = [
   { id: 'skills', label: 'スキル', iconSvg: ARCHIVE_SVG_SPARKLE },
   { id: 'cards', label: 'カード', iconSvg: ARCHIVE_SVG_CARDS },
   { id: 'rules', label: 'ステージ特殊効果', iconSvg: ARCHIVE_SVG_WARN },
+  { id: 'logs', label: 'ログ', iconSvg: ARCHIVE_SVG_LOG },
 ];
 
 const CODEX_FILTER_DEFS = {
@@ -462,6 +523,11 @@ const CODEX_FILTER_DEFS = {
     { id: '高', label: '危険度: 高' },
     { id: '極高', label: '危険度: 極高' },
     { id: 'encountered', label: '遭遇済みのみ' },
+  ],
+  logs: [
+    { id: 'all', label: 'すべて' },
+    { id: 'story', label: '重要通信' },
+    { id: 'flavor', label: '発見した記録' },
   ],
 };
 
@@ -575,6 +641,11 @@ function renderCodexContent(profile) {
   const totalSkills = SKILL_MASTER.length;
   const totalCards = CARD_MASTER.length;
   const totalRules = BOSS_SPECIAL_RULES_POOL.length;
+  const unlockedLogs = resolveUnlockedArchiveLogs(prof);
+  const totalLogs = new Set([
+    ...ARCHIVE_LOG_MASTER.map((l) => l.id),
+    ...HOME_MAIL_MASTER.map((m) => m.id),
+  ]).size;
   const encSkills = SKILL_MASTER.filter((s) => encSkillSet.has(s.id)).length;
   const encCards = CARD_MASTER.filter((c) => encCardSet.has(c.id)).length;
   const encRules = BOSS_SPECIAL_RULES_POOL.filter((r) => encRuleSet.has(r.id)).length;
@@ -588,6 +659,7 @@ function renderCodexContent(profile) {
       <span>スキル遭遇: <strong>${encSkills} / ${totalSkills}</strong></span>
       <span>カード遭遇: <strong>${encCards} / ${totalCards}</strong></span>
       <span>ステージ特殊効果: <strong>${encRules} / ${totalRules}</strong></span>
+      <span>ログ記録: <strong>${unlockedLogs.length}${totalLogs > 0 ? ` / ${totalLogs}` : ''}</strong></span>
       <span>総合記録率: <strong style="color:#38bdf8">${encAll} / ${totalAll} (${totalPct}%)</strong></span>
     `;
   }
@@ -599,12 +671,14 @@ function renderCodexContent(profile) {
       skills: [encSkills, totalSkills],
       cards: [encCards, totalCards],
       rules: [encRules, totalRules],
+      logs: [unlockedLogs.length, Math.max(totalLogs, unlockedLogs.length)],
     };
     CODEX_TABS.forEach((tab) => {
       const [doneCnt, allCnt] = counts[tab.id];
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'tab';
+      btn.dataset.tab = tab.id;
       btn.setAttribute('aria-selected', String(activeCodexTab === tab.id));
       btn.className = `archive-tab-btn ${activeCodexTab === tab.id ? 'active' : ''}`;
       btn.innerHTML = `${tab.iconSvg || ''}<span>${tab.label}</span><span class="archive-tab-count">${doneCnt}/${allCnt}</span>`;
@@ -695,6 +769,64 @@ function renderCodexContent(profile) {
       });
       wrap.appendChild(grid);
     }
+  } else if (activeCodexTab === 'logs') {
+    const listWrap = document.createElement('div');
+    listWrap.id = 'archive-log-list';
+    listWrap.className = 'archive-log-list';
+    const filtered = unlockedLogs.filter((entry) => {
+      if (activeCodexFilter === 'all') return true;
+      return entry.category === activeCodexFilter;
+    });
+    if (unlockedLogs.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'archive-log-empty';
+      emptyEl.textContent = '記録されたログはまだありません。重要通信や探索で発見した記録がここに保存されます。';
+      listWrap.appendChild(emptyEl);
+    } else if (filtered.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'archive-log-empty';
+      emptyEl.textContent = '選択中のカテゴリに該当するログ記録はありません。';
+      listWrap.appendChild(emptyEl);
+    } else {
+      filtered.forEach((entry) => {
+        const isStory = entry.category === 'story';
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `archive-log-row ${isStory ? 'is-story' : 'is-flavor'}`;
+        row.innerHTML = `
+          <span class="archive-log-icon">${buildArchiveLogRowIconSvg(isStory)}</span>
+          <span class="archive-log-body">
+            <span class="archive-log-meta">
+              <span class="briefing-mini-badge"${isStory ? ' style="border-color:#ff3b5c;color:#ff7a92"' : ''}>${entry.badgeText}</span>
+              <span class="archive-log-sender"></span>
+            </span>
+            <span class="archive-log-title"></span>
+          </span>
+        `;
+        const senderEl = row.querySelector('.archive-log-sender');
+        if (senderEl) senderEl.textContent = entry.sender;
+        const titleEl = row.querySelector('.archive-log-title');
+        if (titleEl) titleEl.textContent = entry.subject;
+        row.addEventListener('click', () => {
+          playSelectSound();
+          archiveHooks.onOpenMailModal(
+            {
+              id: entry.id,
+              mailType: entry.category,
+              sender: entry.sender,
+              subject: entry.subject,
+              body: entry.body,
+            },
+            {
+              badgeText: entry.badgeText,
+              allowBackdropClose: true,
+            }
+          );
+        });
+        listWrap.appendChild(row);
+      });
+    }
+    wrap.appendChild(listWrap);
   } else {
     const listWrap = document.createElement('div');
     listWrap.className = 'codex-rule-list';

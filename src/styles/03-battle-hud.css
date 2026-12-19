@@ -25,6 +25,21 @@
   z-index: 700;
 }
 
+body.select-modal-open #header {
+  z-index: 495;
+}
+
+body.select-modal-open #header:has(#system-menu-dropdown.open) {
+  z-index: 700;
+}
+
+body.clear-reward-open #discard-view-btn {
+  opacity: .42;
+  cursor: not-allowed;
+  pointer-events: auto;
+  filter: grayscale(.55);
+}
+
 #header-stats {
   display: flex;
   align-items: center;
@@ -461,6 +476,66 @@
   text-shadow: 0 0 10px rgba(255, 209, 102, .65);
   border: 1px solid rgba(255, 209, 102, .35);
   background: rgba(241, 196, 15, .12)
+}
+
+@keyframes creditGainHudPulse {
+  0% {
+    box-shadow: 0 0 0 rgba(255, 209, 102, 0);
+    border-color: rgba(255, 209, 102, .35);
+    background: rgba(241, 196, 15, .12);
+    transform: scale(1)
+  }
+  20% {
+    box-shadow: 0 0 18px rgba(255, 224, 102, .85), inset 0 0 12px rgba(255, 243, 176, .42);
+    border-color: #fff3b0;
+    background: rgba(250, 204, 21, .28);
+    transform: scale(1.06)
+  }
+  72% {
+    box-shadow: 0 0 14px rgba(255, 209, 102, .65), inset 0 0 8px rgba(255, 224, 102, .25);
+    border-color: rgba(255, 232, 133, .85);
+    background: rgba(241, 196, 15, .2);
+    transform: scale(1.02)
+  }
+  100% {
+    box-shadow: 0 0 0 rgba(255, 209, 102, 0);
+    border-color: rgba(255, 209, 102, .35);
+    background: rgba(241, 196, 15, .12);
+    transform: scale(1)
+  }
+}
+
+@keyframes creditGainNumGlow {
+  0% {
+    color: #ffd166;
+    text-shadow: 0 0 10px rgba(255, 209, 102, .65);
+    transform: scale(1)
+  }
+  18% {
+    color: #fffbeb;
+    text-shadow: 0 0 10px #fff7cc, 0 0 22px #ffd166, 0 0 34px rgba(250, 204, 21, .95);
+    transform: scale(1.16)
+  }
+  72% {
+    color: #fef08a;
+    text-shadow: 0 0 8px #fde047, 0 0 18px rgba(255, 209, 102, .85);
+    transform: scale(1.08)
+  }
+  100% {
+    color: #ffd166;
+    text-shadow: 0 0 10px rgba(255, 209, 102, .65);
+    transform: scale(1)
+  }
+}
+
+.credit-stat.credit-gain-glow {
+  animation: creditGainHudPulse 1.35s cubic-bezier(.18, .89, .32, 1.2)
+}
+
+.credit-stat.credit-gain-glow #credit-count {
+  display: inline-block;
+  transform-origin: center;
+  animation: creditGainNumGlow 1.35s cubic-bezier(.18, .89, .32, 1.2)
 }
 
 @keyframes hpPulse {
@@ -2170,6 +2245,454 @@ body.lite-render-mode #clear-text {
 }
 
 #cyber-gameover-overlay.is-blackout .go-blackout-curtain {
+  opacity: 1;
+}
+
+/* 再起動契約（sup_15）：サイバーパンク風 REBOOT テロップ割り込み演出 */
+#cyber-gameover-overlay.is-rebooting {
+  background: radial-gradient(circle at 50% 50%, rgba(4, 34, 48, 0.94) 0%, rgba(3, 8, 18, 0.98) 84%);
+  cursor: default;
+}
+
+#cyber-gameover-overlay.is-rebooting .corner-hud {
+  color: rgba(0, 243, 255, 0.9);
+  text-shadow: 0 0 10px rgba(0, 243, 255, 0.45);
+}
+
+#cyber-gameover-overlay.is-rebooting .p1-door-left,
+#cyber-gameover-overlay.is-rebooting .p1-door-right {
+  border-color: rgba(0, 243, 255, 0.48);
+  box-shadow: inset 0 0 42px rgba(0, 243, 255, 0.16);
+}
+
+#cyber-gameover-overlay.is-rebooting .p1-cipher-box,
+#cyber-gameover-overlay.is-rebooting .dc-status-box,
+#cyber-gameover-overlay.is-rebooting .mf-logo-wrap {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+#cyber-gameover-overlay .go-reboot-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#cyber-gameover-overlay.is-rebooting .go-reboot-wrap {
+  opacity: 1;
+  animation: goRebootPop 0.34s cubic-bezier(0.18, 0.9, 0.25, 1) both;
+}
+
+#cyber-gameover-overlay .go-reboot-frame {
+  position: relative;
+  width: min(560px, 92vw);
+  padding: 26px 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(135deg, rgba(2, 18, 34, 0.92) 0%, rgba(7, 26, 40, 0.9) 55%, rgba(6, 20, 34, 0.94) 100%);
+  border: 1.5px solid rgba(0, 243, 255, 0.78);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+  box-shadow: 0 0 38px rgba(0, 243, 255, 0.34), inset 0 0 28px rgba(0, 230, 118, 0.12);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+#cyber-gameover-overlay .go-reboot-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 243, 255, 0.06) 0px,
+    rgba(0, 243, 255, 0.06) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  pointer-events: none;
+}
+
+#cyber-gameover-overlay .go-reboot-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: #00e676;
+  border-style: solid;
+  pointer-events: none;
+}
+
+#cyber-gameover-overlay .go-reboot-corner.tl { top: 8px; left: 8px; border-width: 2px 0 0 2px; }
+#cyber-gameover-overlay .go-reboot-corner.tr { top: 8px; right: 8px; border-width: 2px 2px 0 0; }
+#cyber-gameover-overlay .go-reboot-corner.bl { bottom: 8px; left: 8px; border-width: 0 0 2px 2px; }
+#cyber-gameover-overlay .go-reboot-corner.br { bottom: 8px; right: 8px; border-width: 0 2px 2px 0; }
+
+#cyber-gameover-overlay .go-reboot-tag {
+  font-family: var(--go-font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #00e676;
+  padding: 4px 12px;
+  border: 1px solid rgba(0, 230, 118, 0.65);
+  background: rgba(0, 230, 118, 0.12);
+  text-shadow: 0 0 10px rgba(0, 230, 118, 0.55);
+}
+
+#cyber-gameover-overlay .go-reboot-title {
+  position: relative;
+  font-family: var(--go-font-mono);
+  font-size: clamp(44px, 10vw, 84px);
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em;
+  line-height: 1;
+  color: #f0fdff;
+  text-shadow: 0 0 22px rgba(0, 243, 255, 0.92), 0 0 48px rgba(0, 230, 118, 0.45);
+}
+
+#cyber-gameover-overlay .go-reboot-title::before,
+#cyber-gameover-overlay .go-reboot-title::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  padding-left: 0.22em;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+#cyber-gameover-overlay .go-reboot-title::before {
+  color: #00f3ff;
+  clip-path: inset(0 0 54% 0);
+  animation: goRebootGlitchTop 0.9s infinite steps(2, end);
+}
+
+#cyber-gameover-overlay .go-reboot-title::after {
+  color: #ff2a85;
+  clip-path: inset(54% 0 0 0);
+  animation: goRebootGlitchBot 0.75s infinite steps(2, end);
+}
+
+#cyber-gameover-overlay .go-reboot-bar {
+  width: min(380px, 78%);
+  height: 4px;
+  background: rgba(0, 243, 255, 0.16);
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: 0 0 12px rgba(0, 243, 255, 0.25);
+}
+
+#cyber-gameover-overlay .go-reboot-bar-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #00f3ff 0%, #00e676 70%, #b9ffda 100%);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+#cyber-gameover-overlay.is-rebooting .go-reboot-bar-fill {
+  animation: goRebootBarFill 1.25s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+#cyber-gameover-overlay .go-reboot-sub {
+  font-family: var(--go-font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #9beeff;
+  text-align: center;
+}
+
+#cyber-gameover-overlay .go-reboot-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 48;
+  background: linear-gradient(180deg, rgba(0, 243, 255, 0.42), rgba(255, 255, 255, 0.62), rgba(0, 230, 118, 0.36));
+  opacity: 0;
+  pointer-events: none;
+}
+
+#cyber-gameover-overlay.is-rebooting .go-reboot-flash {
+  animation: goRebootFlash 0.42s ease-out both;
+}
+
+@keyframes goRebootPop {
+  0% {
+    opacity: 0;
+    transform: scaleX(1.16) scaleY(0.18);
+    filter: brightness(2.2);
+  }
+  42% {
+    opacity: 1;
+    transform: scaleX(0.98) scaleY(1.04);
+    filter: brightness(1.3);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes goRebootFlash {
+  0% { opacity: 0.92; }
+  45% { opacity: 0.28; }
+  100% { opacity: 0; }
+}
+
+@keyframes goRebootBarFill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes goRebootGlitchTop {
+  0%, 72%, 100% { transform: translate(-2px, 0); opacity: 0.52; }
+  76% { transform: translate(-8px, -2px); opacity: 0.92; }
+  84% { transform: translate(5px, 1px); opacity: 0.78; }
+}
+
+@keyframes goRebootGlitchBot {
+  0%, 66%, 100% { transform: translate(2px, 0); opacity: 0.52; }
+  70% { transform: translate(8px, 2px); opacity: 0.94; }
+  80% { transform: translate(-5px, -1px); opacity: 0.78; }
+}
+
+@media (max-width: 600px) {
+  #cyber-gameover-overlay .go-reboot-frame {
+    padding: 20px 18px 18px;
+  }
+  #cyber-gameover-overlay .go-reboot-tag,
+  #cyber-gameover-overlay .go-reboot-sub {
+    font-size: 10px;
+    letter-spacing: 0.14em;
+  }
+}
+
+/* 再起動契約（sup_15）：接続復帰直後の状態異常カード飛び出し＆破壊演出 */
+.reboot-pile-pulse {
+  animation: rebootPilePulse 0.42s ease-out 2;
+}
+
+@keyframes rebootPilePulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(255, 42, 133, 0);
+  }
+  45% {
+    transform: scale(1.16);
+    box-shadow: 0 0 22px rgba(255, 42, 133, 0.92), 0 0 8px rgba(0, 243, 255, 0.65);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(255, 42, 133, 0);
+  }
+}
+
+#reboot-purge-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 840;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+
+.reboot-purge-banner {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translate(-50%, -50%) scale(0.92);
+  padding: 5px 16px;
+  font-family: var(--go-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  color: #ffe4ee;
+  background: rgba(24, 6, 18, 0.88);
+  border: 1.5px solid #ff2a85;
+  box-shadow: 0 0 22px rgba(255, 42, 133, 0.52), inset 0 0 12px rgba(255, 42, 133, 0.2);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.22s ease;
+  white-space: nowrap;
+}
+
+.reboot-purge-banner.is-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.reboot-purge-card {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: var(--rp-w, 96px);
+  height: var(--rp-h, 136px);
+  margin-left: calc(var(--rp-w, 96px) / -2);
+  margin-top: calc(var(--rp-h, 136px) / -2);
+  border-radius: 9px;
+  background: linear-gradient(155deg, #2a0a1e 0%, #140512 58%, #220616 100%);
+  border: 1.5px solid #ff2a85;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.68), 0 0 16px rgba(255, 42, 133, 0.45);
+  padding: 7px 7px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #ffe4ee;
+  box-sizing: border-box;
+  overflow: hidden;
+  will-change: transform, opacity, filter;
+  transform-origin: center center;
+}
+
+.reboot-purge-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -35deg,
+    rgba(255, 42, 133, 0.12) 0px,
+    rgba(255, 42, 133, 0.12) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  pointer-events: none;
+}
+
+.reboot-purge-card-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.reboot-purge-card-err {
+  font-family: var(--go-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ff77aa;
+}
+
+.reboot-purge-card-cost {
+  font-family: var(--go-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 10px;
+  font-weight: 900;
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
+  text-align: center;
+  border-radius: 50%;
+  background: rgba(255, 42, 133, 0.28);
+  border: 1px solid rgba(255, 119, 170, 0.72);
+  color: #fff;
+}
+
+.reboot-purge-card-name {
+  position: relative;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.25;
+  color: #ffffff;
+  text-align: center;
+  text-shadow: 0 0 8px rgba(255, 42, 133, 0.65);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.reboot-purge-card-source {
+  position: relative;
+  align-self: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #7df9ff;
+  background: rgba(0, 243, 255, 0.14);
+  border: 1px solid rgba(0, 243, 255, 0.45);
+}
+
+.reboot-purge-card.is-locking {
+  animation: rebootCardGlitch 0.12s infinite steps(2, end);
+  border-color: #00f3ff;
+  box-shadow: 0 0 24px rgba(0, 243, 255, 0.78), 0 0 12px rgba(255, 42, 133, 0.85);
+}
+
+.reboot-purge-card.is-destroying {
+  animation: rebootCardShatter 0.34s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+@keyframes rebootCardGlitch {
+  0% {
+    filter: brightness(1.1) contrast(1.15);
+    margin-left: calc(var(--rp-w, 96px) / -2 - 2px);
+  }
+  50% {
+    filter: brightness(1.65) hue-rotate(28deg);
+    margin-left: calc(var(--rp-w, 96px) / -2 + 3px);
+  }
+  100% {
+    filter: brightness(1.2);
+    margin-left: calc(var(--rp-w, 96px) / -2 - 1px);
+  }
+}
+
+@keyframes rebootCardShatter {
+  0% {
+    opacity: 1;
+    filter: brightness(2.8) contrast(1.4);
+    clip-path: inset(0 0 0 0);
+  }
+  35% {
+    opacity: 0.92;
+    filter: brightness(2.0) hue-rotate(90deg);
+    clip-path: polygon(0 12%, 100% 0, 94% 48%, 6% 52%, 100% 62%, 88% 100%, 0 86%);
+  }
+  100% {
+    opacity: 0;
+    filter: brightness(3.0) blur(2px);
+    clip-path: polygon(18% 44%, 82% 40%, 90% 52%, 10% 58%);
+  }
+}
+
+.reboot-purge-shard {
+  position: fixed;
+  left: 0;
+  top: 0;
+  border-radius: 1px;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.reboot-purge-overflow {
+  position: fixed;
+  left: 50%;
+  top: 66%;
+  transform: translate(-50%, -50%);
+  font-family: var(--go-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #7df9ff;
+  text-shadow: 0 0 10px rgba(0, 243, 255, 0.72);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.reboot-purge-overflow.is-visible {
   opacity: 1;
 }
 

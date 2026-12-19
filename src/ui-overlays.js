@@ -14,6 +14,9 @@ import {
   getSupportUpgradeById,
   getSupportCostPt,
   formatXpMultiplier,
+  getAvatarMeta,
+  getAvatarSvg,
+  getDialogueById,
 } from './masters.js';
 import {
   loadProfileFromStorage,
@@ -196,6 +199,16 @@ export function animateCreditsCountUp(fromVal, toVal, durationMs = 1000) {
   const walletEl = $('shop-wallet-credits');
   if (walletEl) walletEl.innerText = toVal;
   const el = $('credit-count');
+  const creditDisplayEl = $('credit-display');
+  if (toVal > fromVal && creditDisplayEl) {
+    creditDisplayEl.classList.remove('credit-gain-glow');
+    void creditDisplayEl.offsetWidth;
+    creditDisplayEl.classList.add('credit-gain-glow');
+    clearTimeout(creditDisplayEl._glowTimer);
+    creditDisplayEl._glowTimer = setTimeout(() => {
+      creditDisplayEl.classList.remove('credit-gain-glow');
+    }, max(1400, durationMs + 450));
+  }
   if (!el || typeof requestAnimationFrame !== 'function' || durationMs <= 0 || fromVal === toVal) {
     if (el) el.innerText = toVal;
     return;
@@ -297,7 +310,8 @@ $('toast-close-btn').onclick = () => {
 };
 
 export function updateDeckUI() {
-  if (gameState.isMapMode) {
+  const showOwnedDeck = gameState.isMapMode || $('clear-reward-modal')?.style.display === 'flex';
+  if (showOwnedDeck) {
     $('deck-count').innerText = gameState.persistentDeck.length;
     $('discard-count').innerText = 0;
     return;
@@ -1466,6 +1480,33 @@ export function triggerCardAcquireOrb(sourceEl, card, onArrive = null, options =
   }
 }
 
+function syncSelectModalHeaderState() {
+  const isClearRewardOpen = clearRewardModal?.style.display === 'flex';
+  const isOpen =
+    isClearRewardOpen ||
+    skillSelectModal?.style.display === 'flex' ||
+    cardSelectModal?.style.display === 'flex';
+  if (typeof document === 'undefined' || !document.body) return;
+  document.body.classList.toggle('select-modal-open', isOpen);
+  document.body.classList.toggle('clear-reward-open', isClearRewardOpen);
+  if (isOpen) {
+    const headerEl = $('header');
+    const h = typeof headerEl?.getBoundingClientRect === 'function'
+      ? Math.ceil(headerEl.getBoundingClientRect().height)
+      : 0;
+    document.documentElement?.style?.setProperty?.('--select-modal-header-offset', `${h > 0 ? h : 57}px`);
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window.__selectModalHeaderResizeBound) {
+  window.__selectModalHeaderResizeBound = true;
+  window.addEventListener('resize', () => {
+    if (document.body?.classList.contains('select-modal-open')) {
+      syncSelectModalHeaderState();
+    }
+  });
+}
+
 export function closeSkillSelectModal() {
   hideKwTooltip();
   isSkillOrbFlying = false;
@@ -1474,6 +1515,7 @@ export function closeSkillSelectModal() {
   skillSelectModal.style.display = 'none';
   skillSelectGrid.innerHTML = '';
   gameState.skillSelectSkipHandler = null;
+  syncSelectModalHeaderState();
 }
 
 export function openSkillDraftModal({
@@ -1529,6 +1571,7 @@ export function openSkillDraftModal({
     }, true));
   });
   skillSelectModal.style.display = 'flex';
+  syncSelectModalHeaderState();
 }
 
 export function openSkillReplaceModal(newSkill, onDone = null) {
@@ -1570,6 +1613,7 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
     }, false));
   });
   skillSelectModal.style.display = 'flex';
+  syncSelectModalHeaderState();
 }
 
 export function openSkillRemoveModal(onDone = null, isCancellable = true) {
@@ -1601,6 +1645,7 @@ export function openSkillRemoveModal(onDone = null, isCancellable = true) {
     }));
   });
   skillSelectModal.style.display = 'flex';
+  syncSelectModalHeaderState();
 }
 
 skillSelectSkip.onclick = () => {
@@ -1653,16 +1698,18 @@ export function createModalCardElement(card, selectable = false, onSelect = null
 const pileModal = $('pile-modal'), pileModalTitle = $('pile-modal-title'), pileModalSub = $('pile-modal-sub'), pileModalGrid = $('pile-modal-grid');
 
 export function openPileModal(type) {
+  if (type === 'discard' && clearRewardModal?.style.display === 'flex') return;
   overlayHooks.onCloseMapPeek?.({ silent: true });
   playSE('normal_10');
   hideKwTooltip();
   closeSystemMenu();
   pileModalGrid.innerHTML = '';
   const isDraw = type === 'draw';
-  const list = isDraw ? (gameState.isMapMode ? normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) => createCardInstance(entry.cardId, idx + 1, entry)).sort((a, b) => a.id - b.id) : [...gameState.drawPile].sort((a, b) => a.id - b.id || (a.uid || '').localeCompare(b.uid || ''))) : [...gameState.discardPile].reverse();
-  pileModalTitle.innerHTML = isDraw ? (gameState.isMapMode ? `${getIconSVG('deck')} 現在のデッキ一覧（全 ${gameState.persistentDeck.length}枚）` : `${getIconSVG('deck')} 山札の内容（残り ${gameState.drawPile.length}枚）`) : `${getIconSVG('remove')} 捨て札の内容（${gameState.discardPile.length}枚）`;
+  const showOwnedDeck = gameState.isMapMode || clearRewardModal?.style.display === 'flex';
+  const list = isDraw ? (showOwnedDeck ? normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) => createCardInstance(entry.cardId, idx + 1, entry)).sort((a, b) => a.id - b.id) : [...gameState.drawPile].sort((a, b) => a.id - b.id || (a.uid || '').localeCompare(b.uid || ''))) : [...gameState.discardPile].reverse();
+  pileModalTitle.innerHTML = isDraw ? (showOwnedDeck ? `${getIconSVG('deck')} 現在のデッキ一覧（全 ${gameState.persistentDeck.length}枚）` : `${getIconSVG('deck')} 山札の内容（残り ${gameState.drawPile.length}枚）`) : `${getIconSVG('remove')} 捨て札の内容（${gameState.discardPile.length}枚）`;
   pileModalTitle.style.color = isDraw ? '#00ffff' : '#ff9ff3';
-  pileModalSub.innerText = isDraw ? (gameState.isMapMode ? '※現在の所持デッキをカードNo順で表示しています' : '※ドロー順が分からないようカードNo順で表示しています（実際の山札はシャッフルされています）') : '※最近捨てられたカードから順に表示しています（山札が尽きるとシャッフルして山札に戻ります）';
+  pileModalSub.innerText = isDraw ? (showOwnedDeck ? '※現在の所持デッキをカードNo順で表示しています' : '※ドロー順が分からないようカードNo順で表示しています（実際の山札はシャッフルされています）') : '※最近捨てられたカードから順に表示しています（山札が尽きるとシャッフルして山札に戻ります）';
   if (list.length === 0) {
     pileModalGrid.innerHTML = `<div class="pile-empty">${isDraw ? '山札にカードがありません' : '捨て札にカードがありません'}</div>`;
   } else {
@@ -1731,6 +1778,7 @@ export function closeCardSelectModal() {
   cardSelectModal.style.display = 'none';
   cardSelectGrid.innerHTML = '';
   gameState.cardSelectCancelHandler = null;
+  syncSelectModalHeaderState();
 }
 
 export function createRewardCanvasCardElement(card, onSelect) {
@@ -1975,6 +2023,7 @@ export function openCardSelectModal({
   }
   cardSelectModal.style.display = 'flex';
   cardSelectModal.scrollTop = 0;
+  syncSelectModalHeaderState();
 }
 
 $('card-select-cancel').onclick = () => {
@@ -2084,7 +2133,7 @@ export function executeRestRestore(onDone = null) {
       onDone?.();
     });
   } else {
-    overlayHooks.showMessage(`休憩所でHPを${actual}回復しました`);
+    overlayHooks.showMessage(`セーフゾーンでHPを${actual}回復しました`);
     onDone?.();
   }
 }
@@ -2167,6 +2216,7 @@ export function closeClearRewardModal() {
   }
   if (clearRewardList) clearRewardList.innerHTML = '';
   gameState.clearRewardOnProceed = null;
+  syncSelectModalHeaderState();
 }
 
 export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
@@ -2218,6 +2268,7 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
   };
   renderList();
   clearRewardModal.style.display = 'flex';
+  syncSelectModalHeaderState();
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => clearRewardModal.classList?.add('is-open'));
   } else {
@@ -2263,6 +2314,7 @@ export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
     }, true));
   });
   skillSelectModal.style.display = 'flex';
+  syncSelectModalHeaderState();
 }
 
 export function handleEscapeOverlayClose() {
@@ -2320,6 +2372,17 @@ export function handleEscapeOverlayClose() {
     singleModalEl.style.display = 'none';
     return true;
   }
+  if (pileModal.style.display === 'flex') {
+    playSE('normal_10');
+    hideKwTooltip();
+    pileModal.style.display = 'none';
+    return true;
+  }
+  if (gameState.isMapPeekOpen) {
+    playSE('normal_10');
+    overlayHooks.onCloseMapPeek?.();
+    return true;
+  }
   if (skillSelectModal.style.display === 'flex') {
     if (isSkillOrbFlying) return true;
     playSE('normal_10');
@@ -2346,17 +2409,6 @@ export function handleEscapeOverlayClose() {
   if (playGuideEl && playGuideEl.style.display === 'flex') {
     playSE('normal_10');
     closePlayGuideModal();
-    return true;
-  }
-  if (pileModal.style.display === 'flex') {
-    playSE('normal_10');
-    hideKwTooltip();
-    pileModal.style.display = 'none';
-    return true;
-  }
-  if (gameState.isMapPeekOpen) {
-    playSE('normal_10');
-    overlayHooks.onCloseMapPeek?.();
     return true;
   }
   return false;
@@ -2427,7 +2479,7 @@ function ensureEuclidAvatarInstance() {
   if (!euclidAvatarInstance) {
     euclidAvatarInstance = new EuclidMeridianAvatar(canvas, 84, 'NORMAL');
   }
-  if (!euclidResizeBound) {
+  if (!euclidResizeBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     euclidResizeBound = true;
     window.addEventListener('resize', () => {
       euclidAvatarInstance?.resize();
@@ -2713,6 +2765,8 @@ export function restoreEuclidAfterMapPeek() {
  */
 export function setEuclidAvatarLiteMode(isLite) {
   euclidAvatarLiteMode = Boolean(isLite);
+  const commOverlay = $('comm-dialogue-overlay');
+  if (commOverlay) commOverlay.classList.toggle('is-lite', euclidAvatarLiteMode);
 }
 
 export function updateEuclidCommState(isError = false, isGood = false) {
@@ -3982,4 +4036,479 @@ export function playTurnWaveEffect({ isWarning = false, isOvertime = false, isLi
   };
 
   activeTurnWaveRafId = requestAnimationFrame(tick);
+}
+
+// ============================================================================
+// マルチウィンドウ通信演出再生エンジン（#comm-dialogue-overlay）
+// ============================================================================
+const COMM_TYPE_INTERVAL_MS = 28;
+const COMM_TYPE_SE_MIN_GAP_MS = 60;
+const COMM_MAX_WINDOWS = 3;
+
+const commRuntime = {
+  isOpen: false,
+  listenersBound: false,
+  dialogue: null,
+  stepIndex: -1,
+  windows: new Map(), // windowId -> { el, slot, speakerId, speakerName, expression, order }
+  windowSeq: 0,
+  activeWindowId: null,
+  lastSpeakerId: null,
+  typingTimer: null,
+  isTyping: false,
+  currentFullText: '',
+  currentCharIndex: 0,
+  lastTypeSeAt: 0,
+  waitingChoice: false,
+  onChoice: null,
+  onComplete: null,
+  templateData: {},
+};
+
+function resolveCommTemplateText(rawText) {
+  const str = String(rawText ?? '');
+  if (!str.includes('{{')) return str;
+  const profile = loadProfileFromStorage();
+  const rankInfo = getProfileRankInfo(profile);
+  const merged = {
+    playerName: profile?.playerName || 'エージェント',
+    rank: rankInfo.rank,
+    rankTitle: rankInfo.title,
+    clearCount: profile?.clearCount || 0,
+    bestFloor: profile?.bestFloor || 1,
+    ...(commRuntime.templateData || {}),
+  };
+  return str.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) => {
+    const val = merged[key];
+    return val !== undefined && val !== null ? String(val) : match;
+  });
+}
+
+function clearCommTypingTimer() {
+  if (commRuntime.typingTimer) {
+    clearTimeout(commRuntime.typingTimer);
+    commRuntime.typingTimer = null;
+  }
+  commRuntime.isTyping = false;
+}
+
+function updateCommWindowFocusClasses() {
+  for (const [winId, winState] of commRuntime.windows.entries()) {
+    const isActive = winId === commRuntime.activeWindowId;
+    winState.el.classList.toggle('is-active', isActive);
+    winState.el.classList.toggle('is-dimmed', !isActive);
+    if (!isActive) {
+      winState.el.classList.remove('is-waiting-next');
+      const choicesEl = winState.el.querySelector('.comm-choices');
+      if (choicesEl) choicesEl.remove();
+    }
+  }
+}
+
+function closeCommWindowById(windowId) {
+  const existing = commRuntime.windows.get(windowId);
+  if (!existing) return;
+  existing.el.remove();
+  commRuntime.windows.delete(windowId);
+  if (commRuntime.activeWindowId === windowId) {
+    commRuntime.activeWindowId = null;
+  }
+}
+
+function ensureCommWindow(step, stageEl) {
+  const winId = step.windowId || `win_${step.slot || 'center'}`;
+  const slot = ['left', 'center', 'right'].includes(step.slot) ? step.slot : 'center';
+  const speakerMeta = getAvatarMeta(step.speakerId);
+  const expression = String(step.expression || 'NORMAL').toUpperCase();
+  const speakerName = step.speakerName || speakerMeta?.name || step.speakerId;
+  const accentColor = speakerMeta?.color || '#38e8ff';
+  const callsign = speakerMeta?.callsign || 'LINK ACTIVE';
+
+  let winState = commRuntime.windows.get(winId);
+  let isNewWindow = false;
+  if (!winState) {
+    if (commRuntime.windows.size >= COMM_MAX_WINDOWS) {
+      let oldestId = null;
+      let oldestSeq = Infinity;
+      for (const [id, st] of commRuntime.windows.entries()) {
+        if (id === commRuntime.activeWindowId) continue;
+        if (st.order < oldestSeq) {
+          oldestSeq = st.order;
+          oldestId = id;
+        }
+      }
+      if (oldestId) closeCommWindowById(oldestId);
+    }
+    isNewWindow = true;
+    const el = document.createElement('section');
+    el.className = 'comm-window';
+    el.dataset.windowId = winId;
+    el.dataset.slot = slot;
+    el.innerHTML = `
+      <div class="comm-window-header">
+        <span class="comm-speaker-name"></span>
+        <span class="comm-line-status"></span>
+      </div>
+      <div class="comm-window-main">
+        <div class="comm-avatar-box"></div>
+        <div class="comm-text-body"></div>
+      </div>
+      <div class="comm-window-footer">
+        <span class="comm-next-indicator">NEXT ▾</span>
+      </div>
+    `;
+    stageEl.appendChild(el);
+    winState = {
+      el,
+      slot,
+      speakerId: null,
+      speakerName: '',
+      expression: 'NORMAL',
+      order: ++commRuntime.windowSeq,
+    };
+    commRuntime.windows.set(winId, winState);
+  } else {
+    winState.slot = slot;
+    winState.el.dataset.slot = slot;
+    winState.order = ++commRuntime.windowSeq;
+  }
+
+  winState.el.style.setProperty('--comm-accent', accentColor);
+  const nameEl = winState.el.querySelector('.comm-speaker-name');
+  if (nameEl) nameEl.textContent = speakerName;
+  const statusEl = winState.el.querySelector('.comm-line-status');
+  if (statusEl) statusEl.textContent = callsign;
+  const avatarBox = winState.el.querySelector('.comm-avatar-box');
+  if (avatarBox && (isNewWindow || winState.speakerId !== step.speakerId || winState.expression !== expression)) {
+    avatarBox.innerHTML = getAvatarSvg(step.speakerId, expression);
+  }
+  const existingChoices = winState.el.querySelector('.comm-choices');
+  if (existingChoices) existingChoices.remove();
+
+  winState.speakerId = step.speakerId;
+  winState.speakerName = speakerName;
+  winState.expression = expression;
+  return { winId, winState, isNewWindow };
+}
+
+function updateCommHintText() {
+  const hintEl = $('comm-dialogue-hint');
+  if (!hintEl) return;
+  if (commRuntime.waitingChoice) {
+    hintEl.textContent = '選択肢を選んでください';
+  } else if (commRuntime.isTyping) {
+    hintEl.textContent = 'クリック／タップで全文表示';
+  } else {
+    hintEl.textContent = 'クリック／タップで次へ';
+  }
+}
+
+function renderCommChoices(winState, step) {
+  const choices = Array.isArray(step?.choices) ? step.choices : [];
+  if (choices.length === 0) {
+    commRuntime.waitingChoice = false;
+    winState.el.classList.add('is-waiting-next');
+    updateCommHintText();
+    return;
+  }
+  commRuntime.waitingChoice = true;
+  winState.el.classList.remove('is-waiting-next');
+  const existing = winState.el.querySelector('.comm-choices');
+  if (existing) existing.remove();
+  const wrap = document.createElement('div');
+  wrap.className = 'comm-choices';
+  choices.forEach((choice) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'comm-choice-btn';
+    btn.textContent = choice?.label || '選択';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playSelectSound();
+      commRuntime.waitingChoice = false;
+      wrap.remove();
+      try {
+        commRuntime.onChoice?.(choice, step);
+      } catch (_err) {
+        // コールバック例外は再生状態破綻を防ぐため抑止
+      }
+      if (choice?.actionType === 'end') {
+        finishCommDialogue();
+        return;
+      }
+      if (choice?.nextStepId && commRuntime.dialogue?.steps) {
+        const targetIdx = commRuntime.dialogue.steps.findIndex((s) => s.stepId === choice.nextStepId);
+        if (targetIdx >= 0) {
+          showCommStepAt(targetIdx);
+          return;
+        }
+      }
+      advanceCommDialogueStep();
+    });
+    wrap.appendChild(btn);
+  });
+  winState.el.appendChild(wrap);
+  updateCommHintText();
+}
+
+function finishCurrentCommTyping() {
+  if (!commRuntime.isTyping) return false;
+  clearCommTypingTimer();
+  const winState = commRuntime.windows.get(commRuntime.activeWindowId);
+  if (winState) {
+    const textEl = winState.el.querySelector('.comm-text-body');
+    if (textEl) textEl.textContent = commRuntime.currentFullText;
+    const step = commRuntime.dialogue?.steps?.[commRuntime.stepIndex];
+    renderCommChoices(winState, step);
+  }
+  return true;
+}
+
+function showCommStepAt(index) {
+  const dlg = commRuntime.dialogue;
+  const stageEl = $('comm-window-stage');
+  if (!dlg || !stageEl || !Array.isArray(dlg.steps)) {
+    finishCommDialogue();
+    return;
+  }
+  clearCommTypingTimer();
+  commRuntime.waitingChoice = false;
+
+  let idx = index;
+  while (idx < dlg.steps.length) {
+    const st = dlg.steps[idx];
+    if (!st) {
+      idx++;
+      continue;
+    }
+    if (st.action === 'close') {
+      closeCommWindowById(st.windowId);
+      updateCommWindowFocusClasses();
+      idx++;
+      continue;
+    }
+    break;
+  }
+  if (idx >= dlg.steps.length) {
+    finishCommDialogue();
+    return;
+  }
+
+  commRuntime.stepIndex = idx;
+  const step = dlg.steps[idx];
+  const { winId, winState, isNewWindow } = ensureCommWindow(step, stageEl);
+  const speakerChanged = commRuntime.lastSpeakerId !== step.speakerId;
+  commRuntime.activeWindowId = winId;
+  commRuntime.lastSpeakerId = step.speakerId;
+  updateCommWindowFocusClasses();
+
+  if (step.se) {
+    playSE(step.se);
+  } else if (isNewWindow || speakerChanged) {
+    playSE('link');
+  }
+
+  const textEl = winState.el.querySelector('.comm-text-body');
+  if (textEl) textEl.textContent = '';
+  winState.el.classList.remove('is-waiting-next');
+
+  commRuntime.currentFullText = resolveCommTemplateText(step.text);
+  commRuntime.currentCharIndex = 0;
+  commRuntime.lastTypeSeAt = 0;
+
+  if (!commRuntime.currentFullText) {
+    renderCommChoices(winState, step);
+    return;
+  }
+
+  commRuntime.isTyping = true;
+  updateCommHintText();
+  const typeNext = () => {
+    if (!commRuntime.isOpen || !commRuntime.isTyping) return;
+    commRuntime.currentCharIndex += 1;
+    if (textEl) {
+      textEl.textContent = commRuntime.currentFullText.slice(0, commRuntime.currentCharIndex);
+    }
+    const now = performance.now();
+    if (now - commRuntime.lastTypeSeAt >= COMM_TYPE_SE_MIN_GAP_MS) {
+      const ch = commRuntime.currentFullText[commRuntime.currentCharIndex - 1];
+      if (ch && ch.trim()) {
+        playSE('click');
+        commRuntime.lastTypeSeAt = now;
+      }
+    }
+    if (commRuntime.currentCharIndex >= commRuntime.currentFullText.length) {
+      clearCommTypingTimer();
+      renderCommChoices(winState, step);
+      return;
+    }
+    commRuntime.typingTimer = setTimeout(typeNext, COMM_TYPE_INTERVAL_MS);
+  };
+  commRuntime.typingTimer = setTimeout(typeNext, COMM_TYPE_INTERVAL_MS);
+}
+
+function advanceCommDialogueStep() {
+  if (!commRuntime.isOpen || !commRuntime.dialogue) return;
+  showCommStepAt(commRuntime.stepIndex + 1);
+}
+
+function skipCommDialogue() {
+  if (!commRuntime.isOpen || !commRuntime.dialogue) return;
+  const dlg = commRuntime.dialogue;
+  const stageEl = $('comm-window-stage');
+  if (!stageEl || !Array.isArray(dlg.steps)) {
+    finishCommDialogue();
+    return;
+  }
+  clearCommTypingTimer();
+
+  // 現在表示中のステップが既に選択肢待ちならそれ以上スキップしない
+  const currentStep = dlg.steps[commRuntime.stepIndex];
+  if (currentStep && Array.isArray(currentStep.choices) && currentStep.choices.length > 0) {
+    finishCurrentCommTyping();
+    const curWin = commRuntime.windows.get(commRuntime.activeWindowId);
+    if (curWin) {
+      const textEl = curWin.el.querySelector('.comm-text-body');
+      if (textEl) textEl.textContent = commRuntime.currentFullText;
+      renderCommChoices(curWin, currentStep);
+    }
+    return;
+  }
+
+  let idx = commRuntime.stepIndex + 1;
+  while (idx < dlg.steps.length) {
+    const st = dlg.steps[idx];
+    if (!st) {
+      idx++;
+      continue;
+    }
+    if (Array.isArray(st.choices) && st.choices.length > 0) {
+      // 直前の状態まで反映した状態で、選択肢ステップを表示（全文表示）
+      showCommStepAt(idx);
+      finishCurrentCommTyping();
+      return;
+    }
+    if (st.action === 'close') {
+      closeCommWindowById(st.windowId);
+    } else {
+      const { winId, winState } = ensureCommWindow(st, stageEl);
+      commRuntime.activeWindowId = winId;
+      commRuntime.lastSpeakerId = st.speakerId;
+      const textEl = winState.el.querySelector('.comm-text-body');
+      if (textEl) textEl.textContent = resolveCommTemplateText(st.text);
+      updateCommWindowFocusClasses();
+    }
+    idx++;
+  }
+  finishCommDialogue();
+}
+
+function finishCommDialogue() {
+  clearCommTypingTimer();
+  const overlay = $('comm-dialogue-overlay');
+  const stageEl = $('comm-window-stage');
+  if (overlay) overlay.style.display = 'none';
+  if (stageEl) stageEl.innerHTML = '';
+  document.body.classList.remove('comm-dialogue-open');
+  const doneCb = commRuntime.onComplete;
+  commRuntime.isOpen = false;
+  commRuntime.dialogue = null;
+  commRuntime.stepIndex = -1;
+  commRuntime.windows.clear();
+  commRuntime.activeWindowId = null;
+  commRuntime.lastSpeakerId = null;
+  commRuntime.waitingChoice = false;
+  commRuntime.currentFullText = '';
+  commRuntime.currentCharIndex = 0;
+  commRuntime.onChoice = null;
+  commRuntime.onComplete = null;
+  commRuntime.templateData = {};
+  if (typeof doneCb === 'function') {
+    doneCb();
+  }
+}
+
+function ensureCommDialogueListeners() {
+  if (commRuntime.listenersBound) return;
+  const overlay = $('comm-dialogue-overlay');
+  if (!overlay) return;
+  commRuntime.listenersBound = true;
+
+  overlay.addEventListener('click', (e) => {
+    if (!commRuntime.isOpen) return;
+    if (e.target.closest('#btn-comm-skip') || e.target.closest('.comm-choice-btn')) return;
+    if (commRuntime.isTyping) {
+      finishCurrentCommTyping();
+      return;
+    }
+    if (commRuntime.waitingChoice) return;
+    playClickSound();
+    advanceCommDialogueStep();
+  });
+
+  const skipBtn = $('btn-comm-skip');
+  if (skipBtn) {
+    skipBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playClickSound();
+      skipCommDialogue();
+    });
+  }
+}
+
+/**
+ * マルチウィンドウ通信演出オーバーレイが開いているかを返す
+ */
+export function isCommDialogueOpen() {
+  return Boolean(commRuntime.isOpen);
+}
+
+/**
+ * Escapeキー押下時、通信演出オーバーレイが表示中なら背面モーダル閉鎖をガードする
+ */
+export function handleCommDialogueEscape() {
+  if (!commRuntime.isOpen) return false;
+  if (commRuntime.isTyping) {
+    finishCurrentCommTyping();
+  }
+  return true;
+}
+
+/**
+ * マルチウィンドウ通信演出を再生する
+ * @param {string} dialogueId DIALOGUE_MASTER のキー
+ * @param {{ onChoice?: Function, onComplete?: Function, templateData?: object }} [options]
+ */
+export function playCommDialogue(dialogueId, options = {}) {
+  const dlg = getDialogueById(dialogueId);
+  const overlay = $('comm-dialogue-overlay');
+  const stageEl = $('comm-window-stage');
+  if (!dlg || !overlay || !stageEl) {
+    options?.onComplete?.();
+    return false;
+  }
+  ensureCommDialogueListeners();
+  clearCommTypingTimer();
+
+  commRuntime.isOpen = true;
+  commRuntime.dialogue = dlg;
+  commRuntime.stepIndex = -1;
+  commRuntime.windows.clear();
+  commRuntime.windowSeq = 0;
+  commRuntime.activeWindowId = null;
+  commRuntime.lastSpeakerId = null;
+  commRuntime.waitingChoice = false;
+  commRuntime.onChoice = typeof options?.onChoice === 'function' ? options.onChoice : null;
+  commRuntime.onComplete = typeof options?.onComplete === 'function' ? options.onComplete : null;
+  commRuntime.templateData = options?.templateData && typeof options.templateData === 'object' ? options.templateData : {};
+
+  stageEl.innerHTML = '';
+  const titleEl = $('comm-dialogue-title');
+  if (titleEl) titleEl.textContent = dlg.title || 'INCOMING TRANSMISSION';
+  overlay.classList.toggle('is-lite', Boolean(euclidAvatarLiteMode));
+  overlay.style.display = 'flex';
+  document.body.classList.add('comm-dialogue-open');
+
+  showCommStepAt(0);
+  return true;
 }

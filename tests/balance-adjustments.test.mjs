@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as THREE from 'three';
 import {
   CARD_MASTER,
   SKILL_MASTER,
   DIFFICULTY_MASTER,
   BOSS_SPECIAL_RULES_POOL,
+  SPECIAL_FLOOR_CONFIGS,
   SUPPORT_UPGRADE_MASTER,
   ACHIEVEMENT_MASTER,
   getCardById,
@@ -15,15 +17,27 @@ import {
   getSupportCostPt,
   isStatusCard,
 } from '../src/masters.js';
-import { setGameSeed } from '../src/prng.js';
+import { setGameSeed, sRnd } from '../src/prng.js';
 import { MapCore } from '../src/map-core.js';
-import { gameState, UNDO_SNAPSHOT_KEYS, MAX_HAND_IN_TURN } from '../src/state.js';
-import { computeCardMoveTransform } from '../src/geometry.js';
+import {
+  gameState,
+  UNDO_SNAPSHOT_KEYS,
+  MAX_HAND_IN_TURN,
+  captureGameStateSnapshot,
+  restoreGameStateSnapshot,
+} from '../src/state.js';
+import {
+  computeCardMoveTransform,
+  findObstacleWarpPlacement,
+  findSpecialFloorPlacements,
+} from '../src/geometry.js';
 import {
   bindBattleRuleHooks,
+  parseCardAttributes,
   createCardInstance,
   canPlayCardNow,
   getEffectiveCost,
+  getCardPlayCostSnapshot,
   buildInitialDeck,
   resetStageSkillFlags,
   resetTurnSkillFlags,
@@ -32,6 +46,8 @@ import {
   applyCardPlayedSkillTriggers,
   applyStageStartRuleAndSkillInjections,
   applyTurnStartStageRules,
+  evaluateTurnEndRules,
+  getDataErosionReplacementCandidates,
   getEffectiveMaxTurns,
   getTurnStartDrawCount,
   getTurn1SupportEnergyBonus,
@@ -51,6 +67,7 @@ import {
   applyRunResultToProfile,
   buildUnlockedRewardItems,
   applyRunConfigToGameState,
+  applyRunSaveToGameState,
   SUPPORT_EFFECT_TABLE,
 } from '../src/save-profile.js';
 
@@ -548,5 +565,458 @@ test('SIM-00（接続テスト）バランス設定: 10F・ボスHP5・相対階
     gameState.runDifficulty = prevRunDiff;
     gameState.runTotalFloors = prevRunTotalFloors;
     gameState.currentStageIdx = prevStageIdx;
+  }
+});
+
+test('バランス調整回帰: rule_11 / rule_27 抽選枠および4の倍数ターン混入', () => {
+  const r11 = BOSS_SPECIAL_RULES_POOL.find((r) => r.id === 'rule_11');
+  assert.equal(r11['危険度ランク'], '極高');
+  assert.equal(r11['適用難易度下限'], 7);
+
+  const r27 = BOSS_SPECIAL_RULES_POOL.find((r) => r.id === 'rule_27');
+  assert.equal(r27['危険度ランク'], '中');
+
+  setGameSeed(20261220);
+  const seenByDiff = new Map();
+  for (const diff of [4, 5, 6, 7, 10]) {
+    gameState.runDifficulty = diff;
+    const seen = new Set();
+    for (const target of ['boss', 'hard']) {
+      for (let i = 0; i < 300; i++) {
+        for (const r of pickBossSpecialRules(undefined, target)) {
+          seen.add(`${target}:${r.id}`);
+        }
+      }
+    }
+    seenByDiff.set(diff, seen);
+  }
+  for (const d of [4, 5, 6]) {
+    assert.equal(seenByDiff.get(d).has('boss:rule_11'), false, `diff=${d} boss に rule_11 が出現しない`);
+    assert.ok(seenByDiff.get(d).has('boss:rule_27'), `diff=${d} boss に rule_27 が出現可能`);
+    assert.ok(seenByDiff.get(d).has('hard:rule_27'), `diff=${d} hard に rule_27 が出現可能`);
+  }
+  assert.ok(seenByDiff.get(7).has('boss:rule_11'), 'diff=7 boss に rule_11 が出現可能');
+  assert.ok(seenByDiff.get(10).has('boss:rule_11'), 'diff=10 boss に rule_11 が出現可能');
+
+  // 1〜3T・5〜7T は混入なし、4T・8T・12T で各2枚「ウイルス」(ID 101) 混入
+  resetTestBattleState();
+  gameState.bossActiveRules = [{ id: 'rule_11' }];
+  for (const t of [1, 2, 3, 5, 6, 7, 9, 10, 11]) {
+    const before = gameState.drawPile.length;
+    applyTurnStartStageRules(t, []);
+    assert.equal(gameState.drawPile.length, before, `rule_11: ${t}T では混入しない`);
+  }
+  for (const t of [4, 8, 12]) {
+    const before = gameState.drawPile.length;
+    applyTurnStartStageRules(t, []);
+    assert.equal(gameState.drawPile.length, before + 2, `rule_11: ${t}T で2枚混入`);
+  }
+  assert.ok(gameState.drawPile.every((c) => c.cardId === 101 && c.temporary === true));
+});
+
+test('バランス調整回帰: rule_12（過電流）開始時不発・実消費4以上1T1回・UNDO・HP0スキップ', () => {
+  assert.ok(UNDO_SNAPSHOT_KEYS.includes('energySpentThisTurn'));
+  assert.ok(UNDO_SNAPSHOT_KEYS.includes('rule12TriggeredThisTurn'));
+
+  resetTestBattleState();
+  gameState.isBossStage = true;
+  gameState.bossActiveRules = [{ id: 'rule_12' }];
+  gameState.currentEnergy = 10;
+
+  // ステージ開始時は混入されない
+  applyStageStartRuleAndSkillInjections([]);
+  assert.equal(gameState.drawPile.length, 0);
+
+  // 消費3では不発
+  gameState.energySpentThisTurn = 3;
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 0);
+  assert.equal(gameState.rule12TriggeredThisTurn, false);
+
+  // 消費4（実消費量）でターン終了時に「ショート」3枚混入
+  const snapBefore4 = captureGameStateSnapshot();
+  applyCardPlayedSkillTriggers(createCardInstance(7, 't7'), 1, []);
+  assert.equal(gameState.energySpentThisTurn, 4);
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 3);
+  assert.ok(gameState.drawPile.every((c) => c.cardId === 100 && c.temporary === true));
+  assert.equal(gameState.rule12TriggeredThisTurn, true);
+
+  // 同一ターン内に再度 evaluateTurnEndRules が呼ばれても1T1回のみ（8消費相当でも3枚）
+  gameState.energySpentThisTurn = 8;
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 3);
+
+  // UNDO で消費3以下へ戻せば不発（実プレイの UNDO と同様に山札も復元する）
+  gameState.drawPile = [];
+  restoreGameStateSnapshot(snapBefore4);
+  assert.equal(gameState.energySpentThisTurn, 3);
+  assert.equal(gameState.rule12TriggeredThisTurn, false);
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 0);
+
+  // 全エナジー消費カード（ID 23）が実消費量基準で4以上に届く場合
+  resetTurnSkillFlags();
+  gameState.drawPile = [];
+  gameState.currentEnergy = 4;
+  const allEnergyCard = createCardInstance(23, 'all_e');
+  assert.equal(allEnergyCard.isAllEnergy, true);
+  assert.equal(getEffectiveCost(allEnergyCard), 4);
+  applyCardPlayedSkillTriggers(allEnergyCard, Math.min(gameState.currentEnergy, getEffectiveCost(allEnergyCard)), []);
+  assert.equal(gameState.energySpentThisTurn, 4);
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 3);
+
+  // 軽減後コスト（costDiscount）が実消費量基準で3に留まる場合は不発
+  resetTurnSkillFlags();
+  gameState.drawPile = [];
+  gameState.currentEnergy = 10;
+  const discountedCard = createCardInstance(7, 'disc');
+  discountedCard.baseCost = 4;
+  discountedCard.costDiscount = 1;
+  assert.equal(getEffectiveCost(discountedCard), 3);
+  applyCardPlayedSkillTriggers(discountedCard, Math.min(gameState.currentEnergy, getEffectiveCost(discountedCard)), []);
+  assert.equal(gameState.energySpentThisTurn, 3);
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 0);
+
+  // getCardPlayCostSnapshot: 全エナジー・使用不可・軽減・スイングバイ・減算後の非依存性
+  resetTestBattleState();
+  gameState.currentEnergy = 4;
+  const allSnap = getCardPlayCostSnapshot(createCardInstance(23, 'all_s'), 4);
+  assert.equal(allSnap.isAllEnergy, true);
+  assert.equal(allSnap.isPlayable, true);
+  assert.equal(allSnap.effCost, 4);
+  assert.equal(allSnap.actualSpent, 4);
+  gameState.currentEnergy = 0; // 減算後も取得済みスナップショットは不変
+  assert.equal(allSnap.actualSpent, 4);
+
+  const unplayableSnap = getCardPlayCostSnapshot(createCardInstance(105, 'unp'), 4);
+  assert.equal(unplayableSnap.isPlayable, false);
+  assert.equal(unplayableSnap.effCost, null);
+  assert.equal(unplayableSnap.actualSpent, 0);
+
+  // 軽減（costDiscount）・スキル33（1T特殊軽減）・スイングバイ差分の整合
+  resetTestBattleState();
+  gameState.currentTurn = 1;
+  gameState.currentEnergy = 5;
+  gameState.ownedSkills = [{ id: 33 }];
+  const spCard = createCardInstance(51, 'sp_33');
+  spCard.baseCost = 2;
+  const spSnap = getCardPlayCostSnapshot(spCard, 5);
+  assert.equal(spSnap.effCost, 1);
+  assert.equal(spSnap.effCostWithoutSwing, 1);
+  assert.equal(spSnap.actualSpent, 1);
+
+  gameState.swingByCharges = 1;
+  const mvCard = createCardInstance(7, 'mv_sw');
+  mvCard.baseCost = 2;
+  const mvSnap = getCardPlayCostSnapshot(mvCard, 5);
+  assert.equal(mvSnap.effCostWithoutSwing, 2);
+  assert.equal(mvSnap.effCost, 1);
+  assert.equal(mvSnap.actualSpent, 1);
+
+  // チュートリアル時は actualSpent = 0
+  gameState.isTutorialMode = true;
+  assert.equal(getCardPlayCostSnapshot(createCardInstance(23, 'tut_all'), 4).actualSpent, 0);
+
+  // 敗北確定（hp <= 0）時はスキップ
+  resetTestBattleState();
+  gameState.isBossStage = true;
+  gameState.bossActiveRules = [{ id: 'rule_12' }];
+  gameState.energySpentThisTurn = 5;
+  gameState.currentHP = 0;
+  evaluateTurnEndRules();
+  assert.equal(gameState.drawPile.length, 0);
+  assert.equal(gameState.rule12TriggeredThisTurn, false);
+});
+
+test('バランス調整回帰: rule_30（開始3枚 / 3Tごと1枚）', () => {
+  resetTestBattleState();
+  gameState.bossActiveRules = [{ id: 'rule_30' }];
+  applyStageStartRuleAndSkillInjections([]);
+  assert.equal(gameState.drawPile.length, 3);
+  assert.ok(gameState.drawPile.every((c) => c.cardId === 105 && c.temporary === true));
+
+  for (const t of [1, 2, 4, 5, 7, 8]) {
+    const before = gameState.drawPile.length;
+    applyTurnStartStageRules(t, []);
+    assert.equal(gameState.drawPile.length, before, `rule_30: ${t}T は定期混入なし`);
+  }
+  for (const t of [3, 6, 9]) {
+    const before = gameState.drawPile.length;
+    applyTurnStartStageRules(t, []);
+    assert.equal(gameState.drawPile.length, before + 1, `rule_30: ${t}T で1枚混入`);
+  }
+  assert.equal(gameState.drawPile.length, 6);
+});
+
+test('バランス調整回帰: rule_22/23/24/33 妨害数・rule_36/37/39 特殊床数・過密盤面配置', () => {
+  const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(mainSrc, /case 'rule_22': specs\.push\(\[1, 1\], \[1, 1\]\); break;/);
+  assert.match(mainSrc, /case 'rule_23': specs\.push\(\.\.\.Array\.from\(\{ length: 4 \}, \(\) => \[1, 1\]\)\); break;/);
+  assert.match(mainSrc, /case 'rule_24': specs\.push\(\.\.\.Array\.from\(\{ length: 8 \}, \(\) => \[1, 1\]\)\); break;/);
+  assert.match(mainSrc, /case 'rule_33': specs\.push\(\.\.\.Array\.from\(\{ length: 12 \}, \(\) => \[1, 1\]\)\); break;/);
+
+  const ruleText = (id) => BOSS_SPECIAL_RULES_POOL.find((r) => r.id === id)['説明文'];
+  assert.match(ruleText('rule_22'), /2個設置/);
+  assert.match(ruleText('rule_23'), /4個設置/);
+  assert.match(ruleText('rule_24'), /8個設置/);
+  assert.match(ruleText('rule_33'), /12個設置/);
+
+  assert.equal(SPECIAL_FLOOR_CONFIGS.rule_36.count, 8);
+  assert.equal(SPECIAL_FLOOR_CONFIGS.rule_37.count, 12);
+  assert.equal(SPECIAL_FLOOR_CONFIGS.rule_39.count, 12);
+  assert.match(ruleText('rule_36'), /8個設置/);
+  assert.match(ruleText('rule_37'), /12個設置/);
+  assert.match(ruleText('rule_39'), /12個設置/);
+
+  // 過密盤面：rule_33（1×1×12）＋ rule_37/rule_39（1×1×12）同時配置
+  const panelRect = (x, z, w, h) => [
+    new THREE.Vector2(x, z),
+    new THREE.Vector2(x + w, z),
+    new THREE.Vector2(x + w, z + h),
+    new THREE.Vector2(x, z + h),
+  ];
+  const panels = [panelRect(-2, -2, 3, 2), panelRect(3, 1, 2, 3)];
+  const holes = [panelRect(-6, 4, 2, 2), panelRect(5, -6, 2, 2)];
+
+  for (const floorRuleId of ['rule_37', 'rule_39']) {
+    setGameSeed(20261220);
+    const placedObs = [];
+    for (let i = 0; i < 12; i++) {
+      const pos = findObstacleWarpPlacement({
+        width: 1,
+        height: 1,
+        activePanels: panels,
+        activeHoles: holes,
+        otherObstacles: placedObs,
+        rng: sRnd,
+      });
+      if (pos) placedObs.push({ x: pos.x, z: pos.z, width: 1, height: 1 });
+    }
+    const placedFloors = findSpecialFloorPlacements({
+      specs: [SPECIAL_FLOOR_CONFIGS[floorRuleId]],
+      activePanels: panels,
+      activeHoles: holes,
+      defenseFields: placedObs,
+      rng: sRnd,
+    });
+    assert.equal(placedObs.length, 12, `rule_33 妨害12個配置完了 (${floorRuleId})`);
+    assert.equal(placedFloors.length, 12, `${floorRuleId} 特殊床12個配置完了`);
+    console.log(`[過密盤面実測] rule_33+${floorRuleId}: obs=${placedObs.length}/12, floors=${placedFloors.length}/12`);
+  }
+});
+
+test('バランス調整回帰: ID 105「データ侵食」変化先はアンロック済みCOMMON移動カードのみ（同一ID除外・0件安全）', () => {
+  const moveKinds = new Set(['平行移動', '回転移動', '対称移動']);
+  const defaultCommonMoveIds = CARD_MASTER
+    .filter((c) => c.isDefault && c['レアリティ'] === 'common' && moveKinds.has(c['種類']))
+    .map((c) => c.id)
+    .sort((a, b) => a - b);
+  assert.deepEqual(defaultCommonMoveIds, [7, 8, 9, 10, 11, 12, 28, 36, 37]);
+
+  // 1. フック未注入時は isDefault の COMMON 移動カードへ安全フォールバック
+  bindBattleRuleHooks({ getCardPool: null });
+  const fallbackFrom7 = getDataErosionReplacementCandidates(7).map((c) => c.id).sort((a, b) => a - b);
+  assert.deepEqual(fallbackFrom7, [8, 9, 10, 11, 12, 28, 36, 37]);
+  const fallbackFrom18 = getDataErosionReplacementCandidates(18).map((c) => c.id).sort((a, b) => a - b);
+  assert.deepEqual(fallbackFrom18, defaultCommonMoveIds);
+
+  // 2. 実フック経由（初期プロフィール）
+  const baseProf = createDefaultProfileSave();
+  bindBattleRuleHooks({ getCardPool: () => getAvailableCardPool(baseProf) });
+  const initFrom7 = getDataErosionReplacementCandidates(7).map((c) => c.id).sort((a, b) => a - b);
+  assert.deepEqual(initFrom7, [8, 9, 10, 11, 12, 28, 36, 37]);
+  const initFrom18 = getDataErosionReplacementCandidates(18).map((c) => c.id).sort((a, b) => a - b);
+  assert.deepEqual(initFrom18, defaultCommonMoveIds);
+
+  // 3. ach_11 解放済みプロフィールなら ID 1, 4 も候補に含まれ、UNCOMMON/RARE/特殊/状態異常/未アンロックは含まれない
+  const ach11Prof = createDefaultProfileSave();
+  ach11Prof.unlockedAchievements = ['ach_11'];
+  ach11Prof.unlockedCardIds = [1, 4];
+  bindBattleRuleHooks({ getCardPool: () => getAvailableCardPool(ach11Prof) });
+  const ach11Cands = getDataErosionReplacementCandidates(1);
+  assert.ok(ach11Cands.some((c) => c.id === 4));
+  assert.equal(ach11Cands.some((c) => c.id === 1), false);
+  assert.ok(ach11Cands.every((c) => moveKinds.has(c['種類']) && c['レアリティ'] === 'common'));
+  assert.equal(ach11Cands.some((c) => c.id === 2 || c.id === 3 || c.id === 5 || c.id === 6), false);
+
+  // 4. 変化先候補0件時の安全ガード（空配列）
+  bindBattleRuleHooks({ getCardPool: () => [getCardById(7)] });
+  assert.deepEqual(getDataErosionReplacementCandidates(7), []);
+
+  // 後始末
+  bindBattleRuleHooks({ getCardPool: null });
+});
+
+test('スキルバランス調整回帰: ID 26/59 strange化・ID 55 rare維持・ID 60『デッドライン』', () => {
+  assert.equal(getSkillById(26)['レアリティ'], 'strange');
+  assert.equal(getSkillById(59)['レアリティ'], 'strange');
+  assert.equal(getSkillById(55)['レアリティ'], 'rare');
+  assert.equal(getSkillById(60)['スキル効果'], 'HPが1のとき、ターン開始時のドロー枚数+2 / エナジー+2');
+
+  const rarityCounts = { common: 0, strange: 0, rare: 0 };
+  for (const s of SKILL_MASTER) {
+    rarityCounts[s['レアリティ']] = (rarityCounts[s['レアリティ']] || 0) + 1;
+  }
+  assert.deepEqual(rarityCounts, { common: 19, strange: 13, rare: 20 });
+
+  // ドロー枚数: HP=1 で +2（2スタックで +4）、HP>=2 で +0
+  resetTestBattleState();
+  gameState.ownedSkills = [{ id: 60 }];
+  gameState.currentHP = 2;
+  const baseDraw = getTurnStartDrawCount(2, []);
+  gameState.currentHP = 1;
+  assert.equal(getTurnStartDrawCount(2, []), baseDraw + 2);
+  gameState.ownedSkills = [{ id: 60 }, { id: 60 }];
+  assert.equal(getTurnStartDrawCount(2, []), baseDraw + 4);
+  gameState.currentHP = 5;
+  assert.equal(getTurnStartDrawCount(2, []), baseDraw);
+
+  // src/main.js の ID 60 エナジー加算 3 箇所（引き直し / ステージ開始 / ターン開始）がすべて 2 * getSkillCount(60) になっていること
+  const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const energyGainMatches = mainSrc.match(/gameState\.currentEnergy \+= 2 \* getSkillCount\(60\)|const gain = 2 \* getSkillCount\(60\)/g) || [];
+  assert.equal(energyGainMatches.length, 3);
+  assert.doesNotMatch(mainSrc, /【デッドライン】エナジー\+1/);
+});
+
+test('カードバランス調整・削除・追加回帰: ID 26変更・ID 16削除・ID 78追加と既存セーブ／中断互換', () => {
+  // 1. ID 26: 連携平行移動≦5（効果の距離5・その他プロパティ不変）
+  const c26 = getCardById(26);
+  assert.ok(c26);
+  assert.equal(c26['カード名'], '連携平行移動≦5');
+  assert.equal(c26['効果'], '縦横合計5マス以下になるように、パネルを平行移動させる【連携】');
+  assert.equal(c26['コスト'], '2');
+  assert.equal(c26['種類'], '平行移動');
+  assert.equal(c26['レアリティ'], 'rare');
+  assert.equal(c26.isDefault, false);
+  const p26 = parseCardAttributes(c26);
+  assert.equal(p26.type, 'translate');
+  assert.equal(p26.distMode, 'lte');
+  assert.equal(p26.limit, 5);
+  assert.equal(p26.hasLink, true);
+
+  // 2. ID 16: CARD_MASTER から完全削除
+  assert.equal(getCardById(16), null);
+  assert.equal(CARD_MASTER.some((c) => c.id === 16), false);
+
+  // 3. ID 78: 連携回転移動180°（新規追加）
+  const c78 = getCardById(78);
+  assert.ok(c78);
+  assert.equal(c78['カード名'], '連携回転移動180°');
+  assert.equal(c78['効果'], '選んだ点を中心に、180°回転移動させる【連携】');
+  assert.equal(c78['コスト'], '2');
+  assert.equal(c78['種類'], '回転移動');
+  assert.equal(c78['レアリティ'], 'rare');
+  assert.equal(c78.isDefault, false);
+  const p78 = parseCardAttributes(c78);
+  assert.equal(p78.type, 'rotate');
+  assert.equal(p78.angle, 180);
+  assert.equal(p78.hasLink, true);
+
+  // 4. ACHIEVEMENT_MASTER: ach_17 に ID 78 追加（ID 31 維持）・ach_24 の ID 26 名称更新
+  const ach17 = ACHIEVEMENT_MASTER.find((a) => a.id === 'ach_17');
+  assert.ok(ach17);
+  assert.deepEqual(
+    ach17.rewards.filter((r) => r.type === 'card').map((r) => ({ id: r.id, name: r.name })),
+    [
+      { id: 31, name: '補充回転移動180°' },
+      { id: 78, name: '連携回転移動180°' },
+    ]
+  );
+  const ach24 = ACHIEVEMENT_MASTER.find((a) => a.id === 'ach_24');
+  assert.ok(ach24);
+  const ach24Card26 = ach24.rewards.find((r) => r.type === 'card' && r.id === 26);
+  assert.deepEqual(ach24Card26, { type: 'card', id: 26, name: '連携平行移動≦5' });
+
+  // 5. 既取得 ach_17・ID 16 残存プロフィール互換（冪等アンロック＋ID 16 除外）
+  const legacyProfile = {
+    ...createDefaultProfileSave(),
+    unlockedAchievements: ['ach_17'],
+    unlockedCardIds: [16, 31],
+    encounteredCardIds: [7, 16, 26, 31],
+    stats: {
+      ...createDefaultProfileSave().stats,
+      cardPickCounts: { 7: 3, 16: 5, 26: 1 },
+    },
+    runHistory: [
+      {
+        timestamp: '2026-01-01T00:00:00.000Z',
+        difficulty: 1,
+        isCleared: true,
+        reachedFloor: 12,
+        totalFloors: 12,
+        earnedXp: 100,
+        contractTitle: '旧セーブ互換テスト',
+        ownedSkillIds: [1],
+        deckCardIds: [7, 16, 26],
+        activeUpgradeIds: [],
+      },
+    ],
+  };
+  const normalized = normalizeProfileSave(legacyProfile);
+  assert.equal(normalized.unlockedCardIds.includes(16), false);
+  assert.ok(normalized.unlockedCardIds.includes(31));
+  assert.ok(normalized.unlockedCardIds.includes(78));
+  assert.equal(normalized.encounteredCardIds.includes(16), false);
+  assert.deepEqual(normalized.encounteredCardIds.sort((a, b) => a - b), [7, 26, 31]);
+  assert.equal('16' in normalized.stats.cardPickCounts, false);
+  assert.equal(normalized.stats.cardPickCounts['7'], 3);
+  assert.equal(normalized.stats.cardPickCounts['26'], 1);
+  assert.deepEqual(normalized.runHistory[0].deckCardIds, [7, 26]);
+  // 再正規化しても冪等
+  assert.deepEqual(normalizeProfileSave(normalized).unlockedCardIds, normalized.unlockedCardIds);
+
+  // アーカイブ集計ロジック（CARD_MASTER ベース）で ID 16 が残存しても件数破綻・エラーなし
+  const rawEncSet = new Set([7, 16, 26]);
+  const encCardsCount = CARD_MASTER.filter((c) => rawEncSet.has(c.id)).length;
+  assert.equal(encCardsCount, 2);
+  assert.equal(CARD_MASTER.length, 85);
+
+  // 6. 中断データ互換: ID 16 のみ除外し他カード・進行状態を維持
+  const prevDeck = gameState.persistentDeck;
+  const prevStartDeck = gameState.stageStartDeck;
+  const prevFloor = gameState.currentMapFloor;
+  const prevHP = gameState.currentHP;
+  const prevMaxHP = gameState.maxHP;
+  try {
+    const runSaveWithRemovedCard = {
+      version: 1,
+      location: 'map',
+      difficulty: 1,
+      seeds: { gameSeed: 12345, stageStartSeed: 12345 },
+      state: {
+        runDifficulty: 1,
+        currentMapFloor: 4,
+        currentHP: 8,
+        maxHP: 10,
+        ownedSkills: [{ id: 1 }],
+        persistentDeck: [
+          { uid: 'u1', cardId: 7, temporary: false, tempKeywords: [] },
+          { uid: 'u2', cardId: 16, temporary: false, tempKeywords: [] },
+          { uid: 'u3', cardId: 26, temporary: false, tempKeywords: [] },
+          16,
+          78,
+        ],
+        stageStartDeck: [
+          { uid: 's1', cardId: 16, temporary: false, tempKeywords: [] },
+          { uid: 's2', cardId: 28, temporary: false, tempKeywords: [] },
+        ],
+      },
+      map: null,
+    };
+    applyRunSaveToGameState(runSaveWithRemovedCard);
+    assert.deepEqual(gameState.persistentDeck.map((e) => e.cardId), [7, 26, 78]);
+    assert.deepEqual(gameState.stageStartDeck.map((e) => e.cardId), [28]);
+    assert.equal(gameState.currentMapFloor, 4);
+    assert.equal(gameState.currentHP, 8);
+    assert.equal(gameState.maxHP, 10);
+  } finally {
+    gameState.persistentDeck = prevDeck;
+    gameState.stageStartDeck = prevStartDeck;
+    gameState.currentMapFloor = prevFloor;
+    gameState.currentHP = prevHP;
+    gameState.maxHP = prevMaxHP;
   }
 });

@@ -350,29 +350,75 @@ export function isZeroCostSkillActiveFor(cardData) {
   return false;
 }
 
-export function getPreZeroCost(cardData) {
-  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
+/**
+ * カード使用時の実消費エナジーとコスト内訳を、減算前に1回で確定する。
+ * - 「全エナジー」カードは引数 currentEnergy（0以上）をそのまま消費量として確定するため、
+ *   減算タイミングや後続処理からの再参照に依存しない。
+ * - 使用不可カード（'-'）は effCost: null / actualSpent: 0 を安全に返す。
+ * - スイングバイ判定用の effCostWithoutSwing も同一の割引・増加（スキル33・ボトルネック等）で算出する。
+ */
+export function getCardPlayCostSnapshot(cardData, currentEnergy = gameState.currentEnergy) {
+  const safeEnergy = max(0, Number.isFinite(Number(currentEnergy)) ? Number(currentEnergy) : 0);
+  if (!cardData || cardData.isUnplayable || cardData.unplayable || cardData['コスト'] === '-') {
+    return {
+      isPlayable: false,
+      isAllEnergy: false,
+      isZeroCost: false,
+      baseCost: null,
+      preZeroCost: null,
+      effCost: null,
+      effCostWithoutSwing: null,
+      actualSpent: 0,
+    };
+  }
+  const isAllEnergy = Boolean(cardData.isAllEnergy || cardData['コスト'] === '全エナジー');
+  if (isAllEnergy) {
+    return {
+      isPlayable: gameState.isTutorialMode || safeEnergy >= 1,
+      isAllEnergy: true,
+      isZeroCost: false,
+      baseCost: null,
+      preZeroCost: safeEnergy,
+      effCost: safeEnergy,
+      effCostWithoutSwing: safeEnergy,
+      actualSpent: gameState.isTutorialMode ? 0 : safeEnergy,
+    };
+  }
   const turnNum = gameState.currentTurn;
   const kind = cardData['種類'];
-  const base = cardData.baseCost !== undefined && cardData.baseCost !== null ? cardData.baseCost : (parseInt(cardData['コスト'], 10) || 0);
-  let discount = cardData.costDiscount || 0;
-  if (turnNum === 1 && kind === '特殊' && !gameState.usedSpecialTurn1) {
-    discount += getSkillCount(33);
-  }
-  if (gameState.swingByCharges > 0 && (kind === '平行移動' || kind === '対称移動')) {
-    discount += gameState.swingByCharges;
-  }
+  const baseCost = cardData.baseCost !== undefined && cardData.baseCost !== null
+    ? cardData.baseCost
+    : (parseInt(cardData['コスト'], 10) || 0);
+  const commonDiscount = (cardData.costDiscount || 0)
+    + ((turnNum === 1 && kind === '特殊' && !gameState.usedSpecialTurn1) ? getSkillCount(33) : 0);
   const penalty = cardData.id !== 102 ? getInefficiencyCount() : 0;
-  return max(0, base - discount + penalty);
+  const swingDiscount = (gameState.swingByCharges > 0 && (kind === '平行移動' || kind === '対称移動'))
+    ? gameState.swingByCharges
+    : 0;
+  const preZeroWithoutSwing = max(0, baseCost - commonDiscount + penalty);
+  const preZeroCost = max(0, baseCost - (commonDiscount + swingDiscount) + penalty);
+  const isZeroCost = isZeroCostSkillActiveFor(cardData);
+  const effCost = isZeroCost ? 0 : preZeroCost;
+  const effCostWithoutSwing = isZeroCost ? 0 : preZeroWithoutSwing;
+  const actualSpent = gameState.isTutorialMode ? 0 : min(safeEnergy, effCost);
+  return {
+    isPlayable: true,
+    isAllEnergy: false,
+    isZeroCost,
+    baseCost,
+    preZeroCost,
+    effCost,
+    effCostWithoutSwing,
+    actualSpent,
+  };
+}
+
+export function getPreZeroCost(cardData) {
+  return getCardPlayCostSnapshot(cardData).preZeroCost;
 }
 
 export function getEffectiveCost(cardData) {
-  if (cardData.isUnplayable || cardData['コスト'] === '-') return null;
-  if (cardData.isAllEnergy || cardData['コスト'] === '全エナジー') return gameState.currentEnergy;
-  const afterAddSub = getPreZeroCost(cardData);
-  if (isZeroCostSkillActiveFor(cardData)) return 0;
-  return afterAddSub;
+  return getCardPlayCostSnapshot(cardData).effCost;
 }
 
 export function bindBattleRuleHooks(hooks) {
@@ -412,6 +458,7 @@ export function resetTurnSkillFlags() {
   gameState.usedMirrorChargeThisTurn = false;
   gameState.distinctMirrorAxesThisTurn = [];
   gameState.energySpentThisTurn = 0;
+  gameState.rule12TriggeredThisTurn = false;
   gameState.specialFloorProcessedThisTurn = false;
   ruleHooks.updateSkillHUD();
 }
@@ -953,23 +1000,11 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
     (kind === '平行移動' || kind === '対称移動') &&
     !usedCardData.isAllEnergy
   ) {
-    const isZeroCost = costContext?.isZeroCost ?? isZeroCostSkillActiveFor(usedCardData);
-    const effCost = costContext?.effCost ?? getEffectiveCost(usedCardData);
-    let effCostWithoutSwing = costContext?.effCostWithoutSwing;
-    if (effCostWithoutSwing === undefined) {
-      if (isZeroCost) {
-        effCostWithoutSwing = 0;
-      } else {
-        const baseCost =
-          usedCardData.baseCost !== undefined
-            ? usedCardData.baseCost
-            : parseInt(usedCardData['コスト'], 10) || 0;
-        const preDiscount = usedCardData.costDiscount || 0;
-        const penalty = usedCardData.id !== 102 ? getInefficiencyCount() : 0;
-        effCostWithoutSwing = max(0, baseCost - preDiscount + penalty);
-      }
-    }
-    if (!isZeroCost && effCostWithoutSwing > effCost) {
+    const resolvedCost = costContext ?? getCardPlayCostSnapshot(usedCardData);
+    const isZeroCost = resolvedCost.isZeroCost;
+    const effCost = resolvedCost.effCost;
+    const effCostWithoutSwing = resolvedCost.effCostWithoutSwing;
+    if (!isZeroCost && effCostWithoutSwing !== null && effCost !== null && effCostWithoutSwing > effCost) {
       gameState.swingByCharges = 0;
     }
   }
@@ -1111,6 +1146,27 @@ export function createTemporaryBattleCard(cardId, entryExtras = null) {
 }
 
 /**
+ * 状態異常カード「データ侵食」（ID 105）の変化先候補プールを返す。
+ * - 移動系カード（平行移動・回転移動・対称移動）のみ
+ * - レアリティ 'common'（COMMON）のみ
+ * - アンロック済み（ruleHooks.getCardPool 経由。未注入時は isDefault === true にフォールバック）
+ * - 変化元カードID（oldCardId）と同一IDは除外
+ */
+export function getDataErosionReplacementCandidates(oldCardId) {
+  const rawPool = typeof ruleHooks.getCardPool === 'function'
+    ? ruleHooks.getCardPool()
+    : CARD_MASTER.filter((c) => c && c.isDefault);
+  const safePool = Array.isArray(rawPool) ? rawPool : [];
+  const moveKinds = ['平行移動', '回転移動', '対称移動'];
+  return safePool.filter((m) => (
+    m &&
+    moveKinds.includes(m['種類']) &&
+    m['レアリティ'] === 'common' &&
+    m.id !== oldCardId
+  ));
+}
+
+/**
  * 指定されたカードID群をバトル山札内のランダム位置へ一時カードとして混入する
  */
 export function injectTempCardsIntoDrawPile(cardIds, options = {}) {
@@ -1159,9 +1215,8 @@ export function applyStageStartRuleAndSkillInjections(logs = []) {
     ['rule_07', [104, 104], '【ヒートコアα】山札に「熱暴走」を2枚混入'],
     ['rule_09', [103], '【フリーズ】山札に「凍結」を1枚混入'],
     ['rule_10', [102, 102, 102], '【データ細分化】山札に「ボトルネック」を3枚混入'],
-    ['rule_12', [100, 100, 100], '【過電流】山札に「ショート」を3枚混入'],
     ['rule_29', [105, 105], '【データ侵食プロトコルα】山札に「データ侵食」を2枚混入'],
-    ['rule_30', [105, 105], '【データ侵食プロトコルβ】山札に「データ侵食」を2枚混入'],
+    ['rule_30', [105, 105, 105], '【データ侵食プロトコルβ】山札に「データ侵食」を3枚混入'],
   ];
   for (const [ruleId, ids, msg] of ruleChecks) {
     if (hasActiveStageRule(ruleId)) {
@@ -1229,7 +1284,7 @@ export function applyTurnStartStageRules(newTurn, logs = []) {
     injectTempCardsIntoDrawPile([103]);
     logs.push('【フリーズ】山札に「凍結」を1枚混入');
   }
-  if (hasActiveStageRule('rule_11') && newTurn === 4) {
+  if (hasActiveStageRule('rule_11') && newTurn >= 4 && newTurn % 4 === 0) {
     injectTempCardsIntoDrawPile([101, 101]);
     logs.push('【トロイの木馬】山札に「ウイルス」を2枚混入');
   }
@@ -1239,9 +1294,9 @@ export function applyTurnStartStageRules(newTurn, logs = []) {
     injectTempCardsIntoDrawPile([pickedId]);
     logs.push('【ダークパッケージ】山札にランダムな状態異常を1枚混入');
   }
-  if (hasActiveStageRule('rule_30') && newTurn % 3 === 0) {
-    injectTempCardsIntoDrawPile([105, 105]);
-    logs.push('【データ侵食プロトコルβ】山札に「データ侵食」を2枚混入');
+  if (hasActiveStageRule('rule_30') && newTurn >= 3 && newTurn % 3 === 0) {
+    injectTempCardsIntoDrawPile([105]);
+    logs.push('【データ侵食プロトコルβ】山札に「データ侵食」を1枚混入');
   }
 
   const maxTurns = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
@@ -1528,7 +1583,7 @@ export function evaluateTurnEndRules(options = {}) {
     }
   }
 
-  // 5. ボス特殊条件のターン終了時効果（rule_01/02 自己修復プロトコル）
+  // 5. ボス特殊条件のターン終了時効果（rule_01/02 自己修復プロトコル・rule_12 過電流）
   if (!gameState.isTutorialMode && gameState.isBossStage) {
     if (gameState.bossGoalsThisTurn > 0) {
       gameState.bossNoGoalStreak = 0;
@@ -1554,6 +1609,17 @@ export function evaluateTurnEndRules(options = {}) {
         );
       }
     }
+  }
+  if (
+    !gameState.isTutorialMode &&
+    hasActiveStageRule('rule_12') &&
+    !gameState.rule12TriggeredThisTurn &&
+    (gameState.energySpentThisTurn || 0) >= 4 &&
+    gameState.currentHP > 0
+  ) {
+    gameState.rule12TriggeredThisTurn = true;
+    injectTempCardsIntoDrawPile([100, 100, 100]);
+    turnEndLogs.push('【過電流】山札に「ショート」を3枚混入');
   }
   return { isGameOver: false, turnEndLogs };
 }

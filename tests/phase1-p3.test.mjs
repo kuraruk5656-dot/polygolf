@@ -147,10 +147,9 @@ const startRuleExpectations = [
   ['rule_07', 2, 104],
   ['rule_09', 1, 103],
   ['rule_10', 3, 102],
-  ['rule_12', 3, 100],
   ['rule_13', 4, null],
   ['rule_29', 2, 105],
-  ['rule_30', 2, 105],
+  ['rule_30', 3, 105],
 ];
 for (const [ruleId, expectedCount, expectedCardId] of startRuleExpectations) {
   resetTestGameState();
@@ -183,7 +182,7 @@ applyTurnStartStageRules(3, []);
 const turn3Ids = gameState.drawPile.map((c) => c.cardId);
 assert(turn3Ids.filter((id) => id === 107).length === 2, 'rule_06 3T開始時にジャンク(107)が2枚混入');
 assert(turn3Ids.filter((id) => id === 103).length === 1, 'rule_09 3T開始時に凍結(103)が1枚混入');
-assert(turn3Ids.filter((id) => id === 105).length === 2, 'rule_30 3T開始時にデータ侵食(105)が2枚混入');
+assert(turn3Ids.filter((id) => id === 105).length === 1, 'rule_30 3T開始時にデータ侵食(105)が1枚混入');
 
 // rule_16 (ハードノード規定ターン-1 & 超過後 -10CR) & rule_17 (超過後 ジャンク+1)
 resetTestGameState();

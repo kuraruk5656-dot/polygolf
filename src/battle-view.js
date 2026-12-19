@@ -2103,15 +2103,141 @@ export function spawnRewardCardToDeckOrbEffect({
   }
 }
 
+const CARD_COST_GLOW_FADE_MS = 2000;
+
+function triggerCardInnerGlowFade(cardMesh, colorHex = 0x00ff88, durationMs = CARD_COST_GLOW_FADE_MS, peakOpacity = 0.85) {
+  const u = cardMesh?.userData;
+  if (!u?.innerGlow) return;
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  u.innerGlow.material.color.setHex(colorHex);
+  u.innerGlow.material.opacity = peakOpacity;
+  u.innerGlowFade = {
+    startMs: nowMs,
+    durationMs,
+    peakOpacity,
+    colorHex,
+  };
+}
+
 export function spawnLinkParticles(cardMesh) {
   if (!cardMesh) return;
   const pos = V3(cardMesh.position.x, cardMesh.position.y, cardMesh.position.z + 1.0);
   spawnParticles(pos, 0x00ff88, 32, 0.18, 0.14, uiScene, 0.95, 42);
   spawnParticles(pos, 0x00ffff, 20, 0.14, 0.10, uiScene, 0.9, 34);
-  if (cardMesh.userData?.innerGlow) {
-    cardMesh.userData.innerGlow.material.color.setHex(0x00ff88);
-    cardMesh.userData.innerGlow.material.opacity = 0.85;
-  }
+  triggerCardInnerGlowFade(cardMesh, 0x00ff88, CARD_COST_GLOW_FADE_MS, 0.85);
+}
+
+/**
+ * 転送時の極細ネオンリングエフェクトを描画する。
+ * 半径変化しても線幅が太くならないよう、フラグメントシェーダーで一定幅のリングを描く。
+ * @param {THREE.Vector3} pos 中心座標
+ * @param {number} [colorHex=0x2ee59d] ネオンカラー
+ * @param {'depart'|'arrive'} [variant='arrive'] 出発時（収束）または到着時（拡散）
+ */
+export function spawnTeleportRings(pos, colorHex = 0x2ee59d, variant = 'arrive') {
+  if (!pos) return;
+  const isLite = isLiteRenderActive();
+  const isDepart = variant === 'depart';
+  const rings = isDepart
+    ? [
+        { delay: 0, duration: 22, startR: 0.72, endR: 0.12, halfWidth: 0.011, glowWidth: 0.045, maxOpacity: 0.95, y: 0.12, coreMix: 0.52 },
+        ...(isLite ? [] : [{ delay: 5, duration: 20, startR: 0.9, endR: 0.22, halfWidth: 0.0085, glowWidth: 0.036, maxOpacity: 0.78, y: 0.14, coreMix: 0.35 }]),
+      ]
+    : [
+        { delay: 0, duration: 28, startR: 0.1, endR: 0.86, halfWidth: 0.0115, glowWidth: 0.048, maxOpacity: 0.98, y: 0.12, coreMix: 0.58 },
+        { delay: 6, duration: 30, startR: 0.12, endR: 0.98, halfWidth: 0.0085, glowWidth: 0.038, maxOpacity: 0.78, y: 0.14, coreMix: 0.3 },
+        ...(isLite ? [] : [{ delay: 11, duration: 26, startR: 0.1, endR: 0.68, halfWidth: 0.007, glowWidth: 0.028, maxOpacity: 0.66, y: 0.16, coreMix: 0.72 }]),
+      ];
+
+  const baseColor = new THREE.Color(colorHex);
+  const coreColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.78);
+  const planeSize = isDepart ? 4.4 : 4.8;
+
+  const launchRing = (cfg) => {
+    const geo = new THREE.PlaneGeometry(planeSize, planeSize);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uRadius: { value: cfg.startR },
+        uHalfWidth: { value: cfg.halfWidth },
+        uGlowWidth: { value: cfg.glowWidth },
+        uOpacity: { value: 0 },
+        uColor: { value: baseColor.clone() },
+        uCoreColor: { value: coreColor.clone() },
+        uCoreMix: { value: cfg.coreMix },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv * 2.0 - 1.0;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uRadius;
+        uniform float uHalfWidth;
+        uniform float uGlowWidth;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        uniform vec3 uCoreColor;
+        uniform float uCoreMix;
+        varying vec2 vUv;
+        void main() {
+          float r = length(vUv);
+          float d = abs(r - uRadius);
+          float core = 1.0 - smoothstep(0.0, uHalfWidth, d);
+          float halo = exp(-pow(d / max(0.001, uGlowWidth), 1.65)) * 0.58;
+          float alpha = clamp((core + halo) * uOpacity, 0.0, 1.0);
+          if (alpha < 0.003) discard;
+          vec3 col = mix(uColor, uCoreColor, clamp(core * uCoreMix, 0.0, 1.0));
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -PI / 2;
+    mesh.position.set(pos.x, cfg.y, pos.z);
+    mesh.renderOrder = 106;
+    scene.add(mesh);
+
+    registerTempEffect(mesh, scene, () => {
+      geo.dispose();
+      mat.dispose();
+    });
+
+    gameState.animations.push({
+      age: 0,
+      duration: cfg.duration,
+      update: p => {
+        if (!mesh.parent) return;
+        const ease = isDepart ? (p * p * (3 - 2 * p)) : (1 - M.pow(1 - p, 2.4));
+        mat.uniforms.uRadius.value = cfg.startR + (cfg.endR - cfg.startR) * ease;
+        const fadeIn = isDepart ? min(1, p / 0.14) : min(1, p / 0.1);
+        const fadeOut = isDepart ? M.pow(max(0, 1 - p), 1.35) : M.pow(max(0, 1 - p), 1.6);
+        mat.uniforms.uOpacity.value = cfg.maxOpacity * fadeIn * fadeOut;
+      },
+      onComplete: () => {
+        cleanupTempEffect(mesh);
+      },
+    });
+  };
+
+  rings.forEach(cfg => {
+    if (cfg.delay <= 0) {
+      launchRing(cfg);
+    } else {
+      gameState.animations.push({
+        age: 0,
+        duration: cfg.delay,
+        update: () => {},
+        onComplete: () => launchRing(cfg),
+      });
+    }
+  });
 }
 
 export function spawnEdgeParticles(worldVertices, colorHex, countPerEdge, speed, size, maxAgeBase = 52, upwardBias = 0.06) {
@@ -7931,15 +8057,28 @@ export function createCyberCardTexture(card, options = {}) {
 }
 
 export function refreshCardVisual(cardMesh) {
+  const prevEffCost = cardMesh.userData._lastRenderedEffCost;
+  const nextEffCost = getEffectiveCost(cardMesh.userData);
   const { tex, themeColor, keywordRects } = createCyberCardTexture(cardMesh.userData);
   cardMesh.userData.themeColor = themeColor;
   cardMesh.userData.themeColorObj = themeColor ? new THREE.Color(themeColor) : null;
   cardMesh.userData.keywordRects = keywordRects;
-  cardMesh.userData._lastRenderedEffCost = getEffectiveCost(cardMesh.userData);
+  cardMesh.userData._lastRenderedEffCost = nextEffCost;
   cardMesh.userData._cachedPlayable = undefined;
   if (cardMesh.userData.cardMat?.map) cardMesh.userData.cardMat.map.dispose();
   cardMesh.userData.cardMat.map = tex;
   cardMesh.userData.cardMat.needsUpdate = true;
+  if (
+    !cardMesh.userData.isAllEnergy &&
+    cardMesh.userData['コスト'] !== '全エナジー' &&
+    typeof prevEffCost === 'number' &&
+    Number.isFinite(prevEffCost) &&
+    typeof nextEffCost === 'number' &&
+    Number.isFinite(nextEffCost) &&
+    nextEffCost < prevEffCost
+  ) {
+    triggerCardInnerGlowFade(cardMesh, 0x00ff88, CARD_COST_GLOW_FADE_MS, 0.85);
+  }
 }
 
 // --- パネル強調・UIリセット ---
@@ -9073,6 +9212,7 @@ function updateTutorialGuideFrame(liteActive) {
       return;
     }
     let minCx = Infinity, maxCx = -Infinity, minCy = Infinity, maxCy = -Infinity, maxCz = -Infinity;
+    const nowCardGlowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     gameState.handCards.forEach(c => {
       const hw = (CARD_WIDTH * c.scale.x) * 0.5;
       const hh = (CARD_HEIGHT * c.scale.y) * 0.5;
@@ -9191,6 +9331,7 @@ export function renderBattleFrame() {
     const recalcPlayable = playableStamp !== lastPlayableStamp;
     if (recalcPlayable) lastPlayableStamp = playableStamp;
 
+    const nowCardGlowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     gameState.handCards.forEach(c => {
       const u = c.userData, bp = u.basePos;
       if (u.isDrawing) return;
@@ -9220,6 +9361,7 @@ export function renderBattleFrame() {
         }
         if (u._lastVisualMode !== 'selected') {
           u._lastVisualMode = 'selected';
+          u.innerGlowFade = null;
           c.renderOrder = 950;
           if (u.themeColorObj) {
             u.highlight.material.color.copy(u.themeColorObj);
@@ -9293,6 +9435,7 @@ export function renderBattleFrame() {
         }
         if (u._lastVisualMode !== hoverMode) {
           u._lastVisualMode = hoverMode;
+          u.innerGlowFade = null;
           c.renderOrder = 999;
           u.highlight.scale.copy(SC_10);
           u.highlight.material.opacity = 0.95;
@@ -9330,6 +9473,7 @@ export function renderBattleFrame() {
         if (canDiscardCard) {
           if (u._lastVisualMode !== 'discard_wait') {
             u._lastVisualMode = 'discard_wait';
+            u.innerGlowFade = null;
             c.renderOrder = u.baseRenderOrder ?? 0;
             u.highlight.material.color.setHex(0xff2a55);
             u.innerGlow.material.color.setHex(0xff1e42);
@@ -9340,11 +9484,27 @@ export function renderBattleFrame() {
           u.highlight.scale.set(rimScale, rimScale, 1);
           u.highlight.material.opacity = 0.34 + pulseEase * 0.64;
           u.innerGlow.material.opacity = 0.05 + pulseEase * 0.19;
-        } else if (u._lastVisualMode !== 'idle') {
-          u._lastVisualMode = 'idle';
-          c.renderOrder = u.baseRenderOrder ?? 0;
-          u.highlight.scale.copy(SC_10);
-          u.highlight.material.opacity = u.innerGlow.material.opacity = 0.0;
+        } else {
+          if (u._lastVisualMode !== 'idle') {
+            u._lastVisualMode = 'idle';
+            c.renderOrder = u.baseRenderOrder ?? 0;
+            u.highlight.scale.copy(SC_10);
+            u.highlight.material.opacity = 0.0;
+            if (!u.innerGlowFade) {
+              u.innerGlow.material.opacity = 0.0;
+            }
+          }
+          if (u.innerGlowFade && u.innerGlow?.material) {
+            const fade = u.innerGlowFade;
+            const t = max(0, nowCardGlowMs - fade.startMs) / max(1, fade.durationMs);
+            if (t >= 1) {
+              u.innerGlowFade = null;
+              u.innerGlow.material.opacity = 0.0;
+            } else {
+              u.innerGlow.material.color.setHex(fade.colorHex);
+              u.innerGlow.material.opacity = fade.peakOpacity * M.pow(1 - t, 1.6);
+            }
+          }
         }
       }
     });

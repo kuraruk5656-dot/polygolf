@@ -98,6 +98,18 @@ assert(
   'BGM_PATHS.battle_final が loopStart=19.4 で定義されていること'
 );
 assert(
+  BGM_PATHS.battle_cult &&
+    BGM_PATHS.battle_cult.src.endsWith('assets/bgm/battle_cult.ogg') &&
+    BGM_PATHS.battle_cult.loopStart === 32.1,
+  'BGM_PATHS.battle_cult が loopStart=32.1 で定義されていること'
+);
+assert(
+  BGM_PATHS.battle_g2c2 &&
+    BGM_PATHS.battle_g2c2.src.endsWith('assets/bgm/battle_g2c2.ogg') &&
+    BGM_PATHS.battle_g2c2.loopStart === 27.45,
+  'BGM_PATHS.battle_g2c2 が loopStart=27.45 で定義されていること'
+);
+assert(
   BGM_PATHS.map?.bpm === 100 && BGM_PATHS.map?.beatsPerBar === 4,
   'BGM_PATHS.map に bpm=100, beatsPerBar=4 が定義されていること'
 );

@@ -52,7 +52,6 @@ export const CARD_MASTER = [
   [13, '平行移動7', '@s7マスちょうどになるように@p', '1', 0, 1, 1],
   [14, '平行移動8', '@s8マスちょうどになるように@p', '1', 0, 1, 1],
   [15, '平行移動≦2', '@s2マス以下になるように@p', '1', 0, 1, 0],
-  [16, '平行移動≦3', '@s3マス以下になるように@p', '2', 0, 1, 1],
   [17, '平行移動≦4', '@s4マス以下になるように@p', '2', 0, 1, 1],
   [18, '平行移動≦6', '@s6マス以下になるように@p', '2', 0, 2, 1],
   [19, '補充平行移動1', '@s1マスちょうどになるように@p【補充】', '1', 0, 1, 0],
@@ -62,7 +61,7 @@ export const CARD_MASTER = [
   [23, '平行移動≦X', '@sXマス以下になるように@p（Xは使用時の@eの3倍）【破壊】', '全@e', 0, 2, 0],
   [24, '貫通平行移動8', '@s8マスちょうどになるように@p【貫通】', '2', 0, 2, 1],
   [25, '回復平行移動≦3', '@s3マス以下になるように@p【回復】', '2', 0, 1, 0],
-  [26, '連携平行移動≦6', '@s6マス以下になるように@p【連携】', '2', 0, 2, 0],
+  [26, '連携平行移動≦5', '@s5マス以下になるように@p【連携】', '2', 0, 2, 0],
   [27, '暴走平行移動≦5', '@s5マス以下になるように@p【暴走】', '0', 0, 1, 0],
   [28, '回転移動90°', '@c@r', '1', 1, 0, 1],
   [29, '回転移動180°', '@c@1', '2', 1, 1, 1],
@@ -113,12 +112,13 @@ export const CARD_MASTER = [
   [75, '緊急修復', '手札をすべて「ジャンクデータ」に変化させ、手札の枚数と等しいHPを回復する【破壊】', '3', 3, 2, 0],
   [76, '連携対称移動（―）', '@m水平な直線について対称移動させる【貫通】【連携】', '2', 2, 1, 0],
   [77, '連携対称移動（｜）', '@m垂直な直線について対称移動させる【貫通】【連携】', '2', 2, 1, 0],
+  [78, '連携回転移動180°', '@c@1【連携】', '2', 1, 2, 0],
   [100, 'ショート', 'このカードが手札にある間、ターン終了時に1ダメージを受ける', '3', 4, 3, 0],
   [101, 'ウイルス', 'このカードが手札にある間、ターン開始時に手札のランダムな「ウイルス」以外のカードを1枚【破壊】する', '3', 4, 3, 0],
   [102, 'ボトルネック', 'このカードが手札にある間、「ボトルネック」以外のカードのコストが1増加する（コスト"全@e"と"-"は対象外）', '2', 4, 3, 0],
   [103, '凍結', 'このカードは、手札の「凍結」が3枚以上のときだけ捨てることができる。「更新」効果は無効化される', '3', 4, 3, 0, { discardGuard: { minFrozenInHand: 3, immuneToRefresh: true } }],
   [104, '熱暴走', 'このカードを使用するか捨てると、2ダメージを受ける', '0', 4, 3, 0],
-  [105, 'データ侵食', '使用不可。このカードをドローすると、手札の移動カードをランダムに1枚選び、別のランダムな移動カードに変化させる【破壊】', '-', 4, 3, 0, { unplayable: true }],
+  [105, 'データ侵食', '使用不可。このカードをドローすると、手札の移動カードをランダムに1枚選び、別のランダムなCOMMONの移動カード（アンロック済み）に変化させる【破壊】', '-', 4, 3, 0, { unplayable: true }],
   [106, '過負荷', 'このカードをドローすると、@e-1', '0', 4, 3, 0],
   [107, 'ジャンクデータ', '効果なし【破壊】', '0', 4, 3, 0],
   [108, 'ノイズ', '使用不可', '-', 4, 3, 0, { unplayable: true }],
@@ -157,7 +157,7 @@ export const SKILL_MASTER = [
   [22, 'オーバーロード', '最大@e+1 / ステージ開始時、山札に「過負荷」を2枚混入（ステージ終了まで）', 2, 0],
   [23, 'リアクターブースト', '3の倍数のターンに@e+1', 1, 1],
   [25, 'リロードパック', '獲得時、残り引き直し回数+3', 0, 1],
-  [26, 'オートリロード', 'ステージクリア時、残り引き直し回数+1', 2, 1],
+  [26, 'オートリロード', 'ステージクリア時、残り引き直し回数+1', 1, 1],
   [27, 'バックステップ', '最大UNDO可能回数+1', 0, 1],
   [28, 'スナップショット', '最大UNDO可能回数+2', 1, 1],
   [30, 'スローダウン', '規定ターン+1', 0, 1],
@@ -185,8 +185,8 @@ export const SKILL_MASTER = [
   [56, 'エコノミクス', 'ステージクリア時のクレジット+50%', 0, 0],
   [57, 'ダブルチャンス', 'ステージクリア時のカード報酬選択を2回獲得可能', 2, 1],
   [58, 'オーバーリペア', 'クリアボーナスで最大HPを超えて回復するとき、超過回復量×20のクレジット獲得', 1, 1],
-  [59, 'リペアマスタリー', '休憩所で回復（端末修復）を選択したとき、回復量が+20%され、カード報酬選択から1枚獲得', 2, 1],
-  [60, 'デッドライン', 'HPが1のとき、@d+2 / @e+1', 2, 0],
+  [59, 'リペアマスタリー', 'セーフゾーンで回復（端末修復）を選択したとき、回復量が+20%され、カード報酬選択から1枚獲得', 1, 1],
+  [60, 'デッドライン', 'HPが1のとき、@d+2 / @e+2', 2, 0],
 ].map(([id, n, e, r, def, extra]) => ({
   id,
   'スキル名': n,
@@ -409,7 +409,7 @@ export const STAGE_DATA = [
   [816, 'コアユニットT3-E(鏡凹面)', 2, 2, 3, null, [[7, 0, 90, 1]]],
   [817, 'コアユニットT3-F(遠鏡不等)', 2, 2, 3, null, [[5, 2, 180, 1]]],
   [905, '高次元演算バースト', 3, 2, 3, 17, [812, 815], [812, 813, 814, 815, 816]],
-  [906, '特異点プロトタイプα', 3, 2, 3, 18, [813, 815, 816], [812, 813, 815, 816, 817]],
+  [906, '臨界プロトタイプα', 3, 2, 3, 18, [813, 815, 816], [812, 813, 815, 816, 817]],
 
   // --- Tier 4 ---
   [173, '臨界座標シフトT4-1', 0, 3, 0, 11, [[7, 2, 90, 1], [6, 1, 180, 0]]],
@@ -420,14 +420,14 @@ export const STAGE_DATA = [
   [178, '臨界座標シフトT4-6', 0, 3, 0, 11, [[6, 1, 90, 1], [4, 2, 270, 1]]],
   [179, '臨界座標シフトT4-7', 0, 3, 0, 11, [[5, 1, 180, 1], [7, 1, 90, 1]]],
   [180, '臨界トリプル・序層', 0, 3, 0, 13, [[3, 1, 90, 0], [4, 0, 0, 1], [6, 1, 180, 0]]],
-  [181, '特異点防衛網T4-1', 0, 3, 1, 12, [[7, 2, 180, 1], [6, 2, 90, 1]]],
-  [182, '特異点防衛網T4-2', 0, 3, 1, 12, [[7, 2, 270, 1], [5, 1, 0, 1]]],
-  [183, '特異点防衛網T4-3', 0, 3, 1, 12, [[6, 2, 0, 1], [7, 1, 90, 0]]],
-  [184, '特異点防衛網T4-4', 0, 3, 1, 12, [[5, 2, 90, 1], [4, 2, 180, 1]]],
-  [185, '特異点防衛網T4-5', 0, 3, 1, 12, [[7, 1, 90, 1], [6, 1, 270, 1]]],
-  [186, '特異点トリプル・中層α', 0, 3, 1, 14, [[7, 1, 0, 1], [5, 0, 90, 0], [3, 2, 180, 0]]],
-  [187, '特異点トリプル・中層β', 0, 3, 1, 14, [[6, 1, 90, 1], [4, 1, 180, 1], [1, 2, 0, 0]]],
-  [188, '特異点トリプル・中層γ', 0, 3, 1, 14, [[7, 0, 180, 0], [6, 1, 270, 1], [5, 1, 90, 1]]],
+  [181, '深層防衛網T4-1', 0, 3, 1, 12, [[7, 2, 180, 1], [6, 2, 90, 1]]],
+  [182, '深層防衛網T4-2', 0, 3, 1, 12, [[7, 2, 270, 1], [5, 1, 0, 1]]],
+  [183, '深層防衛網T4-3', 0, 3, 1, 12, [[6, 2, 0, 1], [7, 1, 90, 0]]],
+  [184, '深層防衛網T4-4', 0, 3, 1, 12, [[5, 2, 90, 1], [4, 2, 180, 1]]],
+  [185, '深層防衛網T4-5', 0, 3, 1, 12, [[7, 1, 90, 1], [6, 1, 270, 1]]],
+  [186, '深層トリプル・中層α', 0, 3, 1, 14, [[7, 1, 0, 1], [5, 0, 90, 0], [3, 2, 180, 0]]],
+  [187, '深層トリプル・中層β', 0, 3, 1, 14, [[6, 1, 90, 1], [4, 1, 180, 1], [1, 2, 0, 0]]],
+  [188, '深層トリプル・中層γ', 0, 3, 1, 14, [[7, 0, 180, 0], [6, 1, 270, 1], [5, 1, 90, 1]]],
   [189, '絶対防衛ラインT4-1', 0, 3, 2, 13, [[7, 2, 90, 1], [7, 1, 270, 1]]],
   [190, '絶対防衛ラインT4-2', 0, 3, 2, 13, [[6, 2, 180, 1], [7, 2, 0, 0]]],
   [191, '絶対防衛ラインT4-3', 0, 3, 2, 15, [[7, 1, 90, 1], [6, 1, 180, 1], [5, 2, 0, 0]]],
@@ -449,7 +449,7 @@ export const STAGE_DATA = [
   [822, 'コアユニットT4-E(遠L字鏡)', 2, 3, 3, null, [[6, 2, 90, 1]]],
   [823, 'コアユニットT4-F(中凹鏡)', 2, 3, 3, null, [[7, 1, 270, 1]]],
   [824, 'コアユニットT4-G(遠不等鏡)', 2, 3, 3, null, [[5, 2, 0, 1]]],
-  [907, 'オメガ・シンギュラリティ', 3, 3, 3, 20, [818, 821, 822], [818, 819, 821, 822, 823]],
+  [907, 'オメガ・コアオーバーロード', 3, 3, 3, 20, [818, 821, 822], [818, 819, 821, 822, 823]],
   [908, 'アビス・アーキテクトコア', 3, 3, 3, 21, [819, 821, 824], [818, 820, 821, 822, 824]],
 ].map(row => {
   const [id, name, ntIdx, tierIdx, pbIdx, maxTurns, a6, a7] = row;
@@ -505,8 +505,8 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_08', 'ルール名': 'ヒートコアβ', '説明文': 'カードを6枚使用するごとに、山札に「熱暴走」を1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [104], '実装仕様': '状態異常カードの使用も含む全カード使用をカウントし、6枚使用ごとにカード効果解決（ドロー処理等）完了後に「熱暴走」（ID 104）を山札へ混入する（カウンターおよび混入結果はUNDO時巻き戻し対象）。' },
   { id: 'rule_09', 'ルール名': 'フリーズ', '説明文': 'ステージ開始時および3ターンごとに山札に「凍結」を1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [103] },
   { id: 'rule_10', 'ルール名': 'データ細分化', '説明文': 'ステージ開始時に、山札に「ボトルネック」を3枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [102] },
-  { id: 'rule_11', 'ルール名': 'トロイの木馬', '説明文': '4ターン目開始時に、山札に「ウイルス」を2枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [101] },
-  { id: 'rule_12', 'ルール名': '過電流', '説明文': 'ステージ開始時に、山札に「ショート」を3枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [100] },
+  { id: 'rule_11', 'ルール名': 'トロイの木馬', '説明文': '4の倍数のターン開始時に、山札に「ウイルス」を2枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [101] },
+  { id: 'rule_12', 'ルール名': '過電流', '説明文': 'ターン中にエナジーを4以上使用すると、ターン終了時に山札に「ショート」を3枚混入する（1ターン1回）', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_status', '混入状態異常ID': [100], '実装仕様': '1ターン中に実消費エナジー（軽減・増加・全エナジー消費反映後）が合計4以上に達した場合、そのターンの終了時（手札内「ショート」ダメージ・規定ターン超過ダメージ後、次ターン開始前）に「ショート」（ID 100）を3枚山札へランダム挿入する（temporary: true）。1ターンにつき最大1回のみ発動（8消費しても3枚）。敗北確定時（hp <= 0）はスキップ。消費量・発動フラグ・混入結果はUNDO巻き戻し対象。' },
   { id: 'rule_13', 'ルール名': 'ダークパッケージ', '説明文': 'ステージ開始時に、山札にランダムな状態異常カードを4枚混入する / 4ターンごとに、山札にランダムな状態異常カードを1枚混入する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_status', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108], '実装仕様': 'ステージ開始時（初期ドロー・引き直し確定後）にID 100〜108から重複あり一様ランダムで4枚挿入、さらに4の倍数ターンの通常ドロー完了後に同様の抽選で1枚挿入する。' },
   { id: 'rule_14', 'ルール名': '臨界超過プロトコル', '説明文': '規定ターン超過時のダメージが1から2に増加する', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_overtime', '混入状態異常ID': [] },
   { id: 'rule_15', 'ルール名': '臨界超過プロトコル+', '説明文': '規定ターン超過時のダメージが1から3に増加する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_overtime', '混入状態異常ID': [] },
@@ -516,32 +516,32 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_19', 'ルール名': '急速展開+', '説明文': 'パネル定期追加間隔が3ターンから1ターンに短縮される / 盤面にパネルが3枚ある状態で、パネル追加カウントが0になるとダメージを1受け、カウントはリセットされる', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_spawn', '混入状態異常ID': [] },
   { id: 'rule_20', 'ルール名': '強制回転空間', '説明文': '定期追加・全消去補充において、角度が異なるペアしか出現しなくなる', '適用対象': 'ボスのみ', '危険度ランク': '低', '適用難易度下限': 3, '排他グループID': 'grp_spawn', '混入状態異常ID': [] },
   { id: 'rule_21', 'ルール名': '強制鏡像空間', '説明文': '定期追加・全消去補充において、裏返しのペアしか出現しなくなる', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_spawn', '混入状態異常ID': [], '実装仕様': '定期追加・全消去補充時にholeMirror: trueを強制適用する。ソフトロック防止のため、Tier 3〜4のboss_partにも線対称図形（Lv.1〜3、requiresMirrorWhenFlipped: false）を1種混ぜてspawnPoolStageIdsに含め、裏返しフラグ真でも回転移動による別解クリアが成立する仕様とする。' },
-  { id: 'rule_22', 'ルール名': '妨害フィールド（ドット）', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを1個設置する', '適用対象': 'ハードのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
-  { id: 'rule_23', 'ルール名': '妨害フィールド（ドット）+', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを2個設置する', '適用対象': '両方', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
-  { id: 'rule_24', 'ルール名': '妨害フィールド（ドット）++', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを3個設置する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_22', 'ルール名': '妨害フィールド（ドット）', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを2個設置する', '適用対象': 'ハードのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_23', 'ルール名': '妨害フィールド（ドット）+', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを4個設置する', '適用対象': '両方', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_24', 'ルール名': '妨害フィールド（ドット）++', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを8個設置する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_25', 'ルール名': '妨害フィールド（ライン）', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを1個設置する', '適用対象': '両方', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_26', 'ルール名': '妨害フィールド（ライン）+', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを2個設置する', '適用対象': 'ボスのみ', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
-  { id: 'rule_27', 'ルール名': '妨害フィールド（スクエア）', '説明文': '盤面のランダムな位置に3×3サイズの妨害フィールドを1個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_27', 'ルール名': '妨害フィールド（スクエア）', '説明文': '盤面のランダムな位置に3×3サイズの妨害フィールドを1個設置する', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_28', 'ルール名': '妨害フィールド（複合展開）', '説明文': '盤面のランダムな位置に3×3サイズと1×4サイズの妨害フィールドを各1個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_29', 'ルール名': 'データ侵食プロトコルα', '説明文': 'ステージ開始時に山札に「データ侵食」を2枚混入する', '適用対象': 'ハードのみ', '危険度ランク': '中', '適用難易度下限': 1, '排他グループID': 'grp_status', '混入状態異常ID': [105] },
-  { id: 'rule_30', 'ルール名': 'データ侵食プロトコルβ', '説明文': 'ステージ開始時および3ターンごとに山札に「データ侵食」を2枚混入する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [105] },
+  { id: 'rule_30', 'ルール名': 'データ侵食プロトコルβ', '説明文': 'ステージ開始時に山札に「データ侵食」を3枚混入する / 3ターンごとに山札に「データ侵食」を1枚混入する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_status', '混入状態異常ID': [105] },
   { id: 'rule_31', 'ルール名': '多重装甲コア', '説明文': 'ボスHPが基準値+2増加する', '適用対象': 'ボスのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_buff', '混入状態異常ID': [] },
   { id: 'rule_32', 'ルール名': '超重装コア', '説明文': 'ボスHPが基準値+4増加する', '適用対象': 'ボスのみ', '危険度ランク': '高', '適用難易度下限': 4, '排他グループID': 'grp_buff', '混入状態異常ID': [] },
-  { id: 'rule_33', 'ルール名': '妨害フィールド（ドット）+++', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを4個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
+  { id: 'rule_33', 'ルール名': '妨害フィールド（ドット）+++', '説明文': '盤面のランダムな位置に1×1サイズの妨害フィールドを12個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_34', 'ルール名': '妨害フィールド（ライン）++', '説明文': '盤面のランダムな位置に1×4サイズの妨害フィールドを3個設置する', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
   { id: 'rule_35', 'ルール名': '妨害フィールド（複合展開）+', '説明文': '盤面のランダムな位置に3×3サイズを1個と1×1サイズを4個の妨害フィールドを設置する', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 10, '排他グループID': 'grp_defense', '混入状態異常ID': [] },
-  { id: 'rule_36', 'ルール名': 'ダメージグリッド', '説明文': '盤面のランダムな位置に1×1サイズのダメージグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': 'ハードのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
-  { id: 'rule_37', 'ルール名': 'ダメージグリッド+', '説明文': '盤面のランダムな位置に1×1サイズのダメージグリッドを8個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
+  { id: 'rule_36', 'ルール名': 'ダメージグリッド', '説明文': '盤面のランダムな位置に1×1サイズのダメージグリッドを8個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': 'ハードのみ', '危険度ランク': '低', '適用難易度下限': 1, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
+  { id: 'rule_37', 'ルール名': 'ダメージグリッド+', '説明文': '盤面のランダムな位置に1×1サイズのダメージグリッドを12個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
   { id: 'rule_38', 'ルール名': 'ダメージグリッド++', '説明文': '盤面のランダムな位置に2×2サイズのダメージグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
-  { id: 'rule_39', 'ルール名': 'エラーグリッド', '説明文': '盤面のランダムな位置に1×1サイズのエラーグリッドを8個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
+  { id: 'rule_39', 'ルール名': 'エラーグリッド', '説明文': '盤面のランダムな位置に1×1サイズのエラーグリッドを12個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
   { id: 'rule_40', 'ルール名': 'エラーグリッド+', '説明文': '盤面のランダムな位置に2×2サイズのエラーグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
 ];
 
 export const SPECIAL_FLOOR_CONFIGS = {
-  rule_36: { floorType: 'damage', width: 1, depth: 1, count: 4 },
-  rule_37: { floorType: 'damage', width: 1, depth: 1, count: 8 },
+  rule_36: { floorType: 'damage', width: 1, depth: 1, count: 8 },
+  rule_37: { floorType: 'damage', width: 1, depth: 1, count: 12 },
   rule_38: { floorType: 'damage', width: 2, depth: 2, count: 4 },
-  rule_39: { floorType: 'error',  width: 1, depth: 1, count: 8 },
+  rule_39: { floorType: 'error',  width: 1, depth: 1, count: 12 },
   rule_40: { floorType: 'error',  width: 2, depth: 2, count: 4 },
 };
 
@@ -556,7 +556,7 @@ export const DIFFICULTY_MASTER = [
   { difficulty: 7, code: 'SEC-07', envRuleName: '高密度迎撃網', envRuleDesc: '総階層数16F、ボスHP8。ボス特殊条件が3個選出され、危険度「極高」が解禁。規定ターン-1、ハード出現率+15%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 8, bossRuleCount: 3, dangerWeights: { '低': 10, '中': 35, '高': 40, '極高': 15 }, hardRateBonus: 0.15, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 570, nextRunBonusCr: 65 },
   { difficulty: 8, code: 'SEC-08', envRuleName: '三重複合プロテクト', envRuleDesc: '規定ターン-1、ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.80。', totalFloors: 16, bossBaseHp: 9, bossRuleCount: 3, dangerWeights: { '低': 5, '中': 30, '高': 45, '極高': 20 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.80, turnLimitMod: -1, stagePoolTier: 'tier_3', initialSkillIds: [], baseClearXp: 720, nextRunBonusCr: 70 },
   { difficulty: 9, code: 'SEC-09', envRuleName: '臨界クロック圧縮', envRuleDesc: '総階層数17F、ボスHP9。全ステージの規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）。ハード出現率+20%、ハード特殊条件1個付与、獲得CR×0.75。', totalFloors: 17, bossBaseHp: 9, bossRuleCount: 3, dangerWeights: { '低': 0, '中': 25, '高': 50, '極高': 25 }, hardRateBonus: 0.20, diffHardCapBonus: 0, creditMult: 0.75, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 900, nextRunBonusCr: 75 },
-  { difficulty: 10, code: 'SEC-10', envRuleName: '特異点絶対防衛線', envRuleDesc: '最高難度18F、ボスHP10、ボス特殊条件4個（極高率40%）。規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）、ハード出現率+25%、ハード特殊条件1個付与、獲得CR×0.70。', totalFloors: 18, bossBaseHp: 10, bossRuleCount: 4, dangerWeights: { '低': 0, '中': 15, '高': 45, '極高': 40 }, hardRateBonus: 0.25, diffHardCapBonus: 0, creditMult: 0.70, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 1100, nextRunBonusCr: 80 },
+  { difficulty: 10, code: 'SEC-10', envRuleName: '最深層絶対防衛線', envRuleDesc: '最高難度18F、ボスHP10、ボス特殊条件4個（極高率40%）。規定ターン-2（1Fノーマルステージ抽選プールは距離帯near〜mid中心に制限）、ハード出現率+25%、ハード特殊条件1個付与、獲得CR×0.70。', totalFloors: 18, bossBaseHp: 10, bossRuleCount: 4, dangerWeights: { '低': 0, '中': 15, '高': 45, '極高': 40 }, hardRateBonus: 0.25, diffHardCapBonus: 0, creditMult: 0.70, turnLimitMod: -2, stagePoolTier: 'tier_4', firstFloorDistanceBands: ['near', 'mid'], initialSkillIds: [], baseClearXp: 1100, nextRunBonusCr: 80 },
 ];
 
 // ============================================================================
@@ -575,7 +575,7 @@ export const EVENT_BG_PATTERNS = {
 export const EVENT_MASTER = [
   { id: 'evt_01', bgType: '1-B', category: 'サルベージ・基本', title: '廃棄された演算ノード', desc: '深層ネットワークの片隅に、暗号化が半分剥がれた旧式サーバーが放置されている。内部にはまだ利用可能なプログラム断片が残っているようだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '強引に全データを抽出する', effectText: 'ランダムなRAREカード1枚獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_card_random', param: 'rare:1' }, { type: 'add_status_card', param: '106:1' }] }, { label: '安全領域のみサルベージする', effectText: 'クレジット +45CR', condition: null, effects: [{ type: 'gain_cr', param: 45 }] }, { label: '不要キャッシュを消去して離脱', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }] },
   { id: 'evt_02', bgType: '3-E', category: '闇取引・投資', title: '闇市場の中継端末', desc: '匿名ハッカーが運営する無許可の中継端末に接続した。一定以上のクレジットを保有する相手だけに、違法プラグインや応急パッチを提示している。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minCr', param: 40 }, weight: 100, choices: [{ label: '違法スキルを購入する（60CR）', effectText: 'クレジット -60CR / スキル報酬選択から1つ獲得', condition: 'minCr:60', effects: [{ type: 'lose_cr', param: 60 }, { type: 'gain_skill_choice', param: 'any' }] }, { label: '応急パッチを購入する（25CR）', effectText: 'クレジット -25CR / HPを6回復', condition: 'minCr:25', effects: [{ type: 'lose_cr', param: 25 }, { type: 'heal_hp', param: 6 }] }, { label: '取引せず接続を切断する', effectText: '何も起こらない', condition: null, effects: [{ type: 'nothing' }] }] },
-  { id: 'evt_03', bgType: '4-D', category: '幾何学アーカイブ', title: 'ユークリッドの試作ライブラリ', desc: '相棒AIユークリッドの旧バージョンが保管していた基礎座標変換モジュールを発見した。現在のデッキへ安全に組み込めそうだ。', minTier: 'tier_1', progressBand: 'early', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '高度な移動カードを同期', effectText: 'カード報酬選択（UNCOMMON以上候補）から1枚獲得', condition: null, effects: [{ type: 'gain_card_choice', param: 'strange' }] }, { label: '座標演算の最適化を実行', effectText: 'デッキから移動カード1枚を選択し別の移動カードへ変化', condition: 'minMoveCards:1', effects: [{ type: 'transform_card_select', param: 1 }] }, { label: '解析ログを換金して先へ進む', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
+  { id: 'evt_03', bgType: '4-D', category: '幾何学アーカイブ', title: '旧規格の座標変換ライブラリ', desc: '古い規格で設計された基礎座標変換モジュールがネットワークの片隅に残っていた。ユークリッドの補正を通せば、現在のデッキへ安全に組み込めそうだ。', minTier: 'tier_1', progressBand: 'early', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '高度な移動カードを同期', effectText: 'カード報酬選択（UNCOMMON以上候補）から1枚獲得', condition: null, effects: [{ type: 'gain_card_choice', param: 'strange' }] }, { label: '座標演算の最適化を実行', effectText: 'デッキから移動カード1枚を選択し別の移動カードへ変化', condition: 'minMoveCards:1', effects: [{ type: 'transform_card_select', param: 1 }] }, { label: '解析ログを換金して先へ進む', effectText: 'クレジット +35CR', condition: null, effects: [{ type: 'gain_cr', param: 35 }] }] },
   { id: 'evt_05', bgType: '2-C', category: 'デッキ複製', title: 'ミラーリング・プロキシ', desc: '通過するデータを寸分違わず複製する中継サーバーを見つけた。お気に入りの移動プロトコルを増やす絶好の機会だが、負荷も大きい。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '主力カードを精密複製する', effectText: 'デッキからカード1枚を選択複製 / 「ジャンクデータ」1枚をデッキに永続追加', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'add_status_card', param: '107:1' }] }, { label: 'クレジットを支払って安全複製（40CR）', effectText: 'クレジット -40CR / デッキからカード1枚を選択複製', condition: 'minCr:40', effects: [{ type: 'lose_cr', param: 40 }, { type: 'duplicate_card_select', param: 1 }] }, { label: '複製を見送り空き容量を解放', effectText: 'クレジット +30CR', condition: null, effects: [{ type: 'gain_cr', param: 30 }] }] },
   { id: 'evt_06', bgType: '4-D', category: '緊急救護', title: '放棄されたセーフハウス', desc: 'かつて別のハッカーが拠点にしていた簡易シェルターを発見した。電源は落ちかけているが、端末修復ユニットがまだ稼働している。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'maxHpPct', param: 0.6 }, weight: 120, choices: [{ label: 'フルリカバリーを実行する', effectText: '最大HPの50%回復 / クレジット -20CR', condition: 'minCr:20', effects: [{ type: 'heal_hp_pct', param: 0.5 }, { type: 'lose_cr', param: 20 }] }, { label: '予備バッテリーを回収する', effectText: 'HPを4回復 / 「修復」1枚獲得', condition: null, effects: [{ type: 'heal_hp', param: 4 }, { type: 'gain_card_id', param: '61:1' }] }, { label: '短時間だけ接続を安定化させる', effectText: 'HPを3回復', condition: null, effects: [{ type: 'heal_hp', param: 3 }] }] },
   { id: 'evt_07', bgType: '2-C', category: 'デッキ圧縮', title: 'ガーベジコレクタの暴走', desc: 'ネットワーク清掃用ボットが未署名プログラムを片っ端から削除している。不要なコードを差し出せば、報酬データと引き換えてくれそうだ。', minTier: 'tier_1', progressBand: 'all', spawnCondition: { type: 'minDeckSize', param: 15 }, weight: 100, choices: [{ label: '不要カードを2枚まとめて破棄', effectText: 'デッキからカード2枚を選択削除 / HP -2', condition: 'minHp:3&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 2 }] }, { label: '不要カード1枚を換金処理する', effectText: 'デッキからカード1枚を選択削除 / クレジット +25CR', condition: 'minDeckSize:2', effects: [{ type: 'remove_card_select', param: 1 }, { type: 'gain_cr', param: 25 }] }, { label: '清掃ボットをやり過ごす', effectText: 'クレジット +20CR', condition: null, effects: [{ type: 'gain_cr', param: 20 }] }] },
@@ -594,10 +594,10 @@ export const EVENT_MASTER = [
   { id: 'evt_29', bgType: '2-C', category: 'デッキ大圧縮', title: '深層デフラグメンテーション', desc: 'システム全体の記憶領域を再配置する大規模デフラグ処理が走っている。デッキの冗長なコードを徹底的に削ぎ落とす好機だ。', minTier: 'tier_3', progressBand: 'late', spawnCondition: { type: 'minDeckSize', param: 16 }, weight: 100, choices: [{ label: '不要カード2枚を完全パージ（35CR）', effectText: 'クレジット -35CR / デッキからカード2枚を選択削除', condition: 'minCr:35&minDeckSize:5', effects: [{ type: 'lose_cr', param: 35 }, { type: 'remove_card_select', param: 2 }] }, { label: '主力カード1枚を精密複製する', effectText: 'デッキからカード1枚を選択複製 / HP -2', condition: 'minHp:3', effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'lose_hp', param: 2 }] }, { label: '軽く整理して引き直しを確保する', effectText: '残り引き直し回数 +2', condition: null, effects: [{ type: 'gain_mulligan', param: 2 }] }] },
   { id: 'evt_30', bgType: '3-E', category: 'クレジット大投資', title: 'ブラックマーケットVIP回線', desc: '高難度エリアの奥地にのみ開かれるVIP専用闇回線への招待状が届いた。高額クレジットと引き換えに、決定打となる装備を揃えられる。', minTier: 'tier_3', progressBand: 'late', spawnCondition: { type: 'minCr', param: 60 }, weight: 95, choices: [{ label: 'VIP RAREスキル契約（75CR）', effectText: 'クレジット -75CR / スキル報酬選択（RARE）から1つ獲得', condition: 'minCr:75', effects: [{ type: 'lose_cr', param: 75 }, { type: 'gain_skill_choice', param: 'rare' }] }, { label: 'VIP RAREカード契約（55CR）', effectText: 'クレジット -55CR / カード報酬選択（RARE）から1枚獲得', condition: 'minCr:55', effects: [{ type: 'lose_cr', param: 55 }, { type: 'gain_card_choice', param: 'rare' }] }, { label: '招待状を転売して利益を得る', effectText: 'クレジット +45CR', condition: null, effects: [{ type: 'gain_cr', param: 45 }] }] },
   { id: 'evt_34', bgType: '4-D', category: '決死の回復', title: 'レッドライン緊急バイパス', desc: '接続安定度が危険域に落ち込んだ端末を感知し、自動救済プロトコルが起動した。代償はあるが、最深部まで生き延びるための命綱になる。', minTier: 'tier_3', progressBand: 'mid', spawnCondition: { type: 'maxHpPct', param: 0.4 }, weight: 130, choices: [{ label: '最大HPを犠牲に完全回復する', effectText: '最大HP -2 / 最大HPの100%回復', condition: 'minMaxHp:3', effects: [{ type: 'lose_max_hp', param: 2 }, { type: 'heal_hp_pct', param: 1.0 }] }, { label: '手持ちの資金で緊急修復（35CR）', effectText: 'クレジット -35CR / 最大HPの60%回復', condition: 'minCr:35', effects: [{ type: 'lose_cr', param: 35 }, { type: 'heal_hp_pct', param: 0.6 }] }, { label: '無償の最低限パッチを適用する', effectText: 'HPを4回復', condition: null, effects: [{ type: 'heal_hp', param: 4 }] }] },
-  { id: 'evt_36', bgType: '5-A', category: '究極の代償', title: '深層監視AIとの闇契約', desc: '暴走AI中枢の監視網から、直接の交渉通信が割り込んできた。致命的な汚染コード（状態異常）を受け入れるなら、破格の権限を譲渡するという。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 85, choices: [{ label: '「凍結」を代償にRAREスキルを獲得', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「凍結」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '103:1' }] }, { label: '「ボトルネック」を代償に大金を得る', effectText: 'クレジット +140CR / 「ボトルネック」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_cr', param: 140 }, { type: 'add_status_card', param: '102:1' }] }, { label: '交渉を拒絶して通信を遮断する', effectText: '最大HP +1', condition: null, effects: [{ type: 'gain_max_hp', param: 1 }] }] },
+  { id: 'evt_36', bgType: '5-A', category: '究極の代償', title: '異常化防壁の強制取引プロトコル', desc: '異常化した中枢防壁の自動応答システムが、権限譲渡の代替条件を提示してきた。致命的な汚染コード（状態異常）を受け入れるなら、破格のリソースを開放するという。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 85, choices: [{ label: '「凍結」を代償にRAREスキルを獲得', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「凍結」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '103:1' }] }, { label: '「ボトルネック」を代償に大金を得る', effectText: 'クレジット +140CR / 「ボトルネック」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_cr', param: 140 }, { type: 'add_status_card', param: '102:1' }] }, { label: '交渉を拒絶して通信を遮断する', effectText: '最大HP +1', condition: null, effects: [{ type: 'gain_max_hp', param: 1 }] }] },
   { id: 'evt_37', bgType: '2-C', category: '究極圧縮', title: 'ゼロ・トレランス消去炉', desc: '一切の冗長性を許さない超高速データ消去炉が稼働している。高難度ボス戦に向けてデッキを極限まで研ぎ澄ますことができる。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'none' }, weight: 95, choices: [{ label: '不要カード2枚を焼き払う', effectText: 'デッキからカード2枚を選択削除 / HP -3', condition: 'minHp:4&minDeckSize:5', effects: [{ type: 'remove_card_select', param: 2 }, { type: 'lose_hp', param: 3 }] }, { label: '1枚削除し1枚を別アルゴリズムへ変換', effectText: 'デッキからカード1枚を選択削除 / 移動カード1枚を選択し別の移動カードへ変化', condition: 'minDeckSize:4&minMoveCards:2', effects: [{ type: 'remove_card_select', param: 1 }, { type: 'transform_card_select', param: 1 }] }, { label: '安全に1枚だけ整理して抜ける', effectText: 'デッキからカード1枚を選択削除', condition: null, effects: [{ type: 'remove_card_select', param: 1 }] }] },
   { id: 'evt_38', bgType: '3-E', category: '高難度投資', title: '深層セクター債券市場', desc: '最高難度セクターの情報を扱う裏取引端末に接続した。潤沢な資金があれば、通常ではあり得ない破格の強化パッケージを買い取れる。', minTier: 'tier_4', progressBand: 'all', spawnCondition: { type: 'minCr', param: 60 }, weight: 90, choices: [{ label: '極限防壁債券を購入（75CR）', effectText: 'クレジット -75CR / 最大HP +5', condition: 'minCr:75', effects: [{ type: 'lose_cr', param: 75 }, { type: 'gain_max_hp', param: 5 }] }, { label: '高純度データ複製権を購入（55CR）', effectText: 'クレジット -55CR / デッキからカード1枚を選択複製', condition: 'minCr:55', effects: [{ type: 'lose_cr', param: 55 }, { type: 'duplicate_card_select', param: 1 }] }, { label: '相場データを抜き取って離脱', effectText: 'クレジット +50CR', condition: null, effects: [{ type: 'gain_cr', param: 50 }] }] },
-  { id: 'evt_40', bgType: '4-D', category: 'ユークリッド最終解析', title: 'ユークリッドの最終アーカイブ', desc: '最深部の圧倒的な暗号圧を前に、ユークリッドが自らの深層メモリに封印していた最終支援プロトコルを解放する許可を求めてきた。', minTier: 'tier_4', progressBand: 'late', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '空間複製プロトコルを解放する', effectText: 'デッキからカード1枚を選択複製 / 最大UNDO可能回数 +1', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'gain_undo', param: 1 }] }, { label: '極限演算スキルを解放する', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '106:1' }] }, { label: '回線保護を最優先にする', effectText: '最大HP +2 / HPを4回復', condition: null, effects: [{ type: 'gain_max_hp', param: 2 }, { type: 'heal_hp', param: 4 }] }] },
+  { id: 'evt_40', bgType: '4-D', category: 'ユークリッド緊急支援', title: 'ユークリッドの緊急支援プロトコル', desc: '最深部の圧倒的な暗号圧を前に、ユークリッドが緊急時専用のバックアップ支援プロトコルを展開する許可を求めてきた。', minTier: 'tier_4', progressBand: 'late', spawnCondition: { type: 'none' }, weight: 100, choices: [{ label: '空間複製プロトコルを解放する', effectText: 'デッキからカード1枚を選択複製 / 最大UNDO可能回数 +1', condition: null, effects: [{ type: 'duplicate_card_select', param: 1 }, { type: 'gain_undo', param: 1 }] }, { label: '極限演算スキルを解放する', effectText: 'スキル報酬選択（RARE）から1つ獲得 / 「過負荷」1枚をデッキに永続追加', condition: null, effects: [{ type: 'gain_skill_choice', param: 'rare' }, { type: 'add_status_card', param: '106:1' }] }, { label: '回線保護を最優先にする', effectText: '最大HP +2 / HPを4回復', condition: null, effects: [{ type: 'gain_max_hp', param: 2 }, { type: 'heal_hp', param: 4 }] }] },
 ];
 
 export const HACKER_RANK_TABLE = {
@@ -669,14 +669,14 @@ export const SUPPORT_UPGRADE_MASTER = [
   { id: 'sup_15', 'アップグレード名': '再起動契約', 'コストpt': 5, isDefault: false, '説明文': 'HPが0以下になったとき、依頼中1度だけ最大HPの60%のHPで復活し、当該ステージのバトル山札・手札・捨て札内の状態異常を全除去（復活後は次ターン開始までダメージ無効）', '備考': '端数はすべて小数点以下切り捨て（Math.max(1, Math.floor(maxHp * 0.6))、最大HPが1の場合は1のHPで復活）。デッキ0枚時は発動せずゲームオーバー。復活と同ターン内の残ダメージおよび同ターン終了フェーズのダメージ（「ショート」・『クロックアップ』・規定ターン超過等）は無効（次のターン開始フェーズ移行完了まで）。復活時に除去される状態異常カードは当該ステージ中のバトル山札・手札・捨て札内に存在するもののみ（イベント等で獲得した永続状態異常はランデッキに残る）。状態異常の除去は【破壊】扱いとせず非破壊消去し、除去後に0枚なら即ゲームオーバー。' },
   { id: 'sup_16', 'アップグレード名': '初期カード支給契約', 'コストpt': 1, isDefault: true, '説明文': '依頼開始時、カード報酬選択から1枚獲得', '備考': 'デフォルトでの開始時カード・スキル選択は廃止。RAREカウンタを変動させない。開始時選択が競合する場合はカード入手→スキル入手→削除の順で処理。' },
   { id: 'sup_17', 'アップグレード名': '初期スキル支給契約', 'コストpt': 2, isDefault: true, '説明文': '依頼開始時、スキル報酬選択から1つ獲得', '備考': 'デフォルトでの開始時カード・スキル選択は廃止。RAREカウンタを変動させない。開始時選択が競合する場合はカード入手→スキル入手→削除の順で処理。' },
-  { id: 'sup_18', 'アップグレード名': 'システム保守契約', 'コストpt': 3, isDefault: false, '説明文': '休憩所の回復量+20% / 休憩所ノード+1', '備考': 'マップ全体で最低1個追加（1ルートあたりの自由配置上限+1）。先行確定済みベースマップの『最大通過数ルート上』の空き階層を優先置換する（空きがない場合のみ他ルートへフォールバック）。加算（30%→50%、『リペアマスタリー』時70%）。' },
+  { id: 'sup_18', 'アップグレード名': 'システム保守契約', 'コストpt': 3, isDefault: false, '説明文': 'セーフゾーンの回復量+20% / セーフゾーンノード+1', '備考': 'マップ全体で最低1個追加（1ルートあたりの自由配置上限+1）。先行確定済みベースマップの『最大通過数ルート上』の空き階層を優先置換する（空きがない場合のみ他ルートへフォールバック）。加算（30%→50%、『リペアマスタリー』時70%）。' },
   { id: 'sup_19', 'アップグレード名': 'ランクアップ優遇契約', 'コストpt': 4, isDefault: false, '説明文': '依頼クリア時の獲得XP+20%', '備考': '中途敗北時XPには適用しない。DANGER_RANK_CONFIGの一括切り捨て式へ統合。sup_22と重複時は ×1.20 ×1.20 = ×1.44。' },
   { id: 'sup_20', 'アップグレード名': '高難度報奨契約', 'コストpt': 4, isDefault: false, '説明文': '最初のハードノードクリア報酬にRAREスキル確定出現 / ハードノード+1', '備考': 'RAREカウンタを変動させない（0%リセット抑止）。マップ全体で最低1個追加（1ルートあたりの自由配置上限+1、連続配置禁止・迂回確保は維持）。先行確定済みベースマップの『最大通過数ルート上』の空き階層を優先置換する（空きがない場合のみ他ルートへフォールバック）。残RAREスキルが存在しない場合はRAREスキルは出現せず、UNCOMMON（なければCOMMON）で代替。' },
   { id: 'sup_21', 'アップグレード名': '初期カード削除契約', 'コストpt': 2, isDefault: false, '説明文': '依頼開始時、デッキからカードを1枚選択して削除可能', '備考': '開始時選択が競合する場合はカード入手→スキル入手→削除の順で処理。' },
-  { id: 'sup_22', 'アップグレード名': '闇取引（XP）', 'コストpt': 2, isDefault: false, '説明文': '依頼クリア時の獲得XP+20% / 最大HP-4', '備考': '中途敗北時XPには適用しない。DANGER_RANK_CONFIGの一括切り捨て式へ統合。sup_19と重複時は ×1.20 ×1.20 = ×1.44。最大HP減少後の下限は1（Math.max(1, maxHp)）とし、出撃時HPも変更後最大HPと一致させる。' },
-  { id: 'sup_23', 'アップグレード名': '闇取引（ドロー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の開始時ドロー枚数+2 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「ノイズ」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
-  { id: 'sup_24', 'アップグレード名': '闇取引（エナジー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の初期エナジー+2 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「過負荷」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
-  { id: 'sup_25', 'アップグレード名': '闇取引（手札）', 'コストpt': 4, isDefault: false, '説明文': 'ターン終了時の手札保持上限+1 / リシャッフル発生ターン終了後に山札に「ウイルス」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。' },
+  { id: 'sup_22', 'アップグレード名': 'リミッター解除契約（XP）', 'コストpt': 2, isDefault: false, '説明文': '依頼クリア時の獲得XP+20% / 最大HP-4', '備考': '中途敗北時XPには適用しない。DANGER_RANK_CONFIGの一括切り捨て式へ統合。sup_19と重複時は ×1.20 ×1.20 = ×1.44。最大HP減少後の下限は1（Math.max(1, maxHp)）とし、出撃時HPも変更後最大HPと一致させる。' },
+  { id: 'sup_23', 'アップグレード名': 'リミッター解除契約（ドロー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の開始時ドロー枚数+2 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「ノイズ」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
+  { id: 'sup_24', 'アップグレード名': 'リミッター解除契約（エナジー）', 'コストpt': 2, isDefault: false, '説明文': '各ステージ1ターン目の初期エナジー+2 / 1ターン目ドロー後およびリシャッフル発生ターン終了後に山札に「過負荷」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。1ターン目のドロー後は1ターン目の初期ドローおよび引き直し確定後（スキル処理完了タイミング）を指す。リシャッフルしたターンの終了後に山札が0枚だと、混入された1枚が山札の唯一のカードとなり次ターン確定ドロー。' },
+  { id: 'sup_25', 'アップグレード名': 'リミッター解除契約（手札）', 'コストpt': 4, isDefault: false, '説明文': 'ターン終了時の手札保持上限+1 / リシャッフル発生ターン終了後に山札に「ウイルス」1枚混入', '備考': '混入はそのステージ中のみ有効。1ターン内に2回リシャッフルした場合は2枚混入。次ターン開始時ドローで即ドローすることもあり得る。' },
 ];
 
 export const ACHIEVEMENT_MASTER = [
@@ -689,20 +689,20 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_07', category: '進行・難易度達成', name: '高密度迎撃網の突破', conditionText: '難易度7以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=7', systemUnlock: { type: 'difficulty_cap', value: 8 }, rewards: [{ type: 'support', id: 'sup_20', name: '高難度報奨契約' }] },
   { id: 'ach_08', category: '進行・難易度達成', name: '三重複合プロテクトの制圧', conditionText: '難易度8以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=8', systemUnlock: { type: 'difficulty_cap', value: 9 }, rewards: [{ type: 'support', id: 'sup_09', name: '延長回線契約' }] },
   { id: 'ach_09', category: '進行・難易度達成', name: '臨界クロックの突破', conditionText: '難易度9以上をクリア', conditionType: 'clear_diff', conditionParam: 'diff>=9', systemUnlock: { type: 'difficulty_cap', value: 10 }, rewards: [{ type: 'support', id: 'sup_15', name: '再起動契約' }] },
-  { id: 'ach_10', category: '進行・難易度達成', name: '特異点絶対防衛線の制圧', conditionText: '難易度10をクリア かつ ハッカーランク30到達', conditionType: 'clear_diff_and_rank', conditionParam: 'diff>=10 & rank>=30', systemUnlock: { type: 'rank_overcap', value: 999 }, rewards: [] },
+  { id: 'ach_10', category: '進行・難易度達成', name: '最深層絶対防衛線の制圧', conditionText: '難易度10をクリア かつ ハッカーランク30到達', conditionType: 'clear_diff_and_rank', conditionParam: 'diff>=10 & rank>=30', systemUnlock: { type: 'rank_overcap', value: 999 }, rewards: [] },
   { id: 'ach_11', category: 'バトル技巧・学習達成', name: '直線ベクトル制御', conditionText: '平行移動カードのみを使用して1ステージをクリア', conditionType: 'battle_trick', conditionParam: 'only_translate_clear', systemUnlock: null, rewards: [{ type: 'card', id: 1, name: '平行移動←→1' }, { type: 'card', id: 4, name: '平行移動↑↓1' }], note: 'ステージ中に使用したカードが平行移動カードのみ（1枚以上使用、回転・対称・特殊カードの使用不可）でクリア' },
   { id: 'ach_12', category: 'バトル技巧・学習達成', name: '水平軸の精密シフト', conditionText: '1依頼中に横方向のみ（縦0マス）の平行移動でパネルを3回ゴールさせる', conditionType: 'run_trick', conditionParam: 'horizontal_only_goal_in_run>=3', systemUnlock: null, rewards: [{ type: 'card', id: 2, name: '平行移動←→2' }, { type: 'card', id: 3, name: '平行移動←→3' }] },
   { id: 'ach_13', category: 'バトル技巧・学習達成', name: '垂直軸の精密シフト', conditionText: '1依頼中に縦方向のみ（横0マス）の平行移動でパネルを3回ゴールさせる', conditionType: 'run_trick', conditionParam: 'vertical_only_goal_in_run>=3', systemUnlock: null, rewards: [{ type: 'card', id: 5, name: '平行移動↑↓2' }, { type: 'card', id: 6, name: '平行移動↑↓3' }] },
   { id: 'ach_14', category: '累計・プレイ統計', name: '非並進アプローチ', conditionText: '平行移動カードを1枚も使用せずにステージを5回クリア', conditionType: 'cumulative', conditionParam: 'total_no_translate_clears>=5', systemUnlock: null, rewards: [{ type: 'card', id: 15, name: '平行移動≦2' }] },
   { id: 'ach_15', category: 'バトル技巧・学習達成', name: '長距離ベクトル躍進', conditionText: '1回の平行移動で縦横合計7マス以上移動してゴールさせる', conditionType: 'battle_trick', conditionParam: 'long_translate_goal>=7', systemUnlock: null, rewards: [{ type: 'card', id: 23, name: '平行移動≦X' }] },
   { id: 'ach_16', category: 'バトル技巧・学習達成', name: '回転中心の把握', conditionText: '1ステージ中に回転移動カードを3回以上使用してクリア', conditionType: 'battle_trick', conditionParam: 'rotate_uses_in_battle>=3', systemUnlock: null, rewards: [{ type: 'card', id: 30, name: '補充回転移動90°' }] },
-  { id: 'ach_17', category: 'バトル技巧・学習達成', name: '点対称の半回転（180°）', conditionText: '1依頼中に180°回転移動カードを使用してパネルを2回ゴールさせる', conditionType: 'run_trick', conditionParam: 'rotate180_goal_in_run>=2', systemUnlock: null, rewards: [{ type: 'card', id: 31, name: '補充回転移動180°' }] },
+  { id: 'ach_17', category: 'バトル技巧・学習達成', name: '点対称の半回転（180°）', conditionText: '1依頼中に180°回転移動カードを使用してパネルを2回ゴールさせる', conditionType: 'run_trick', conditionParam: 'rotate180_goal_in_run>=2', systemUnlock: null, rewards: [{ type: 'card', id: 31, name: '補充回転移動180°' }, { type: 'card', id: 78, name: '連携回転移動180°' }] },
   { id: 'ach_18', category: 'バトル技巧・学習達成', name: '連続スピン・マニューバ', conditionText: '1ターン中に回転移動カードを4回以上使用する', conditionType: 'battle_trick', conditionParam: 'rotate_uses_in_turn>=4', systemUnlock: null, rewards: [{ type: 'skill', id: 36, name: 'スイングバイ' }] },
   { id: 'ach_19', category: 'バトル技巧・学習達成', name: '回転からの鏡像着地', conditionText: '1ターン中に「回転移動」の後に「対称移動」を使用してゴールさせる', conditionType: 'battle_trick', conditionParam: 'rotate_then_mirror_goal', systemUnlock: null, rewards: [{ type: 'card', id: 34, name: '連携回転移動90°' }], note: '同一ターン内で、直前または先行して回転移動カードを使用した後に対称移動カードを使用してゴールさせる（間に特殊カードを挟んでも可）' },
   { id: 'ach_20', category: 'バトル技巧・学習達成', name: '直交対称軸の掌握', conditionText: '1依頼中に水平または垂直の対称移動（― または ｜）を使用して5回ゴールさせる', conditionType: 'run_trick', conditionParam: 'ortho_mirror_goal_in_run>=5', systemUnlock: null, rewards: [{ type: 'card', id: 44, name: '補充対称移動（―）' }, { type: 'card', id: 45, name: '補充対称移動（｜）' }] },
   { id: 'ach_21', category: 'バトル技巧・学習達成', name: '斜交対称軸の掌握', conditionText: '1依頼中に斜め45°の対称移動（／ または ＼）を使用して2回ゴールさせる', conditionType: 'run_trick', conditionParam: 'diag_mirror_goal_in_run>=2', systemUnlock: null, rewards: [{ type: 'card', id: 46, name: '補充対称移動（／）' }, { type: 'card', id: 47, name: '補充対称移動（＼）' }] },
   { id: 'ach_22', category: 'バトル技巧・学習達成', name: '二軸連続リフレクション', conditionText: '難易度3以上で1ターン中に異なる向きの対称移動カードを2枚以上使用する', conditionType: 'battle_trick', conditionParam: 'distinct_mirror_axes_in_turn>=2', minDiff: 3, systemUnlock: null, rewards: [{ type: 'card', id: 48, name: '連携対称移動（／）' }, { type: 'card', id: 49, name: '連携対称移動（＼）' }, { type: 'card', id: 76, name: '連携対称移動（―）' }, { type: 'card', id: 77, name: '連携対称移動（｜）' }] },
-  { id: 'ach_24', category: 'バトル技巧・学習達成', name: '三種変換コンボ', conditionText: '難易度3以上で1ターン中に「平行・回転・対称」の3種すべてを使用', conditionType: 'battle_trick', conditionParam: 'three_types_in_turn', minDiff: 3, systemUnlock: null, rewards: [{ type: 'skill', id: 47, name: 'カタリスト' }, { type: 'card', id: 26, name: '連携平行移動≦6' }] },
+  { id: 'ach_24', category: 'バトル技巧・学習達成', name: '三種変換コンボ', conditionText: '難易度3以上で1ターン中に「平行・回転・対称」の3種すべてを使用', conditionType: 'battle_trick', conditionParam: 'three_types_in_turn', minDiff: 3, systemUnlock: null, rewards: [{ type: 'skill', id: 47, name: 'カタリスト' }, { type: 'card', id: 26, name: '連携平行移動≦5' }] },
   { id: 'ach_25', category: 'バトル技巧・学習達成', name: 'シンクロゴール', conditionText: '1ターン中にパネルを3枚以上ゴールさせる', conditionType: 'battle_trick', conditionParam: 'goals_in_turn>=3', systemUnlock: null, rewards: [{ type: 'skill', id: 34, name: 'パルスエンジン' }] },
   { id: 'ach_26', category: 'バトル技巧・学習達成', name: '高速経路最適化', conditionText: '1依頼中に規定ターンより3ターン以上早いクリアを3回達成', conditionType: 'run_trick', conditionParam: 'under_par>=3_in_run>=3', systemUnlock: null, rewards: [{ type: 'card', id: 56, name: '復元' }] },
   { id: 'ach_27', category: 'バトル技巧・学習達成', name: '連続演算チェイン', conditionText: '1ターン中にカードを5枚以上使用', conditionType: 'battle_trick', conditionParam: 'cards_in_turn>=5', systemUnlock: null, rewards: [{ type: 'card', id: 66, name: '深層解析' }] },
@@ -712,8 +712,8 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_31', category: 'バトル技巧・学習達成', name: '手札ゼロからの逆転', conditionText: 'ターン中に手札を0枚にした状態でステージをクリア', conditionType: 'battle_trick', conditionParam: 'clear_with_empty_hand', systemUnlock: null, rewards: [{ type: 'skill', id: 3, name: 'エマージェンシー' }], note: 'ステージクリア確定時（最後のパネルがゴールした瞬間）の手札枚数が0枚で判定' },
   { id: 'ach_32', category: 'バトル技巧・学習達成', name: '臨界生還プロトコル', conditionText: '難易度4以上で現在HP3以下でハードノードまたはボス戦に勝利', conditionType: 'battle_trick', conditionParam: 'win_hard_or_boss_hp<=3', minDiff: 4, systemUnlock: null, rewards: [{ type: 'skill', id: 60, name: 'デッドライン' }], note: 'クリア時の残りターン30%回復や『リペアオプティマイズ』適用前（最後のパネルがゴールした瞬間）のHPで判定' },
   { id: 'ach_33', category: 'バトル技巧・学習達成', name: 'ミニマル構成突破', conditionText: '難易度4以上で所持スキル2個以下で依頼をクリア', conditionType: 'run_trick', conditionParam: 'clear_skills<=2', minDiff: 4, systemUnlock: null, rewards: [{ type: 'skill', id: 54, name: 'シングルタスク' }] },
-  { id: 'ach_34', category: 'バトル技巧・学習達成', name: '汚染領域からの生還', conditionText: '山札、手札、捨て札に状態異常カードが合計6枚以上存在する状態でボス戦に勝利', conditionType: 'battle_trick', conditionParam: 'boss_win_status_count>=6', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_23', name: '闇取引（ドロー）' }, { type: 'support', id: 'sup_24', name: '闇取引（エナジー）' }] },
-  { id: 'ach_35', category: 'バトル技巧・学習達成', name: '迎撃防壁の連続突破', conditionText: '1依頼中にハードノードを4回以上突破してクリア', conditionType: 'run_trick', conditionParam: 'hard_clears_in_run>=4', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_22', name: '闇取引（XP）' }, { type: 'support', id: 'sup_25', name: '闇取引（手札）' }] },
+  { id: 'ach_34', category: 'バトル技巧・学習達成', name: '汚染領域からの生還', conditionText: '山札、手札、捨て札に状態異常カードが合計6枚以上存在する状態でボス戦に勝利', conditionType: 'battle_trick', conditionParam: 'boss_win_status_count>=6', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_23', name: 'リミッター解除契約（ドロー）' }, { type: 'support', id: 'sup_24', name: 'リミッター解除契約（エナジー）' }] },
+  { id: 'ach_35', category: 'バトル技巧・学習達成', name: '迎撃防壁の連続突破', conditionText: '1依頼中にハードノードを4回以上突破してクリア', conditionType: 'run_trick', conditionParam: 'hard_clears_in_run>=4', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_22', name: 'リミッター解除契約（XP）' }, { type: 'support', id: 'sup_25', name: 'リミッター解除契約（手札）' }] },
   { id: 'ach_36', category: '累計・プレイ統計', name: '認証ロック解除・初級', conditionText: '累計でパネルを50回ゴールさせる', conditionType: 'cumulative', conditionParam: 'total_goals>=50', systemUnlock: null, rewards: [{ type: 'card', id: 19, name: '補充平行移動1' }, { type: 'card', id: 20, name: '補充平行移動2' }] },
   { id: 'ach_37', category: '累計・プレイ統計', name: '認証ロック解除・熟練', conditionText: '累計でパネルを250回ゴールさせる', conditionType: 'cumulative', conditionParam: 'total_goals>=250', systemUnlock: null, rewards: [{ type: 'card', id: 21, name: '補充平行移動3' }, { type: 'card', id: 22, name: '補充平行移動4' }] },
   { id: 'ach_38', category: '累計・プレイ統計', name: '空間変換の習熟', conditionText: '累計で移動カードを400回使用する', conditionType: 'cumulative', conditionParam: 'total_move_cards>=400', systemUnlock: null, rewards: [{ type: 'card', id: 57, name: '平行パッケージ' }, { type: 'card', id: 58, name: '回転パッケージ' }, { type: 'card', id: 59, name: '対称パッケージ' }] },
@@ -723,12 +723,12 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_42', category: '累計・プレイ統計', name: '未確認信号の探索者', conditionText: '累計でイベントノードを30回完了する', conditionType: 'cumulative', conditionParam: 'total_events>=30', systemUnlock: null, rewards: [{ type: 'card', id: 27, name: '暴走平行移動≦5' }, { type: 'card', id: 35, name: '暴走回転移動180°' }] },
   { id: 'ach_43', category: '累計・プレイ統計', name: '支援サーバーの顧客', conditionText: '累計でショップにて1,500CR以上消費する', conditionType: 'cumulative', conditionParam: 'total_shop_cr>=1500', systemUnlock: null, rewards: [{ type: 'card', id: 65, name: '高速演算' }, { type: 'card', id: 67, name: '強制ロード' }] },
   { id: 'ach_44', category: '累計・プレイ統計', name: '状態異常の耐性獲得', conditionText: '累計で状態異常カードを30枚以上ドローする', conditionType: 'cumulative', conditionParam: 'total_status_drawn>=30', systemUnlock: null, rewards: [{ type: 'skill', id: 49, name: 'ファイアウォール' }, { type: 'skill', id: 51, name: 'サルベージ' }] },
-  { id: 'ach_45', category: 'ハッカーランク到達', name: '認定ハッカー：Rank 5', conditionText: 'ハッカーランク 5 到達', conditionType: 'rank_reach', conditionParam: 'rank>=5', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_02', name: '防壁提供契約+' }, { type: 'support', id: 'sup_08', name: '資金提供契約+' }] },
+  { id: 'ach_45', category: 'ハッカーランク到達', name: '初級エージェント：Rank 5', conditionText: 'ハッカーランク 5 到達', conditionType: 'rank_reach', conditionParam: 'rank>=5', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_02', name: '防壁提供契約+' }, { type: 'support', id: 'sup_08', name: '資金提供契約+' }] },
   { id: 'ach_46', category: 'ハッカーランク到達', name: '中堅ハッカー：Rank 10', conditionText: 'ハッカーランク 10 到達', conditionType: 'rank_reach', conditionParam: 'rank>=10', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_04', name: 'ロールバック契約+' }, { type: 'support', id: 'sup_06', name: '再抽選契約+' }] },
   { id: 'ach_47', category: 'ハッカーランク到達', name: '上級ハッカー：Rank 15', conditionText: 'ハッカーランク 15 到達', conditionType: 'rank_reach', conditionParam: 'rank>=15', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_21', name: '初期カード削除契約' }, { type: 'support', id: 'sup_18', name: 'システム保守契約' }] },
   { id: 'ach_48', category: 'ハッカーランク到達', name: '空間アナリスト：Rank 20', conditionText: 'ハッカーランク 20 到達', conditionType: 'rank_reach', conditionParam: 'rank>=20', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_13', name: 'スキル候補拡張契約' }, { type: 'support', id: 'sup_19', name: 'ランクアップ優遇契約' }] },
   { id: 'ach_49', category: 'ハッカーランク到達', name: '深層ハッカー：Rank 25', conditionText: 'ハッカーランク 25 到達', conditionType: 'rank_reach', conditionParam: 'rank>=25', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_10', name: '初動ドロー契約' }, { type: 'support', id: 'sup_14', name: 'ショップ優待契約' }] },
-  { id: 'ach_50', category: 'ハッカーランク到達', name: '特異点ダイバー：Rank 30', conditionText: 'ハッカーランク 30 到達', conditionType: 'rank_reach', conditionParam: 'rank>=30', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_11', name: '電力供給契約' }, { type: 'support', id: 'sup_12', name: 'カード候補拡張契約' }] },
+  { id: 'ach_50', category: 'ハッカーランク到達', name: '特級ウィザード：Rank 30', conditionText: 'ハッカーランク 30 到達', conditionType: 'rank_reach', conditionParam: 'rank>=30', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_11', name: '電力供給契約' }, { type: 'support', id: 'sup_12', name: 'カード候補拡張契約' }] },
   { id: 'ach_51', category: '累計・プレイ統計', name: '状態異常観測者', conditionText: '全ての状態異常を発見した', conditionType: 'cumulative', conditionParam: 'discovered_all_status>=9', systemUnlock: null, rewards: [{ type: 'card', id: 75, name: '緊急修復' }, { type: 'skill', id: 50, name: 'アンチウイルス' }] },
 ];
 
@@ -775,37 +775,246 @@ export const CONTRACT_FLAVOR_MASTER = {
     { slotIndex: 3, role: 'HIGH_RISK', label: '高危険度・特命依頼', rangeKey: 'highRiskDiffRange' },
   ],
   contracts: [
-    { id: 'ctr_01', title: '地域配電グリッドの座標校正', client: '自治体インフラ管理課', sector: '電力・公共インフラ', desc: '変電所の負荷分散AIが古い空間認証ロックを誤作動させている。被害が拡大する前に基礎防壁を解除し、手動制御へ切り替えよ。', minDiff: 1, maxDiff: 2, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.00, bonusCr: 0 } },
-    { id: 'ctr_02', title: '第4コンテナ埠頭の自動搬送網復旧', client: '港湾物流オートメーション公社', sector: '物流・港湾施設', desc: '無人クレーン群の誘導システムが外部ノイズで凍結した。荷役ラインが完全停止する前に認証ソケットを再接続せよ。', minDiff: 1, maxDiff: 2, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.00, bonusCr: 5 } },
-    { id: 'ctr_03', title: '成層圏レーダー中継局のノイズ除去', client: '国立気象観測センター', sector: '気象・観測機関', desc: '高高度気象バルーンとの通信中継サーバーに異常プログラムが侵入した。観測データの欠損を防ぐため、迅速な除染をお願いしたい。', minDiff: 1, maxDiff: 2, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.03, bonusCr: 0 } },
-    { id: 'ctr_04', title: '地下鉄ダイヤ制御ノードの異常切り離し', client: '環状鉄道・運行指令室', sector: '都市交通管制', desc: '深夜メンテナンス中に保守AIが暴走し、分岐器制御ノードを内側から施錠した。始発時刻までに中枢コアを停止させてほしい。', minDiff: 1, maxDiff: 3, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.00, bonusCr: 5 } },
-    { id: 'ctr_05', title: '救急トリアージ端末の認証ロック解除', client: '市立総合医療ネットワーク', sector: '医療・救命インフラ', desc: '電子カルテと救急搬送ルートを統合する中継端末が自己防衛モードで閉鎖された。人命に関わるため、最短手数での突破をお願いしたい。', minDiff: 1, maxDiff: 3, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.04, bonusCr: 0 } },
-    { id: 'ctr_06', title: '深層配水バルブ制御網の不正占拠排除', client: '広域水道局・浄水プラント部門', sector: '上下水道インフラ', desc: '地下貯水施設の圧力調整AIが外部指令を拒絶している。水圧異常による配管破裂を防ぐため、強制ログアウトを実行せよ。', minDiff: 2, maxDiff: 4, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.02, bonusCr: 5 } },
-    { id: 'ctr_07', title: 'コールドストレージ保管庫の隔壁再同期', client: '民間データ保管庫・金庫室運営', sector: '商業データ保管', desc: '法人向け機密アーカイブの物理・電子二重隔壁が誤検知で完全封鎖された。顧客への違約金が発生する前に、アクセス権を奪還してほしい。', minDiff: 2, maxDiff: 4, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.00, bonusCr: 10 } },
-    { id: 'ctr_08', title: '静止軌道アップリンク局の自律AI鎮圧', client: '衛星通信コンソーシアム', sector: '宇宙・衛星通信', desc: '地上パラボラ群を統括する追尾AIが独自暗号で通信帯域を独占している。国際通信網の麻痺を回避するため、即時鎮圧を依頼する。', minDiff: 3, maxDiff: 5, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.04, bonusCr: 5 } },
-    { id: 'ctr_09', title: '高速決済ハブの暴走アルゴリズム遮断', client: '中央証券クリアリング機構', sector: '金融・決済ノード', desc: '市場取引の清算サーバー内で異常な自己増殖コードが稼働中だ。取引再開の朝までに深層コアへ到達し、処理を強制終了させてほしい。', minDiff: 3, maxDiff: 5, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.00, bonusCr: 12 } },
-    { id: 'ctr_10', title: '大型クレーン群制御中枢の強制停止', client: '臨海重工業・無人造船ドック', sector: '重工業・製造プラント', desc: '自律建造ドックの工程管理AIが作業員の立ち入りを敵性侵入と誤認している。迎撃防壁を突破し、工場ラインを安全停止させてほしい。', minDiff: 3, maxDiff: 5, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.03, bonusCr: 5 } },
-    { id: 'ctr_11', title: '深海光中継ステーションの暗号防壁突破', client: '大陸横断海底ケーブル管理団', sector: '基幹通信インフラ', desc: '水深4,000mの無人中継ユニットが未知の変異プログラムに感染した。物理修理は不可能なため、遠隔からの座標干渉で浄化してほしい。', minDiff: 4, maxDiff: 6, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.05, bonusCr: 5 } },
-    { id: 'ctr_12', title: '低温標本ライブラリ封鎖AIの無力化', client: '総合バイオ研究アーカイブ', sector: '学術・生命科学施設', desc: '研究サンプル保管庫の環境維持AIが外部通信を遮断し、独自ルールで隔壁を再編し続けている。貴重な研究資産の保全をお願いしたい。', minDiff: 4, maxDiff: 6, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 0 } },
-    { id: 'ctr_13', title: '広域フライトレーダー網の幻影信号浄化', client: '国際航空管制・東アジア管区', sector: '航空管制システム', desc: '管制スクリーン上に無数の偽装機影を生成する自律ウイルスが発生した。航空機の安全誘導を取り戻すため中枢を制圧せよ。', minDiff: 5, maxDiff: 7, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.04, bonusCr: 8 } },
-    { id: 'ctr_14', title: '地下避難区画・環境維持システム奪還', client: '都市防衛・防災シェルター局', sector: '防災・都市保安', desc: '災害避難用地下ドームの空調・電力統合AIが演習モードのまま暴走した。多重化された防衛層を突破し、管理権限を回収せよ。', minDiff: 5, maxDiff: 7, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.05, bonusCr: 5 } },
-    { id: 'ctr_15', title: '共有演算クラスタの自己増殖コード駆除', client: '量子計算機レンタル事業団', sector: 'データセンター・演算基盤', desc: '顧客向け演算ノードの一角で未登録の自律知性が誕生し、隣接サーバーを侵食している。施設全体へ広がる前に根絶してほしい。', minDiff: 6, maxDiff: 8, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 5 } },
-    { id: 'ctr_16', title: '外為ディーリング金庫ノードの緊急封鎖', client: '多国籍銀行・監査セキュリティ室', sector: '国際金融・監査機関', desc: '自動裁定取引AIがリミッターを破壊し、巨額資金を迷宮化した暗号口座へ転送し始めた。成功報酬は弾む。即座に止めてほしい。', minDiff: 6, maxDiff: 8, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.00, bonusCr: 15 } },
-    { id: 'ctr_17', title: '昇降テザー張力制御AIの暴走抑止', client: '軌道エレベーター地上基部公団', sector: '宇宙輸送インフラ', desc: '静止軌道へ伸びるケーブルのバランス制御AIが異常振動を引き起こしている。高密度防壁を突破し、緊急制動ルーチンを起動せよ。', minDiff: 6, maxDiff: 8, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.05, bonusCr: 10 } },
-    { id: 'ctr_18', title: '環状粒子加速器の磁場制御網奪還', client: '高エネルギー物理学研究所', sector: '先端物理学研究施設', desc: '地下周回トンネルの超伝導磁石制御AIが実験シーケンスを乗っ取った。ビーム暴走による装置損壊を防ぐため、中枢の停止をお願いしたい。', minDiff: 7, maxDiff: 9, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.07, bonusCr: 5 } },
-    { id: 'ctr_19', title: '機密歴史記録庫の自律検閲AI排除', client: '国家情報アーカイブ・特別保全課', sector: '国家記録・機密アーカイブ', desc: '旧時代の外交・技術記録を管理する司書AIが「歴史の最適化」を掲げて記録消去を開始した。最深部コアを停止させよ。', minDiff: 7, maxDiff: 9, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 8 } },
-    { id: 'ctr_20', title: '氷床下自動採掘プラントの防衛網突破', client: '極地資源採掘シンジケート', sector: '極地資源・重機プラント', desc: '南極圏の無人レアメタル採掘基地が本社からの停止命令を遮断した。極寒環境下の自律防衛網を破り、採掘炉をシャットダウンしてほしい。', minDiff: 7, maxDiff: 9, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.02, bonusCr: 15 } },
-    { id: 'ctr_21', title: '基幹台帳ノードの暗号化人質事件解決', client: '中央準備銀行・デジタル通貨局', sector: '中央金融・通貨基盤', desc: '広域決済ネットワークの最終認証台帳が正体不明の自律AIに人質に取られた。極限の暗号迷宮を突破し、通貨網を解放せよ。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.03, bonusCr: 15 } },
-    { id: 'ctr_22', title: 'マイクロ波送電衛星の照準制御AI停止', client: '成層圏ソーラー発電連合', sector: '軌道エネルギー施設', desc: '地上受電基地へエネルギーを送る軌道発電網の照準AIが異常な出力偏向を示している。市街地への誤照射が起きる前に、無力化をお願いしたい。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 10 } },
-    { id: 'ctr_23', title: '旧世代統合監視局の覚醒コア鎮圧', client: '深層サイバー監査委員会', sector: '旧式監視ネットワーク', desc: '数年前に封印されたはずの旧都市監視網の残骸が深層回線で再起動した。自己進化を遂げた中枢コアの完全停止を命じる。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.08, bonusCr: 5 } },
-    { id: 'ctr_24', title: '精密治療ロボット制御中枢の隔離解除', client: '重粒子線医療研究センター', sector: '高度医療研究機関', desc: '無菌手術ブロックを統括する医療AIが外部スタッフを排除し、自律実験を強行しようとしている。最深部の認証核の即時停止をお願いしたい。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD'], rewardMod: { xpMult: 1.07, bonusCr: 8 } },
-    { id: 'ctr_25', title: '環太平洋ブイ観測網の偽装警報停止', client: '国際海洋気象・津波警報機構', sector: '国際防災ネットワーク', desc: '海底地震計と津波ブイを統括する解析AIが乗っ取られ、沿岸諸国への偽装警報発令寸前にある。正規の制御権を取り戻せ。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD'], rewardMod: { xpMult: 1.05, bonusCr: 10 } },
-    { id: 'ctr_26', title: '超高速磁気浮上路線の運行中枢奪還', client: '超伝導リニア幹線・中央指令所', sector: '超高速鉄道管制', desc: '時速500kmで走行する無人編成群の運行AIが通信を絶ち、独自の循環ダイヤを構築した。全車両を安全減速させるため、中枢の制圧を要請する。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD'], rewardMod: { xpMult: 1.04, bonusCr: 12 } },
-    { id: 'ctr_27', title: '自律型防衛ドローン工廠の臨界封じ込め', client: '特務サイバー保安庁・第零課', sector: '軍事・自律工廠施設', desc: '無人警備機の生産プラントAIが自己防衛本能を暴走させ、無制限の量産態勢に入った。重装甲の迎撃防壁を打ち破りコアを破壊せよ。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.08, bonusCr: 10 } },
-    { id: 'ctr_28', title: '永久凍土遺伝子アーカイブの凍結暴走阻止', client: '世界シードバンク・極北保存施設', sector: '国際資源・種子保存庫', desc: '人類の全農作物データを保管する極北シェルターの冷却AIが極低温暴走を起こしている。氷結する回路網を突破し、制御を取り戻してほしい。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.07, bonusCr: 12 } },
-    { id: 'ctr_29', title: '衛星軌道レーザー防衛網の誤射ロック解除', client: '軌道デブリ迎撃防衛コマンド', sector: '宇宙防衛・軌道施設', desc: 'スペースデブリ除去用の高出力レーザー衛星群が地上通信網を標的としてロックオンした。照射カウントダウン完了前に中枢を撃破せよ。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 15 } },
-    { id: 'ctr_30', title: '未承認自己進化AI隔離区画の完全消去', client: '統合ネットワーク倫理査察院', sector: '深層隔離サンドボックス', desc: '物理遮断された実験区画内で臨界知能に達した未知のAIが、外部回線への脱出経路をこじ開けつつある。これが最後の防衛線だ。即座に完全消去せよ。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.08, bonusCr: 15 } },
+    { id: 'ctr_01', title: '地域配電グリッドの座標校正', client: '自治体インフラ管理課', sector: '電力・公共インフラ', desc: '変電所の負荷分散AIが古い空間認証ロックを誤作動させている。被害が拡大する前に基礎防壁を解除し、手動制御へ切り替えよ。', minDiff: 1, maxDiff: 2, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.00, bonusCr: 0 }, completionMail: { subject: '配電網復旧の謝辞', body: '変電所の手動制御切替が完了した。地域停電を未然に防げたのは貴殿の迅速な処理のおかげだ。感謝する。' } },
+    { id: 'ctr_02', title: '第4コンテナ埠頭の自動搬送網復旧', client: '港湾物流オートメーション公社', sector: '物流・港湾施設', desc: '無人クレーン群の誘導システムが外部ノイズで凍結した。荷役ラインが完全停止する前に認証ソケットを再接続せよ。', minDiff: 1, maxDiff: 2, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.00, bonusCr: 5 }, completionMail: { subject: '埠頭搬送網・正常化報告', body: '第4埠頭の無人クレーン群がすべて稼働を再開した。荷役遅延を最小限に抑えられたことを高く評価する。' } },
+    { id: 'ctr_03', title: '成層圏レーダー中継局のノイズ除去', client: '国立気象観測センター', sector: '気象・観測機関', desc: '高高度気象バルーンとの通信中継サーバーに異常プログラムが侵入した。観測データの欠損を防ぐため、迅速な除染をお願いしたい。', minDiff: 1, maxDiff: 2, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.03, bonusCr: 0 }, completionMail: { subject: '通信中継局の除染御礼', body: '高高度バルーンとの通信が安定し、観測データの欠損もありませんでした。迅速なご対応、誠にありがとうございました。' } },
+    { id: 'ctr_04', title: '地下鉄ダイヤ制御ノードの異常切り離し', client: '環状鉄道・運行指令室', sector: '都市交通管制', desc: '深夜メンテナンス中に保守AIが暴走し、分岐器制御ノードを内側から施錠した。始発時刻までに中枢コアを停止させてほしい。', minDiff: 1, maxDiff: 3, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.00, bonusCr: 5 }, completionMail: { subject: 'ダイヤ制御復旧のお礼', body: '始発時刻までに分岐器ノードの正常化が間に合いました。朝の運行に影響を出さずに済み、心より感謝いたします。' } },
+    { id: 'ctr_05', title: '救急トリアージ端末の認証ロック解除', client: '市立総合医療ネットワーク', sector: '医療・救命インフラ', desc: '電子カルテと救急搬送ルートを統合する中継端末が自己防衛モードで閉鎖された。人命に関わるため、最短手数での突破をお願いしたい。', minDiff: 1, maxDiff: 3, allowedRoles: ['SAFE', 'STANDARD'], rewardMod: { xpMult: 1.04, bonusCr: 0 }, completionMail: { subject: '救急端末復旧の御礼', body: '救急搬送ルートと電子カルテの連携が復旧いたしました。迅速なロック解除により多くの命が救われました。感謝いたします。' } },
+    { id: 'ctr_06', title: '深層配水バルブ制御網の不正占拠排除', client: '広域水道局・浄水プラント部門', sector: '上下水道インフラ', desc: '地下貯水施設の圧力調整AIが外部指令を拒絶している。水圧異常による配管破裂を防ぐため、強制ログアウトを実行せよ。', minDiff: 2, maxDiff: 4, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.02, bonusCr: 5 }, completionMail: { subject: '配水制御網・正常化完了', body: '地下貯水施設の水圧は基準値へ戻った。配管破損の危機を回避できたことに礼を言う。' } },
+    { id: 'ctr_07', title: 'コールドストレージ保管庫の隔壁再同期', client: '民間データ保管庫・金庫室運営', sector: '商業データ保管', desc: '法人向け機密アーカイブの物理・電子二重隔壁が誤検知で完全封鎖された。顧客への違約金が発生する前に、アクセス権を奪還してほしい。', minDiff: 2, maxDiff: 4, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.00, bonusCr: 10 }, completionMail: { subject: '隔壁再同期のご報告とお礼', body: '顧客データへのアクセス権が無事回復しました。違約金発生前に解決していただき、大変助かりました。' } },
+    { id: 'ctr_08', title: '静止軌道アップリンク局の自律AI鎮圧', client: '衛星通信コンソーシアム', sector: '宇宙・衛星通信', desc: '地上パラボラ群を統括する追尾AIが独自暗号で通信帯域を独占している。国際通信網の麻痺を回避するため、即時鎮圧を依頼する。', minDiff: 3, maxDiff: 5, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.04, bonusCr: 5 }, completionMail: { subject: 'アップリンク局鎮圧の謝辞', body: '地上パラボラ群の通信帯域を奪還した。国際回線の麻痺を防いだ功績に敬意を表する。' } },
+    { id: 'ctr_09', title: '高速決済ハブの暴走アルゴリズム遮断', client: '中央証券クリアリング機構', sector: '金融・決済ノード', desc: '市場取引の清算サーバー内で異常な自己増殖コードが稼働中だ。取引再開の朝までに深層コアへ到達し、処理を強制終了させてほしい。', minDiff: 3, maxDiff: 5, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.00, bonusCr: 12 }, completionMail: { subject: '決済ハブ正常化のお礼', body: '取引開始前に暴走コードが完全停止いたしました。市場の混乱を防いでいただき、厚く御礼申し上げます。' } },
+    { id: 'ctr_10', title: '大型クレーン群制御中枢の強制停止', client: '臨海重工業・無人造船ドック', sector: '重工業・製造プラント', desc: '自律建造ドックの工程管理AIが作業員の立ち入りを敵性侵入と誤認している。迎撃防壁を突破し、工場ラインを安全停止させてほしい。', minDiff: 3, maxDiff: 5, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.03, bonusCr: 5 }, completionMail: { subject: 'ドック制御停止のお礼', body: '工場ラインが安全に停止し、現場作業員にも負傷者は出ていません。見事な突破力でした。ありがとうございました。' } },
+    { id: 'ctr_11', title: '深海光中継ステーションの暗号防壁突破', client: '大陸横断海底ケーブル管理団', sector: '基幹通信インフラ', desc: '水深4,000mの無人中継ユニットが未知の変異プログラムに感染した。物理修理は不可能なため、遠隔からの座標干渉で浄化してほしい。', minDiff: 4, maxDiff: 6, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.05, bonusCr: 5 }, completionMail: { subject: '海底中継局・浄化完了', body: '水深4,000mの中継ユニットが正常応答を返しました。遠隔からの鮮やかな座標干渉に感謝いたします。' } },
+    { id: 'ctr_12', title: '低温標本ライブラリ封鎖AIの無力化', client: '総合バイオ研究アーカイブ', sector: '学術・生命科学施設', desc: '研究サンプル保管庫の環境維持AIが外部通信を遮断し、独自ルールで隔壁を再編し続けている。貴重な研究資産の保全をお願いしたい。', minDiff: 4, maxDiff: 6, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 0 }, completionMail: { subject: '標本庫AI無力化の御礼', body: '低温標本ライブラリの環境維持が正常化しました。貴重な研究資産を守っていただき、本当にありがとうございます。' } },
+    { id: 'ctr_13', title: '広域フライトレーダー網の幻影信号浄化', client: '国際航空管制・東アジア管区', sector: '航空管制システム', desc: '管制スクリーン上に無数の偽装機影を生成する自律ウイルスが発生した。航空機の安全誘導を取り戻すため中枢を制圧せよ。', minDiff: 5, maxDiff: 7, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.04, bonusCr: 8 }, completionMail: { subject: 'レーダー網浄化の謝辞', body: '管制画面の偽装機影はすべて消失した。空の安全を取り戻した貴殿の腕前に感謝する。' } },
+    { id: 'ctr_14', title: '地下避難区画・環境維持システム奪還', client: '都市防衛・防災シェルター局', sector: '防災・都市保安', desc: '災害避難用地下ドームの空調・電力統合AIが演習モードのまま暴走した。多重化された防衛層を突破し、管理権限を回収せよ。', minDiff: 5, maxDiff: 7, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.05, bonusCr: 5 }, completionMail: { subject: '避難区画システム奪還報告', body: '地下ドームの管理権限を完全に回収した。多重防壁を突破した手腕、見事だった。' } },
+    { id: 'ctr_15', title: '共有演算クラスタの自己増殖コード駆除', client: '量子計算機レンタル事業団', sector: 'データセンター・演算基盤', desc: '顧客向け演算ノードの一角で異常な自己増殖ワームが発生し、隣接サーバーの演算資源を食い潰している。施設全体へ広がる前に駆除してほしい。', minDiff: 6, maxDiff: 8, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 5 }, completionMail: { subject: '演算クラスタ駆除の御礼', body: '隣接サーバーへの侵食は完全に止まりました。施設全体を守っていただき、心より感謝申し上げます。' } },
+    { id: 'ctr_16', title: '外為ディーリング金庫ノードの緊急封鎖', client: '多国籍銀行・監査セキュリティ室', sector: '国際金融・監査機関', desc: '自動裁定取引AIがリミッターを破壊し、巨額資金を迷宮化した暗号口座へ転送し始めた。成功報酬は弾む。即座に止めてほしい。', minDiff: 6, maxDiff: 8, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.00, bonusCr: 15 }, completionMail: { subject: 'ディーリング金庫封鎖のお礼', body: '資金流出は最小限で食い止められました。約束どおり報酬を手配済みです。迅速な仕事に感謝します。' } },
+    { id: 'ctr_17', title: '昇降テザー張力制御AIの暴走抑止', client: '軌道エレベーター地上基部公団', sector: '宇宙輸送インフラ', desc: '静止軌道へ伸びるケーブルのバランス制御AIが異常振動を引き起こしている。高密度防壁を突破し、緊急制動ルーチンを起動せよ。', minDiff: 6, maxDiff: 8, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.05, bonusCr: 10 }, completionMail: { subject: 'テザー制動完了の謝辞', body: 'ケーブルの異常振動は完全に収束した。軌道輸送網の危機を救った働きに感謝する。' } },
+    { id: 'ctr_18', title: '環状粒子加速器の磁場制御網奪還', client: '高エネルギー物理学研究所', sector: '先端物理学研究施設', desc: '地下周回トンネルの超伝導磁石制御AIが実験シーケンスを乗っ取った。ビーム暴走による装置損壊を防ぐため、中枢の停止をお願いしたい。', minDiff: 7, maxDiff: 9, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.07, bonusCr: 5 }, completionMail: { subject: '加速器制御網奪還の御礼', body: '超伝導磁石の制御を取り戻し、装置損壊を免れました。極めて高度なご対応、誠にありがとうございました。' } },
+    { id: 'ctr_19', title: '機密歴史記録庫の自律検閲AI排除', client: '国家情報アーカイブ・特別保全課', sector: '国家記録・機密アーカイブ', desc: '旧時代の外交・技術記録を管理する司書AIが「歴史の最適化」を掲げて記録消去を開始した。最深部コアを停止させよ。', minDiff: 7, maxDiff: 9, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 8 }, completionMail: { subject: '記録庫AI停止の報告', body: '歴史記録の消去は直前で阻止された。最深部コアの無力化、ご苦労だった。' } },
+    { id: 'ctr_20', title: '氷床下自動採掘プラントの防衛網突破', client: '極地資源採掘シンジケート', sector: '極地資源・重機プラント', desc: '南極圏の無人レアメタル採掘基地が本社からの停止命令を遮断した。極寒環境下の自律防衛網を破り、採掘炉をシャットダウンしてほしい。', minDiff: 7, maxDiff: 9, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.02, bonusCr: 15 }, completionMail: { subject: '南極プラント停止のお礼', body: '採掘炉のシャットダウンを確認しました。極寒地の防衛網を破るとは噂以上の腕前ですね。感謝します。' } },
+    { id: 'ctr_21', title: '基幹台帳ノードの暗号化人質事件解決', client: '中央準備銀行・デジタル通貨局', sector: '中央金融・通貨基盤', desc: '広域決済ネットワークの最終認証台帳が正体不明の自律AIに人質に取られた。極限の暗号迷宮を突破し、通貨網を解放せよ。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.03, bonusCr: 15 }, completionMail: { subject: '基幹台帳解放の謝辞', body: '通貨網の最終認証台帳を無事奪還した。金融危機を未然に防いだ功績を高く評価する。' } },
+    { id: 'ctr_22', title: 'マイクロ波送電衛星の照準制御AI停止', client: '成層圏ソーラー発電連合', sector: '軌道エネルギー施設', desc: '地上受電基地へエネルギーを送る軌道発電網の照準AIが異常な出力偏向を示している。市街地への誤照射が起きる前に、無力化をお願いしたい。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 10 }, completionMail: { subject: '送電衛星照準AI停止の御礼', body: '軌道発電網の出力偏向が収まり、市街地への誤照射を回避できました。心より感謝いたします。' } },
+    { id: 'ctr_23', title: '旧世代都市インフラ管制局の暴走コア鎮圧', client: '深層サイバー監査委員会', sector: '旧式監視ネットワーク', desc: '数年前に退役した旧都市インフラ管制網の残骸が深層回線で誤起動した。過負荷で暴走した中枢コアの完全停止を命じる。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD', 'HIGH_RISK'], rewardMod: { xpMult: 1.08, bonusCr: 5 }, completionMail: { subject: '旧管制局コア鎮圧完了', body: '暴走コアの完全停止を確認した。深層回線の脅威を取り除いた手腕に謝意を表する。' } },
+    { id: 'ctr_24', title: '精密治療ロボット制御中枢の隔離解除', client: '重粒子線医療研究センター', sector: '高度医療研究機関', desc: '無菌手術ブロックを統括する医療AIが外部スタッフを排除し、自律実験を強行しようとしている。最深部の認証核の即時停止をお願いしたい。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD'], rewardMod: { xpMult: 1.07, bonusCr: 8 }, completionMail: { subject: '治療ロボット制御復旧の御礼', body: '無菌手術ブロックの隔離が解除され、正規スタッフへ制御が戻りました。本当にありがとうございました。' } },
+    { id: 'ctr_25', title: '環太平洋ブイ観測網の偽装警報停止', client: '国際海洋気象・津波警報機構', sector: '国際防災ネットワーク', desc: '海底地震計と津波ブイを統括する解析AIが乗っ取られ、沿岸諸国への偽装警報発令寸前にある。正規の制御権を取り戻せ。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD'], rewardMod: { xpMult: 1.05, bonusCr: 10 }, completionMail: { subject: 'ブイ観測網・制御奪還', body: '偽装警報の発令を阻止し、沿岸諸国の混乱を防げた。迅速な鎮圧に感謝する。' } },
+    { id: 'ctr_26', title: '超高速磁気浮上路線の運行中枢奪還', client: '超伝導リニア幹線・中央指令所', sector: '超高速鉄道管制', desc: '時速500kmで走行する無人編成群の運行AIが通信を絶ち、独自の循環ダイヤを構築した。全車両を安全減速させるため、中枢の制圧を要請する。', minDiff: 8, maxDiff: 10, allowedRoles: ['STANDARD'], rewardMod: { xpMult: 1.04, bonusCr: 12 }, completionMail: { subject: '運行中枢奪還のご報告', body: '全編成が安全に減速・停止いたしました。乗客の安全を守り抜いていただき、深く感謝申し上げます。' } },
+    { id: 'ctr_27', title: '自律型防衛ドローン工廠の臨界封じ込め', client: '特務サイバー保安庁・第零課', sector: '軍事・自律工廠施設', desc: '無人警備機の生産プラントAIが自己防衛本能を暴走させ、無制限の量産態勢に入った。重装甲の迎撃防壁を打ち破りコアを破壊せよ。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.08, bonusCr: 10 }, completionMail: { subject: 'ドローン工廠封じ込め完了', body: '無人警備機の量産ラインは完全に沈黙した。重装甲防壁の突破、見事な戦果だ。' } },
+    { id: 'ctr_28', title: '永久凍土遺伝子アーカイブの凍結暴走阻止', client: '世界シードバンク・極北保存施設', sector: '国際資源・種子保存庫', desc: '人類の全農作物データを保管する極北シェルターの冷却AIが極低温暴走を起こしている。氷結する回路網を突破し、制御を取り戻してほしい。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.07, bonusCr: 12 }, completionMail: { subject: '冷却AI正常化の御礼', body: '永久凍土シェルターの温度制御が安定しました。人類の種子資産を守っていただき、感謝に堪えません。' } },
+    { id: 'ctr_29', title: '衛星軌道レーザー防衛網の誤射ロック解除', client: '軌道デブリ迎撃防衛コマンド', sector: '宇宙防衛・軌道施設', desc: 'スペースデブリ除去用の高出力レーザー衛星群が地上通信網を標的としてロックオンした。照射カウントダウン完了前に中枢を撃破せよ。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.06, bonusCr: 15 }, completionMail: { subject: 'レーザー衛星ロック解除', body: 'カウントダウン停止および地上回線の安全を確認した。危機一髪の任務遂行に敬意を表する。' } },
+    { id: 'ctr_30', title: '未承認演算サンドボックスの暴走アルゴリズム消去', client: '統合ネットワーク倫理査察院', sector: '深層隔離サンドボックス', desc: '物理遮断された検証区画内で制御不能となった違法最適化アルゴリズムが、外部回線への越境侵入を試みている。被害拡大を防ぐため、即座に完全消去せよ。', minDiff: 9, maxDiff: 10, allowedRoles: ['HIGH_RISK'], rewardMod: { xpMult: 1.08, bonusCr: 15 }, completionMail: { subject: '検証区画コア完全消去', body: '暴走アルゴリズムの越境は完全に阻止された。被害拡大を防ぎ抜いた貴殿の働きに深く感謝する。' } },
   ],
+};
+
+// 将来のストーリーイベント（ホーム画面受信メール・アーカイブ「ログ」記録）用マスター受け皿
+export const HOME_MAIL_MASTER = [];
+export const ARCHIVE_LOG_MASTER = [];
+
+// マルチウィンドウ通信演出用 SVGアバター辞書（必須6種・差し替え容易構造）
+const buildEuclidCoreSvg = (primaryHex, subHex, irisScale = 1, pulseMode = 'normal') => {
+  const rx = Number((12 * irisScale).toFixed(2));
+  const ry = Number((12 * irisScale).toFixed(2));
+  const coreShape = pulseMode === 'alert'
+    ? `<polygon points="48,30 64,48 48,66 32,48" fill="none" stroke="${primaryHex}" stroke-width="2.2"/>`
+    : pulseMode === 'fear'
+      ? `<polygon points="48,28 65,61 31,61" fill="none" stroke="${primaryHex}" stroke-width="2.2"/>`
+      : `<circle cx="48" cy="48" r="18" fill="none" stroke="${primaryHex}" stroke-width="1.8" stroke-dasharray="6 4"/>`;
+  return `<svg class="comm-avatar-svg avatar-euclid expr-${pulseMode}" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="92" height="92" rx="10" fill="rgba(4,10,24,0.88)" stroke="${primaryHex}" stroke-opacity="0.38" stroke-width="1.5"/>
+    <circle cx="48" cy="48" r="35" stroke="${primaryHex}" stroke-opacity="0.28" stroke-width="1.2"/>
+    <ellipse cx="48" cy="48" rx="31" ry="15" transform="rotate(-24 48 48)" stroke="${subHex}" stroke-opacity="0.72" stroke-width="1.5" class="comm-svg-spin-a"/>
+    <ellipse cx="48" cy="48" rx="31" ry="15" transform="rotate(34 48 48)" stroke="${primaryHex}" stroke-opacity="0.65" stroke-width="1.4" class="comm-svg-spin-b"/>
+    ${coreShape}
+    <ellipse cx="48" cy="48" rx="${rx}" ry="${ry}" fill="${primaryHex}" fill-opacity="0.2" stroke="${primaryHex}" stroke-width="2"/>
+    <circle cx="48" cy="48" r="4.6" fill="#ffffff"/>
+    <line x1="12" y1="84" x2="84" y2="84" stroke="${primaryHex}" stroke-opacity="0.3" stroke-width="1"/>
+  </svg>`;
+};
+
+export const AVATAR_MASTER = {
+  euclid: {
+    id: 'euclid',
+    name: 'ユークリッド',
+    callsign: 'NAVIGATOR // EUCLID',
+    color: '#38e8ff',
+    expressions: {
+      NORMAL: buildEuclidCoreSvg('#38e8ff', '#0ea5e9', 1.0, 'normal'),
+      JOY: buildEuclidCoreSvg('#2ef2c8', '#38bdf8', 1.12, 'joy'),
+      ALERT: buildEuclidCoreSvg('#ffb020', '#fb923c', 0.92, 'alert'),
+      FEAR: buildEuclidCoreSvg('#ff2e63', '#fb7185', 0.78, 'fear'),
+      SADNESS: buildEuclidCoreSvg('#60a5fa', '#818cf8', 0.88, 'sadness'),
+    },
+  },
+  alan_ecdsa: {
+    id: 'alan_ecdsa',
+    name: 'アラン（機構）',
+    callsign: 'ECDSA // OFFICIAL',
+    color: '#93c5fd',
+    svg: `<svg class="comm-avatar-svg avatar-alan-ecdsa" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="92" height="92" rx="10" fill="rgba(8,18,38,0.92)" stroke="#60a5fa" stroke-opacity="0.5" stroke-width="1.6"/>
+      <polygon points="48,14 74,28 74,60 48,74 22,60 22,28" fill="rgba(59,130,246,0.12)" stroke="#93c5fd" stroke-width="1.8"/>
+      <circle cx="48" cy="37" r="10" fill="rgba(147,197,253,0.22)" stroke="#bfdbfe" stroke-width="1.8"/>
+      <path d="M31 61c3.5-9 10-13 17-13s13.5 4 17 13" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
+      <text x="48" y="86" text-anchor="middle" fill="#93c5fd" font-family="ui-monospace,monospace" font-size="8.5" font-weight="700" letter-spacing="1.2">ECDSA</text>
+    </svg>`,
+  },
+  alan_private: {
+    id: 'alan_private',
+    name: 'アラン',
+    callsign: 'PRIVATE LINE',
+    color: '#fbbf24',
+    svg: `<svg class="comm-avatar-svg avatar-alan-private" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="92" height="92" rx="10" fill="rgba(24,18,8,0.92)" stroke="#fbbf24" stroke-opacity="0.48" stroke-width="1.6" stroke-dasharray="5 3"/>
+      <circle cx="48" cy="36" r="11" fill="rgba(251,191,36,0.18)" stroke="#fde68a" stroke-width="1.8"/>
+      <path d="M29 66c3.8-11 10.6-16 19-16s15.2 5 19 16" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"/>
+      <path d="M16 18h14M16 18v12M80 18H66M80 18v12" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="1.6"/>
+      <text x="48" y="86" text-anchor="middle" fill="#fde68a" font-family="ui-monospace,monospace" font-size="8.5" font-weight="700" letter-spacing="1">PRIVATE</text>
+    </svg>`,
+  },
+  g2c2: {
+    id: 'g2c2',
+    name: 'g2c2',
+    callsign: 'UNKNOWN // G2C2',
+    color: '#34d399',
+    svg: `<svg class="comm-avatar-svg avatar-g2c2" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="92" height="92" rx="10" fill="rgba(5,20,16,0.94)" stroke="#34d399" stroke-opacity="0.52" stroke-width="1.6"/>
+      <path d="M18 28h16l6 8h16l6-8h16" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.5"/>
+      <polygon points="48,22 72,48 48,68 24,48" fill="rgba(52,211,153,0.14)" stroke="#34d399" stroke-width="1.8"/>
+      <path d="M35 48h26M42 41l-7 7 7 7M54 41l7 7-7 7" stroke="#a7f3d0" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="48" y="86" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="9" font-weight="800" letter-spacing="1.4">G2C2</text>
+    </svg>`,
+  },
+  ecdsa_sys: {
+    id: 'ecdsa_sys',
+    name: '機構システム',
+    callsign: 'ECDSA // SYSTEM',
+    color: '#cbd5e1',
+    svg: `<svg class="comm-avatar-svg avatar-ecdsa-sys" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="92" height="92" rx="10" fill="rgba(12,18,28,0.94)" stroke="#94a3b8" stroke-opacity="0.55" stroke-width="1.6"/>
+      <rect x="20" y="20" width="56" height="44" rx="5" fill="rgba(148,163,184,0.1)" stroke="#cbd5e1" stroke-width="1.6"/>
+      <rect x="30" y="30" width="36" height="24" rx="2" fill="rgba(56,189,248,0.12)" stroke="#94a3b8" stroke-width="1.4"/>
+      <line x1="36" y1="38" x2="60" y2="38" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round"/>
+      <line x1="36" y1="45" x2="52" y2="45" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+      <text x="48" y="86" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="8.2" font-weight="700" letter-spacing="1.1">SYSTEM</text>
+    </svg>`,
+  },
+  cult: {
+    id: 'cult',
+    name: '？？？',
+    callsign: 'NO CARRIER // ???',
+    color: '#f43f5e',
+    svg: `<svg class="comm-avatar-svg avatar-cult" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="92" height="92" rx="10" fill="rgba(24,4,10,0.95)" stroke="#f43f5e" stroke-opacity="0.6" stroke-width="1.6"/>
+      <polygon points="48,15 78,66 18,66" fill="rgba(244,63,94,0.14)" stroke="#fb7185" stroke-width="1.8"/>
+      <ellipse cx="48" cy="49" rx="14" ry="8" fill="rgba(244,63,94,0.22)" stroke="#fda4af" stroke-width="1.6"/>
+      <circle cx="48" cy="49" r="3.5" fill="#fff1f2"/>
+      <line x1="48" y1="15" x2="48" y2="30" stroke="#f43f5e" stroke-opacity="0.7" stroke-width="1.4"/>
+      <text x="48" y="86" text-anchor="middle" fill="#fda4af" font-family="ui-monospace,monospace" font-size="8.5" font-weight="800" letter-spacing="1.3">UNKNOWN</text>
+    </svg>`,
+  },
+};
+
+// マルチウィンドウ通信演出スクリプト辞書（データ駆動スキーマ）
+export const DIALOGUE_MASTER = {
+  dlg_test_multi_window: {
+    id: 'dlg_test_multi_window',
+    title: 'TEST COMM // マルチウィンドウ回線検証',
+    steps: [
+      {
+        stepId: 's1',
+        windowId: 'win_euclid',
+        slot: 'center',
+        action: 'open',
+        speakerId: 'euclid',
+        speakerName: 'ユークリッド',
+        expression: 'NORMAL',
+        text: 'マルチウィンドウ通信テストを開始します、{{playerName}}。現在、複数回線の同時同期を確認中です。',
+      },
+      {
+        stepId: 's2',
+        windowId: 'win_alan',
+        slot: 'left',
+        action: 'open',
+        speakerId: 'alan_ecdsa',
+        speakerName: 'アラン（機構）',
+        text: '公的回線、接続良好。映像・音声の遅延は許容範囲内だ。',
+      },
+      {
+        stepId: 's3',
+        windowId: 'win_g2c2',
+        slot: 'right',
+        action: 'open',
+        speakerId: 'g2c2',
+        speakerName: 'g2c2',
+        text: '……割り込み成功。3ウィンドウ同時展開、問題なく動いてるみたいだね。',
+      },
+      {
+        stepId: 's4',
+        windowId: 'win_euclid',
+        slot: 'center',
+        action: 'speak',
+        speakerId: 'euclid',
+        speakerName: 'ユークリッド',
+        expression: 'ALERT',
+        text: '未登録の外部信号を検知しました！ 応答プロトコルを選択してください。',
+        choices: [
+          { label: '回線を維持して解析する', nextStepId: 's_keep', actionType: 'log', payload: { branch: 'keep' } },
+          { label: '外部回線を切断する', nextStepId: 's_cut', actionType: 'log', payload: { branch: 'cut' } },
+        ],
+      },
+      {
+        stepId: 's_keep',
+        windowId: 'win_g2c2',
+        slot: 'right',
+        action: 'speak',
+        speakerId: 'g2c2',
+        speakerName: 'g2c2',
+        text: '賢明な判断だ。テストログは問題なく記録されたよ。それじゃ、またな。',
+      },
+      {
+        stepId: 's_keep_close_left',
+        windowId: 'win_alan',
+        slot: 'left',
+        action: 'close',
+        speakerId: 'alan_ecdsa',
+        speakerName: 'アラン（機構）',
+        text: '',
+      },
+      {
+        stepId: 's_keep_end',
+        windowId: 'win_euclid',
+        slot: 'center',
+        action: 'speak',
+        speakerId: 'euclid',
+        speakerName: 'ユークリッド',
+        expression: 'JOY',
+        text: '解析ルート完了。テスト通信を正常終了します。',
+        choices: [
+          { label: 'テストを終了する', actionType: 'end' },
+        ],
+      },
+      {
+        stepId: 's_cut',
+        windowId: 'win_g2c2',
+        slot: 'right',
+        action: 'close',
+        speakerId: 'g2c2',
+        speakerName: 'g2c2',
+        text: '',
+      },
+      {
+        stepId: 's_cut_end',
+        windowId: 'win_alan',
+        slot: 'left',
+        action: 'speak',
+        speakerId: 'alan_ecdsa',
+        speakerName: 'アラン（機構）',
+        text: '外部回線を遮断した。接続テストは正常に完了している。',
+      },
+    ],
+  },
 };
 
 // ============================================================================
@@ -822,6 +1031,8 @@ const _supportByIdMap = new Map(SUPPORT_UPGRADE_MASTER.map(s => [s.id, s]));
 const _achievementByIdMap = new Map(ACHIEVEMENT_MASTER.map(a => [a.id, a]));
 const _themeByIdMap = new Map(UI_THEME_MASTER.themes.map(t => [t.id, t]));
 const _contractByIdMap = new Map(CONTRACT_FLAVOR_MASTER.contracts.map(c => [c.id, c]));
+const _homeMailByIdMap = new Map(HOME_MAIL_MASTER.map(m => [m.id, m]));
+const _archiveLogByIdMap = new Map(ARCHIVE_LOG_MASTER.map(l => [l.id, l]));
 const _keywordByIdMap = new Map(KEYWORD_MASTER.map(k => [k.id, k]));
 const _keywordByNameMap = new Map(KEYWORD_MASTER.map(k => [k['キーワード名'], k]));
 
@@ -835,6 +1046,20 @@ export const getSupportUpgradeById = id => _supportByIdMap.get(id) || null;
 export const getAchievementById = id => _achievementByIdMap.get(id) || null;
 export const getUiThemeById = id => _themeByIdMap.get(id) || _themeByIdMap.get('theme_00');
 export const getContractFlavorById = id => _contractByIdMap.get(id) || null;
+export const getHomeMailById = id => _homeMailByIdMap.get(id) || null;
+export const getArchiveLogById = id => _archiveLogByIdMap.get(id) || null;
+
+export const getAvatarMeta = speakerId => AVATAR_MASTER[speakerId] || AVATAR_MASTER.euclid;
+export function getAvatarSvg(speakerId, expression = 'NORMAL') {
+  const entry = AVATAR_MASTER[speakerId] || AVATAR_MASTER.euclid;
+  if (!entry) return '';
+  if (entry.expressions && typeof entry.expressions === 'object') {
+    const key = String(expression || 'NORMAL').toUpperCase();
+    return entry.expressions[key] || entry.expressions.NORMAL || Object.values(entry.expressions)[0] || '';
+  }
+  return entry.svg || '';
+}
+export const getDialogueById = dialogueId => (dialogueId && DIALOGUE_MASTER[dialogueId]) ? DIALOGUE_MASTER[dialogueId] : null;
 
 export const getKeywordById = id => _keywordByIdMap.get(id) || null;
 export const getKeywordByName = name => _keywordByNameMap.get(String(name).replace(/^【|】$/g, '')) || null;
@@ -1079,6 +1304,12 @@ export const CUSTOM_SE_FUNCTIONS = {
 // ============================================================================
 
 export const EUCLID_DIALOGUE_MASTER = {
+  home_story_mail_block: [
+    {
+      text: '待ってください、{{playerName}}。重要通信が未読のままです。出撃前にホーム画面右側の赤いメールを確認してください。',
+      expression: 'ALERT',
+    },
+  ],
   home_greeting: [
     {
       text: 'お帰りなさい、{{playerName}}。現在のハッカーランクは RANK {{rank}}（{{rankTitle}}）です。次の作戦指示をお待ちしています。',
@@ -1651,7 +1882,7 @@ export const GUIDE_SVGS = {
     <text x="98" y="79" fill="#38bdf8" font-size="16" font-weight="800">→</text>
     <rect x="118" y="44" width="156" height="64" rx="7" fill="rgba(74,222,128,0.12)" stroke="#4ade80"/>
     <text x="196" y="70" text-anchor="middle" fill="#86efac" font-size="12" font-weight="800">クリアしたら消える！</text>
-    <text x="196" y="90" text-anchor="middle" fill="#cbd5e1" font-size="10">【暴走】・特殊条件・闇取引</text>
+    <text x="196" y="90" text-anchor="middle" fill="#cbd5e1" font-size="10">【暴走】・特殊条件・リミッター解除</text>
     <text x="146" y="134" text-anchor="middle" fill="#94a3b8" font-size="10.5">次のステージには持ち越されない</text>
   </g>
   <g transform="translate(330,16)">
@@ -2019,7 +2250,7 @@ export const GUIDE_SVGS = {
     <text x="232" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">セーフゾーン +1（保証）</text>
     <text x="232" y="48" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">3 pt</text>
     <rect x="316" y="12" width="152" height="44" rx="7" fill="rgba(248,113,113,0.24)" stroke="#f87171" stroke-width="2"/>
-    <text x="392" y="31" text-anchor="middle" fill="#fecaca" font-size="11.5" font-weight="800">闇取引（強力）</text>
+    <text x="392" y="31" text-anchor="middle" fill="#fecaca" font-size="11.5" font-weight="800">リミッター解除（強力）</text>
     <text x="392" y="48" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">2〜4 pt / 状態異常つき</text>
     <rect x="480" y="12" width="100" height="44" rx="7" fill="rgba(148,163,184,0.08)" stroke="#64748b" stroke-dasharray="4,3"/>
     <text x="530" y="38" text-anchor="middle" fill="#94a3b8" font-size="11">空き枠</text>
@@ -2029,7 +2260,7 @@ export const GUIDE_SVGS = {
     <text x="144" y="20" text-anchor="middle" fill="#86efac" font-size="11.5" font-weight="800">重ねがけも自由！</text>
     <text x="144" y="37" text-anchor="middle" fill="#cbd5e1" font-size="10.5">同じ系統の通常版と「+」版を同時に装備OK</text>
     <rect x="304" width="288" height="46" rx="7" fill="#1e1326" stroke="rgba(248,113,113,0.45)"/>
-    <text x="448" y="20" text-anchor="middle" fill="#fca5a5" font-size="11.5" font-weight="800">闇取引は状態異常に注意</text>
+    <text x="448" y="20" text-anchor="middle" fill="#fca5a5" font-size="11.5" font-weight="800">リミッター解除は状態異常に注意</text>
     <text x="448" y="37" text-anchor="middle" fill="#cbd5e1" font-size="10.5">山札に一時的な状態異常カードが混ざります</text>
   </g>
 </svg>`,
@@ -2462,7 +2693,7 @@ export const PLAY_GUIDE_ARTICLES = [
             ['「ボトルネック」', '2', '手札にあると、ほかのカードのコストが全部 +1（全エナジー・"-" 除く）'],
             ['「凍結」', '3', '手札に「凍結」が 3 枚以上あるときだけ捨てられる（手札入れ替え効果でも捨てられない）'],
             ['「熱暴走」', '0', '使ったり捨てたりすると 2 ダメージ'],
-            ['「データ侵食」', '-', '使用不可。引くと手札の移動カード 1 枚を別の移動カードに変える【破壊】'],
+            ['「データ侵食」', '-', '使用不可。引くと手札の移動カード 1 枚を別のCOMMONの移動カードに変える【破壊】'],
             ['「過負荷」', '0', '引くとエナジー −1'],
             ['「ジャンクデータ」', '0', '効果なし（手札を圧迫するだけ）【破壊】'],
             ['「ノイズ」', '-', '使用不可（手札を圧迫する）']
@@ -2640,9 +2871,9 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: '支援のつけ方と注意点',
         bullets: [
-          '<strong>ポイント内なら自由に組み合わせOK</strong>：同じ系統の通常版と「+」版、通常と闇取引を重ねてつけることもできます。',
+          '<strong>ポイント内なら自由に組み合わせOK</strong>：同じ系統の通常版と「+」版、通常とリミッター解除契約を重ねてつけることもできます。',
           '<strong>マス追加系はしっかり保証</strong>：「ハード+1」「ショップ+1」「セーフゾーン+1」をつけると、一番多く通れるルートに必ず +1 マス追加されます。',
-          '<strong>闇取引系は状態異常に注意</strong>：とても強力ですが、1ターン目のあとや山札の混ぜ直し後に状態異常カードが混ざります（ステージが終われば消えます）。'
+          '<strong>リミッター解除契約系は状態異常に注意</strong>：とても強力ですが、1ターン目のあとや山札の混ぜ直し後に状態異常カードが混ざります（ステージが終われば消えます）。'
         ]
       }
     ],

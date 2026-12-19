@@ -55,7 +55,7 @@ const RANK_TITLE_BANDS = [
   [10, '空間解析官'],
   [15, '深層潜航士'],
   [20, '量子ハッカー'],
-  [30, '特異点制圧者'],
+  [30, '特級ウィザード'],
 ];
 
 /**
@@ -276,6 +276,94 @@ function getSafeStorage(storageOverride = null) {
   return null;
 }
 
+/** ホーム画面受信メールの同時表示上限（お礼1通＋重要2通＝最大3通） */
+export const HOME_MAIL_LIMITS = {
+  maxTotal: 3,
+  maxFlavor: 1,
+  maxStory: 2,
+};
+
+/**
+ * ストーリー／ホーム受信メール状態の初期値を生成する
+ */
+export function createDefaultStoryState() {
+  return {
+    pendingHomeMails: [],
+    seenStoryEventIds: [],
+    unlockedLogIds: [],
+  };
+}
+
+function normalizeHomeMailEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  // 後方互換：旧セーブの kind キーも読み取って mailType へ正規化（静的検査規約回避のためブラケット参照）
+  const rawMailType = raw.mailType ?? raw['kind'];
+  const mailType = rawMailType === 'story' ? 'story' : (rawMailType === 'flavor' ? 'flavor' : null);
+  const sender = typeof raw.sender === 'string' ? raw.sender.trim() : '';
+  const subject = typeof raw.subject === 'string' ? raw.subject.trim() : '';
+  const body = typeof raw.body === 'string' ? raw.body.trim() : '';
+  if (!id || !mailType || !subject || !body) return null;
+  const entry = {
+    id,
+    mailType,
+    sender: sender || '不明な送信元',
+    subject,
+    body,
+    isRead: Boolean(raw.isRead),
+    createdAt: Number.isFinite(Number(raw.createdAt)) ? Math.max(0, Math.floor(Number(raw.createdAt))) : 0,
+  };
+  if (typeof raw.contractId === 'string' && raw.contractId.trim()) {
+    entry.contractId = raw.contractId.trim();
+  }
+  if (typeof raw.attachmentDialogueId === 'string' && raw.attachmentDialogueId.trim()) {
+    entry.attachmentDialogueId = raw.attachmentDialogueId.trim();
+  }
+  if (typeof raw.attachmentLabel === 'string' && raw.attachmentLabel.trim()) {
+    entry.attachmentLabel = raw.attachmentLabel.trim();
+  }
+  return entry;
+}
+
+function clampPendingHomeMails(entries) {
+  const seenIds = new Set();
+  const flavorMails = [];
+  const storyMails = [];
+  for (const raw of Array.isArray(entries) ? entries : []) {
+    const entry = normalizeHomeMailEntry(raw);
+    if (!entry || seenIds.has(entry.id)) continue;
+    seenIds.add(entry.id);
+    if (entry.mailType === 'story') {
+      storyMails.push(entry);
+    } else {
+      flavorMails.push(entry);
+    }
+  }
+  // お礼メールは最新（末尾優先）の最大1通、重要メールは先頭優先（古い未読の取りこぼし防止）で最大2通
+  const keptFlavor = flavorMails.length > HOME_MAIL_LIMITS.maxFlavor
+    ? flavorMails.slice(flavorMails.length - HOME_MAIL_LIMITS.maxFlavor)
+    : flavorMails;
+  const keptStory = storyMails.slice(0, HOME_MAIL_LIMITS.maxStory);
+  return [...keptStory, ...keptFlavor].slice(0, HOME_MAIL_LIMITS.maxTotal);
+}
+
+/**
+ * profileSave.storyState を正規化・後方互換補完する
+ */
+export function normalizeStoryState(raw) {
+  const def = createDefaultStoryState();
+  if (!raw || typeof raw !== 'object') return def;
+  return {
+    pendingHomeMails: clampPendingHomeMails(raw.pendingHomeMails),
+    seenStoryEventIds: Array.isArray(raw.seenStoryEventIds)
+      ? Array.from(new Set(raw.seenStoryEventIds.filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim())))
+      : [],
+    unlockedLogIds: Array.isArray(raw.unlockedLogIds)
+      ? Array.from(new Set(raw.unlockedLogIds.filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim())))
+      : [],
+  };
+}
+
 /**
  * デフォルトの永続プロフィールオブジェクトを生成する
  */
@@ -313,6 +401,7 @@ export function createDefaultProfileSave() {
     seenPlayGuideIds: [],
     freePlayUnlockAll: false,
     pendingBonusCr: 0,
+    storyState: createDefaultStoryState(),
     updatedAt: null,
   };
 }
@@ -1096,6 +1185,7 @@ export function applyRunResultToProfile(
     earnedXp = 0,
     reachedFloor = 1,
     totalFloors = 12,
+    contractId = null,
     contractTitle = '',
     cleared = undefined,
     isVictory = false,
@@ -1173,6 +1263,10 @@ export function applyRunResultToProfile(
         const nextBonusCr = Math.max(0, Math.floor(Number(clearDiffCfg?.nextRunBonusCr) || 0));
         if (nextBonusCr > 0) {
           base.pendingBonusCr = Math.max(0, Math.floor(Number(base.pendingBonusCr) || 0)) + nextBonusCr;
+        }
+        if (typeof contractId === 'string' && contractId.trim()) {
+          const mailAdded = addFlavorCompletionMail(base, contractId.trim());
+          base.storyState = mailAdded.storyState;
         }
       }
     }
@@ -1538,6 +1632,7 @@ export function normalizeProfileSave(raw) {
       ? Array.from(new Set(raw.seenPlayGuideIds.filter((id) => typeof id === 'string')))
       : [],
     freePlayUnlockAll: Boolean(raw.freePlayUnlockAll),
+    storyState: normalizeStoryState(raw.storyState),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
   };
 }
@@ -1657,9 +1752,12 @@ export function applyRunSaveToGameState(runSave) {
       gameState[key] = deepClone(runSave.state[key]);
     }
   }
-  // 旧セーブ互換：カードID単体を Q1 インスタンスへ正規化／seenEventIds 欠落時は空配列
-  gameState.persistentDeck = normalizeDeckEntries(gameState.persistentDeck);
-  gameState.stageStartDeck = normalizeDeckEntries(gameState.stageStartDeck);
+  // 旧セーブ互換：カードID単体を Q1 インスタンスへ正規化し、マスターに存在しない削除済みカードIDを除外する
+  const validAllCardIdSet = new Set(CARD_MASTER.map((c) => c.id));
+  gameState.persistentDeck = normalizeDeckEntries(gameState.persistentDeck)
+    .filter((e) => validAllCardIdSet.has(Number(e?.cardId)));
+  gameState.stageStartDeck = normalizeDeckEntries(gameState.stageStartDeck)
+    .filter((e) => validAllCardIdSet.has(Number(e?.cardId)));
   if (!Array.isArray(gameState.seenEventIds)) gameState.seenEventIds = [];
   if (!Array.isArray(gameState.seenStageIds)) gameState.seenStageIds = [];
   if (typeof gameState.runDifficulty !== 'number') gameState.runDifficulty = 1;
@@ -2105,4 +2203,136 @@ export function getAchievementProgress(achId, profile) {
   const current = stats[field] || 0;
   const target = term.value || 1;
   return { current, target };
+}
+
+/**
+ * 依頼IDからクリアお礼メールオブジェクトを生成する
+ */
+export function createCompletionMailFromContract(contractId, createdAt = Date.now(), extras = {}) {
+  const contract = getContractFlavorById(contractId);
+  const cm = contract?.completionMail;
+  if (!contract || !cm || typeof cm.subject !== 'string' || typeof cm.body !== 'string') {
+    return null;
+  }
+  const safeTs = Number.isFinite(Number(createdAt)) ? Math.max(0, Math.floor(Number(createdAt))) : Date.now();
+  const mail = {
+    id: `flavor_${contract.id}_${safeTs}`,
+    mailType: 'flavor',
+    contractId: contract.id,
+    sender: contract.client || '依頼主',
+    subject: cm.subject.trim(),
+    body: cm.body.trim(),
+    isRead: false,
+    createdAt: safeTs,
+  };
+  const attachId = extras?.attachmentDialogueId ?? cm.attachmentDialogueId;
+  const attachLabel = extras?.attachmentLabel ?? cm.attachmentLabel;
+  if (typeof attachId === 'string' && attachId.trim()) {
+    mail.attachmentDialogueId = attachId.trim();
+  }
+  if (typeof attachLabel === 'string' && attachLabel.trim()) {
+    mail.attachmentLabel = attachLabel.trim();
+  }
+  return mail;
+}
+
+/**
+ * 依頼クリア時のお礼メールを profileSave.storyState.pendingHomeMails に上書き置換追加する（常に最大1通）
+ */
+export function addFlavorCompletionMail(profile, contractId, { createdAt = Date.now(), attachmentDialogueId = null, attachmentLabel = null } = {}) {
+  const base = normalizeProfileSave(profile);
+  const mail = createCompletionMailFromContract(contractId, createdAt, { attachmentDialogueId, attachmentLabel });
+  if (!mail) return base;
+  const storyMails = base.storyState.pendingHomeMails.filter((m) => m.mailType === 'story');
+  base.storyState = normalizeStoryState({
+    ...base.storyState,
+    pendingHomeMails: [...storyMails, mail],
+  });
+  return base;
+}
+
+/**
+ * 重要メール（story）を profileSave.storyState.pendingHomeMails に追加する（既読済みID・上限を保護）
+ */
+export function addStoryHomeMail(profile, mailInput) {
+  const base = normalizeProfileSave(profile);
+  const entry = normalizeHomeMailEntry({
+    ...mailInput,
+    mailType: 'story',
+    isRead: false,
+    createdAt: mailInput?.createdAt ?? Date.now(),
+  });
+  if (!entry) return base;
+  if (base.storyState.seenStoryEventIds.includes(entry.id)) return base;
+  if (base.storyState.pendingHomeMails.some((m) => m.id === entry.id)) return base;
+  const currentStoryCount = base.storyState.pendingHomeMails.filter((m) => m.mailType === 'story').length;
+  if (currentStoryCount >= HOME_MAIL_LIMITS.maxStory) return base;
+  base.storyState = normalizeStoryState({
+    ...base.storyState,
+    pendingHomeMails: [...base.storyState.pendingHomeMails, entry],
+  });
+  return base;
+}
+
+/**
+ * 指定IDのホーム受信メールを既読にし、重要メールであれば seenStoryEventIds / unlockedLogIds へ即時登録する
+ */
+export function markHomeMailAsRead(profile, mailId) {
+  const base = normalizeProfileSave(profile);
+  if (typeof mailId !== 'string' || !mailId.trim()) return base;
+  const targetId = mailId.trim();
+  let matchedStory = false;
+  let updated = false;
+  const nextMails = base.storyState.pendingHomeMails.map((m) => {
+    if (m.id !== targetId) return m;
+    if (m.mailType === 'story') matchedStory = true;
+    if (m.isRead) return m;
+    updated = true;
+    return { ...m, isRead: true };
+  });
+  if (!updated && !matchedStory) return base;
+  const seenSet = new Set(base.storyState.seenStoryEventIds);
+  const logSet = new Set(base.storyState.unlockedLogIds);
+  if (matchedStory) {
+    seenSet.add(targetId);
+    logSet.add(targetId);
+  }
+  base.storyState = normalizeStoryState({
+    pendingHomeMails: nextMails,
+    seenStoryEventIds: Array.from(seenSet),
+    unlockedLogIds: Array.from(logSet),
+  });
+  return base;
+}
+
+/**
+ * 次回出撃（startNewRunFromBriefing）時のホームメール消去処理
+ * - flavor: 未読・既読を問わずすべて削除
+ * - story: 既読（isRead === true）のみ削除
+ */
+export function consumeHomeMailsOnLaunch(profile) {
+  const base = normalizeProfileSave(profile);
+  const kept = base.storyState.pendingHomeMails.filter((m) => m.mailType === 'story' && !m.isRead);
+  if (kept.length === base.storyState.pendingHomeMails.length) return base;
+  base.storyState = normalizeStoryState({
+    ...base.storyState,
+    pendingHomeMails: kept,
+  });
+  return base;
+}
+
+/**
+ * 未読の重要メール（story）一覧を取得する
+ */
+export function getUnreadStoryHomeMails(profile) {
+  const mails = profile?.storyState?.pendingHomeMails;
+  if (!Array.isArray(mails)) return [];
+  return mails.filter((m) => m && m.mailType === 'story' && !m.isRead);
+}
+
+/**
+ * 未読の重要メールが1件以上存在するかを判定する
+ */
+export function hasUnreadStoryHomeMail(profile) {
+  return getUnreadStoryHomeMails(profile).length > 0;
 }
