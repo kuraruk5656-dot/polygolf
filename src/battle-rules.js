@@ -1546,11 +1546,11 @@ export function evaluateTurnEndRules(options = {}) {
       }
     }
   }
-  if (!gameState.isTutorialMode && !gameState.rebootDamageImmuneUntilNextTurn && getSkillCount(18) && !gameState.energyUsedThisTurn) {
-    const dmg = 2 * getSkillCount(18);
+  if (!gameState.isTutorialMode && !gameState.rebootDamageImmuneUntilNextTurn && getSkillCount(18) && gameState.currentEnergy > 0) {
+    const dmg = getSkillCount(18);
     ruleHooks.damageHP(dmg);
     ruleHooks.flashSkillHUD(18);
-    turnEndLogs.push(`【クロックアップ】エナジー未使用で${dmg}ダメージ`);
+    turnEndLogs.push(`【クロックアップ】エナジー残ありで${dmg}ダメージ`);
     if (gameState.currentHP <= 0 && !tryTriggerRebootContract(turnEndLogs)) {
       return { isGameOver: true, gameOverReason: 'HP 0（作戦失敗）', turnEndLogs };
     }

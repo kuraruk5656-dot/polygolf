@@ -44,21 +44,6 @@ export const GAMEOVER_XP_CONFIG = {
 };
 
 /**
- * ランク称号（masters.js の HACKER_RANK_TABLE には称号がないため、ランク帯で表示名のみ補う）
- * [到達ランク下限, 称号]
- */
-const RANK_TITLE_BANDS = [
-  [1, 'スクリプトキディ'],
-  [2, 'パケットウォーカー'],
-  [4, 'グリッドブレイカー'],
-  [7, 'ベクトルオペレーター'],
-  [10, '空間解析官'],
-  [15, '深層潜航士'],
-  [20, '量子ハッカー'],
-  [30, '特級ウィザード'],
-];
-
-/**
  * 支援アップグレード25種の効果定義（masters.js の説明文に対応する評価用データ）
  * - 数値は加算、xpMult は乗算、真偽値は OR で合成する
  * - injectStatusOnReshuffle は状態異常カード名（解決時に isStatusCard でガードする）
@@ -441,11 +426,12 @@ export function calculateHackerRankInfo(xp, { overcapUnlocked = false } = {}) {
   const entry = ranks[Math.min(rank, last.rank) - 1];
   const isMaxRank = rank >= hardCap;
   const nextRankMinXp = isMaxRank ? null : requiredXpFor(rank + 1);
-  const titleBand = [...RANK_TITLE_BANDS].reverse().find(([minRank]) => rank >= minRank);
+  const titleBands = Array.isArray(HACKER_RANK_TABLE.titleBands) ? HACKER_RANK_TABLE.titleBands : [];
+  const titleBand = [...titleBands].reverse().find((b) => rank >= b.minRank);
 
   return {
     rank,
-    title: titleBand ? titleBand[1] : RANK_TITLE_BANDS[0][1],
+    title: titleBand ? titleBand.title : (titleBands[0]?.title || ''),
     resourceCap: entry.supportPointCap,
     currentXp: safeXp,
     currentRankMinXp: requiredXpFor(rank),

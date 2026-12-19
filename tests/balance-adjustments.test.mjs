@@ -1020,3 +1020,46 @@ test('カードバランス調整・削除・追加回帰: ID 26変更・ID 16�
     gameState.maxHP = prevMaxHP;
   }
 });
+
+test('スキル調整回帰: 『クロックアップ』(ID 18) 残エナジーありでHP-1・エナジー0で不発', () => {
+  const s18 = getSkillById(18);
+  const s40 = getSkillById(40);
+  assert.match(s18['スキル効果'], /HP-1/);
+  assert.match(s18['備考'] || '', /HP-1/);
+  assert.match(s40['備考'] || '', /HP-1/);
+  assert.doesNotMatch(s18['スキル効果'], /HP-2/);
+  assert.doesNotMatch(s18['備考'] || '', /HP-2/);
+  assert.doesNotMatch(s40['備考'] || '', /HP-2/);
+
+  resetTestBattleState();
+  gameState.ownedSkills = [{ id: 18 }];
+  gameState.maxHP = 10;
+  gameState.currentHP = 10;
+  gameState.rebootDamageImmuneUntilNextTurn = false;
+  gameState.specialFloorProcessedThisTurn = true;
+  bindBattleRuleHooks({
+    damageHP: (amount) => { gameState.currentHP -= amount; },
+    flashSkillHUD: () => {},
+  });
+
+  // 1. エナジー未使用・残あり（3）→ HP-1
+  gameState.currentEnergy = 3;
+  gameState.energyUsedThisTurn = false;
+  const resUnused = evaluateTurnEndRules();
+  assert.equal(gameState.currentHP, 9);
+  assert.ok(resUnused.turnEndLogs.some((l) => l.includes('【クロックアップ】エナジー残ありで1ダメージ')));
+
+  // 2. エナジー一部使用・残あり（1）→ HP-1
+  gameState.currentEnergy = 1;
+  gameState.energyUsedThisTurn = true;
+  const resPartial = evaluateTurnEndRules();
+  assert.equal(gameState.currentHP, 8);
+  assert.ok(resPartial.turnEndLogs.some((l) => l.includes('【クロックアップ】エナジー残ありで1ダメージ')));
+
+  // 3. エナジー 0（使い切り）→ HP減少なし
+  gameState.currentEnergy = 0;
+  gameState.energyUsedThisTurn = true;
+  const resZero = evaluateTurnEndRules();
+  assert.equal(gameState.currentHP, 8);
+  assert.equal(resZero.turnEndLogs.some((l) => l.includes('クロックアップ')), false);
+});

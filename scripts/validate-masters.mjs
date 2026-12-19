@@ -273,6 +273,27 @@ if (HACKER_RANK_TABLE.ranks.length !== 30 || HACKER_RANK_TABLE.overcapStepXp !==
 if (HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp !== 18000) {
   err(`[HACKER_RANK_TABLE] Rank 30 累計XPが 18000 ではありません: ${HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp}`);
 }
+if (!Array.isArray(HACKER_RANK_TABLE.titleBands) || HACKER_RANK_TABLE.titleBands.length === 0) {
+  err('[HACKER_RANK_TABLE] titleBands が未定義または空です');
+} else {
+  let prevMinRank = 0;
+  for (let i = 0; i < HACKER_RANK_TABLE.titleBands.length; i++) {
+    const band = HACKER_RANK_TABLE.titleBands[i];
+    const validRank = Number.isInteger(band?.minRank)
+      && band.minRank >= 1
+      && band.minRank <= HACKER_RANK_TABLE.maxUnlockedRank;
+    if (!validRank || band.minRank <= prevMinRank) {
+      err(`[HACKER_RANK_TABLE] titleBands[${i}] の minRank が不正または非昇順です: ${band?.minRank}`);
+    }
+    if (i === 0 && band?.minRank !== 1) {
+      err(`[HACKER_RANK_TABLE] titleBands[0].minRank は 1 である必要があります: ${band?.minRank}`);
+    }
+    if (typeof band?.title !== 'string' || band.title.trim().length === 0) {
+      err(`[HACKER_RANK_TABLE] titleBands[${i}] の title が不正です`);
+    }
+    prevMinRank = Number(band?.minRank) || prevMinRank;
+  }
+}
 
 if (SUPPORT_UPGRADE_MASTER.length !== 25) {
   err(`[SUPPORT_UPGRADE_MASTER] 件数不一致: 期待=25, 実際=${SUPPORT_UPGRADE_MASTER.length}`);

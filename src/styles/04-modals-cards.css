@@ -345,6 +345,11 @@
   box-sizing: border-box;
 }
 
+#card-select-modal,
+#skill-select-modal {
+  overflow: hidden;
+}
+
 #clear-reward-modal .pile-modal-box.reward-modal-panel,
 #card-select-modal .pile-modal-box,
 #skill-select-modal .pile-modal-box {
@@ -802,6 +807,18 @@
 .skill-choice-grid.is-orb-locked .skill-card:not(.reward-card-to-orb) {
   opacity: .55;
   transition: opacity .22s ease, transform .24s ease
+}
+
+.reward-choice-grid.is-orb-locked,
+.skill-choice-grid.is-orb-locked,
+.skill-choice-grid.is-orb-locked .skill-card-desc {
+  scrollbar-width: none;
+}
+
+.reward-choice-grid.is-orb-locked::-webkit-scrollbar,
+.skill-choice-grid.is-orb-locked::-webkit-scrollbar,
+.skill-choice-grid.is-orb-locked .skill-card-desc::-webkit-scrollbar {
+  display: none;
 }
 
 .center-acquire-overlay {

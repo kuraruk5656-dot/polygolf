@@ -150,7 +150,7 @@ export const SKILL_MASTER = [
   [14, 'ミドルシールド', '装備中、最大HP+3', 1, 1],
   [15, 'ヘビーシールド', '装備中、最大HP+5', 2, 1],
   [17, 'ショートカット', '最大@e+1 / 規定ターン-2', 2, 0],
-  [18, 'クロックアップ', '最大@e+1 / @eを使い切らないでターンを終えるとHP-2', 2, 0, { '備考': '『バッテリーブースト』（ID 40）との併用時は仕様通り両方独立発動する（残エナジー持ち越しとHP-2デメリットが同時発生するアンチシナジー許容）' }],
+  [18, 'クロックアップ', '最大@e+1 / @eを使い切らないでターンを終えるとHP-1', 2, 0, { '備考': '『バッテリーブースト』（ID 40）との併用時は仕様通り両方独立発動する（残エナジー持ち越しとHP-1デメリットが同時発生するアンチシナジー許容）' }],
   [19, '軽量化モジュール', '最大@e+1 / 規定ターンを過ぎた場合のダメージが50%の確率で+1', 2, 0],
   [20, 'リミッターカット', '最大@e+1 / 最大HP-3', 2, 0],
   [21, 'スリムキャッシュ', '最大@e+1 / ターン終了時の手札保持上限-1', 2, 0],
@@ -168,7 +168,7 @@ export const SKILL_MASTER = [
   [37, 'ミラードロー', '対称移動カードを使用すると、カードを1枚ドロー（1ターンに1回）', 1, 1],
   [38, 'トリニティー', '1ターン中に「平行・回転・対称」の3種類すべてを使用すると、HPを3回復しカードを1枚ドロー（1ターンに1回）', 2, 1],
   [39, 'ミラーチャージ', '対称移動カードを1ターンに2回使用したとき、@e+1（1ターンに1回）', 0, 1],
-  [40, 'バッテリーブースト', '@eを最大3まで次のターンに持ち越し可能', 2, 0, { '備考': '『クロックアップ』（ID 18）との併用時は仕様通り両方独立発動する（残エナジー持ち越しとHP-2デメリットが同時発生するアンチシナジー許容）' }],
+  [40, 'バッテリーブースト', '@eを最大3まで次のターンに持ち越し可能', 2, 0, { '備考': '『クロックアップ』（ID 18）との併用時は仕様通り両方独立発動する（残エナジー持ち越しとHP-1デメリットが同時発生するアンチシナジー許容）' }],
   [41, 'バックアップパワー', '手札が0枚になったとき、カードを2枚ドローし、@e+2（1ターン1回）', 2, 1],
   [42, 'スライドマスタリー', '@f平行移動カードのコスト0', 0, 1],
   [43, 'スピンマスタリー', '@f回転移動カードのコスト0', 0, 1],
@@ -604,6 +604,16 @@ export const HACKER_RANK_TABLE = {
   maxBaseRank: 30,
   maxUnlockedRank: 999,
   overcapStepXp: 1000,
+  // ランク帯ごとの称号定義（到達ランク下限の昇順）
+  titleBands: [
+    { minRank: 1, title: '新人エージェント' },
+    { minRank: 5, title: '初級エージェント' },
+    { minRank: 10, title: '中級ハッカー' },
+    { minRank: 15, title: '上級ハッカー' },
+    { minRank: 20, title: '主任オペレーター' },
+    { minRank: 25, title: '特級ウィザード' },
+    { minRank: 30, title: '超級デミゴッド' },
+  ],
   // 各難易度の初回クリアボーナスは、開放ランク帯で初回クリア時にランク1上昇程度（ランク飛びを抑える水準）に調整
   firstClearBonusXp: {
     1: 10,
@@ -724,11 +734,11 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_43', category: '累計・プレイ統計', name: '支援サーバーの顧客', conditionText: '累計でショップにて1,500CR以上消費する', conditionType: 'cumulative', conditionParam: 'total_shop_cr>=1500', systemUnlock: null, rewards: [{ type: 'card', id: 65, name: '高速演算' }, { type: 'card', id: 67, name: '強制ロード' }] },
   { id: 'ach_44', category: '累計・プレイ統計', name: '状態異常の耐性獲得', conditionText: '累計で状態異常カードを30枚以上ドローする', conditionType: 'cumulative', conditionParam: 'total_status_drawn>=30', systemUnlock: null, rewards: [{ type: 'skill', id: 49, name: 'ファイアウォール' }, { type: 'skill', id: 51, name: 'サルベージ' }] },
   { id: 'ach_45', category: 'ハッカーランク到達', name: '初級エージェント：Rank 5', conditionText: 'ハッカーランク 5 到達', conditionType: 'rank_reach', conditionParam: 'rank>=5', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_02', name: '防壁提供契約+' }, { type: 'support', id: 'sup_08', name: '資金提供契約+' }] },
-  { id: 'ach_46', category: 'ハッカーランク到達', name: '中堅ハッカー：Rank 10', conditionText: 'ハッカーランク 10 到達', conditionType: 'rank_reach', conditionParam: 'rank>=10', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_04', name: 'ロールバック契約+' }, { type: 'support', id: 'sup_06', name: '再抽選契約+' }] },
+  { id: 'ach_46', category: 'ハッカーランク到達', name: '中級ハッカー：Rank 10', conditionText: 'ハッカーランク 10 到達', conditionType: 'rank_reach', conditionParam: 'rank>=10', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_04', name: 'ロールバック契約+' }, { type: 'support', id: 'sup_06', name: '再抽選契約+' }] },
   { id: 'ach_47', category: 'ハッカーランク到達', name: '上級ハッカー：Rank 15', conditionText: 'ハッカーランク 15 到達', conditionType: 'rank_reach', conditionParam: 'rank>=15', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_21', name: '初期カード削除契約' }, { type: 'support', id: 'sup_18', name: 'システム保守契約' }] },
-  { id: 'ach_48', category: 'ハッカーランク到達', name: '空間アナリスト：Rank 20', conditionText: 'ハッカーランク 20 到達', conditionType: 'rank_reach', conditionParam: 'rank>=20', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_13', name: 'スキル候補拡張契約' }, { type: 'support', id: 'sup_19', name: 'ランクアップ優遇契約' }] },
-  { id: 'ach_49', category: 'ハッカーランク到達', name: '深層ハッカー：Rank 25', conditionText: 'ハッカーランク 25 到達', conditionType: 'rank_reach', conditionParam: 'rank>=25', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_10', name: '初動ドロー契約' }, { type: 'support', id: 'sup_14', name: 'ショップ優待契約' }] },
-  { id: 'ach_50', category: 'ハッカーランク到達', name: '特級ウィザード：Rank 30', conditionText: 'ハッカーランク 30 到達', conditionType: 'rank_reach', conditionParam: 'rank>=30', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_11', name: '電力供給契約' }, { type: 'support', id: 'sup_12', name: 'カード候補拡張契約' }] },
+  { id: 'ach_48', category: 'ハッカーランク到達', name: '主任オペレーター：Rank 20', conditionText: 'ハッカーランク 20 到達', conditionType: 'rank_reach', conditionParam: 'rank>=20', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_13', name: 'スキル候補拡張契約' }, { type: 'support', id: 'sup_19', name: 'ランクアップ優遇契約' }] },
+  { id: 'ach_49', category: 'ハッカーランク到達', name: '特級ウィザード：Rank 25', conditionText: 'ハッカーランク 25 到達', conditionType: 'rank_reach', conditionParam: 'rank>=25', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_10', name: '初動ドロー契約' }, { type: 'support', id: 'sup_14', name: 'ショップ優待契約' }] },
+  { id: 'ach_50', category: 'ハッカーランク到達', name: '超級デミゴッド：Rank 30', conditionText: 'ハッカーランク 30 到達', conditionType: 'rank_reach', conditionParam: 'rank>=30', systemUnlock: null, rewards: [{ type: 'support', id: 'sup_11', name: '電力供給契約' }, { type: 'support', id: 'sup_12', name: 'カード候補拡張契約' }] },
   { id: 'ach_51', category: '累計・プレイ統計', name: '状態異常観測者', conditionText: '全ての状態異常を発見した', conditionType: 'cumulative', conditionParam: 'discovered_all_status>=9', systemUnlock: null, rewards: [{ type: 'card', id: 75, name: '緊急修復' }, { type: 'skill', id: 50, name: 'アンチウイルス' }] },
 ];
 
