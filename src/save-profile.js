@@ -105,6 +105,7 @@ const DIFFICULTY_STAT_KEYS = DIFFICULTY_MASTER
   .map((d) => String(d.difficulty));
 
 const DIFFICULTY_MAP_STAT_KEYS = new Set([
+  'runsByDifficulty',
   'clearedByDifficulty',
   'currentStreakByDifficulty',
   'maxStreakByDifficulty',
@@ -166,6 +167,7 @@ function createDefaultStats() {
     totalEvents: 0,
     totalShopCr: 0,
     totalStatusDrawn: 0,
+    runsByDifficulty: createDifficultyCounterMap(),
     clearedByDifficulty: createDifficultyCounterMap(),
     currentStreakByDifficulty: createDifficultyCounterMap(),
     maxStreakByDifficulty: createDifficultyCounterMap(),
@@ -1238,6 +1240,9 @@ export function applyRunResultToProfile(
   const diffKey = (diffLevel !== null && DIFFICULTY_STAT_KEYS.includes(String(diffLevel)))
     ? String(diffLevel)
     : null;
+  if (diffKey) {
+    base.stats.runsByDifficulty[diffKey] = (base.stats.runsByDifficulty[diffKey] || 0) + 1;
+  }
 
   if (isCleared) {
     if (numericDiff === null || numericDiff >= 1) {
@@ -1504,6 +1509,10 @@ export function normalizeProfileSave(raw) {
   stats.ruleEncounterCounts = sanitizeEntityCountMap(raw.stats?.ruleEncounterCounts, validRuleIds, false);
   stats.ruleDefeatCounts = sanitizeEntityCountMap(raw.stats?.ruleDefeatCounts, validRuleIds, false);
   for (const diffKey of DIFFICULTY_STAT_KEYS) {
+    stats.runsByDifficulty[diffKey] = Math.max(
+      stats.runsByDifficulty[diffKey],
+      stats.clearedByDifficulty[diffKey]
+    );
     stats.maxStreakByDifficulty[diffKey] = Math.max(
       stats.maxStreakByDifficulty[diffKey],
       stats.currentStreakByDifficulty[diffKey]

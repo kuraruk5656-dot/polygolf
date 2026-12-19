@@ -1112,6 +1112,164 @@ export function formatXpMultiplier(mult) {
   return floored.toFixed(3).replace(/(\.\d\d)0$/, '$1');
 }
 
+const _DISPLAY_NAME_TOKEN_RE = /（[^（）]*）[+＋]?|\([^()]*\)[+＋]?|『[^『』]*』[+＋]?|「[^「」]*」[+＋]?|【[^【】]*】[+＋]?|\[[^\[\]]*\][+＋]?|(?:←→|↑↓|[≦≧])[A-Za-z0-9°%+＋.-]*|[0-9]+(?:[.,][0-9]+)?(?:°|%|pt|CR|T|F|回|枚)?[+＋]?|[A-Za-z][A-Za-z0-9._-]*[+＋]?|\s+/g;
+const _DISPLAY_NAME_COMPOUND_RE = /(?=(?:平行移動|回転移動|対称移動|パッケージ|ブースト|モジュール|グリッド|リペア))/g;
+const _DISPLAY_NAME_NO_LINE_START_RE = /^[+＋・：:、。.,）)\]』」】°%]/;
+
+/**
+ * カード名・スキル名等の表示用文字列を、読みやすい改行境界のトークン配列へ分割する。
+ * - 括弧ペア（（）/()/『』/「」/【】/[]）、矢印・比較記号＋値、数値＋単位、英単語は分割しない
+ * - 「・」「：」「:」は直前トークン末尾に残し、その直後で改行可能にする
+ * - 移動種別や複合語の直前で区切り、幅に収まる間は連結・超過時のみ自然な位置で折り返す
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function splitDisplayNameTokens(text) {
+  const raw = String(text ?? '');
+  if (!raw) return [];
+
+  const tokens = [];
+  const pushWithJoin = (part) => {
+    if (!part) return;
+    if (tokens.length > 0 && !/^\s+$/.test(tokens[tokens.length - 1]) && _DISPLAY_NAME_NO_LINE_START_RE.test(part)) {
+      tokens[tokens.length - 1] += part;
+      return;
+    }
+    tokens.push(part);
+  };
+
+  const pushJaChunk = (chunk) => {
+    if (!chunk) return;
+    // 「・」「：」「:」の直後で改行できるよう分割
+    const segs = chunk.split(/(?<=[・：:])/g).filter(Boolean);
+    for (const seg of segs) {
+      const subParts = seg.split(_DISPLAY_NAME_COMPOUND_RE).filter(Boolean);
+      for (const sp of subParts) pushWithJoin(sp);
+    }
+  };
+
+  let lastIdx = 0;
+  _DISPLAY_NAME_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = _DISPLAY_NAME_TOKEN_RE.exec(raw)) !== null) {
+    if (m.index > lastIdx) pushJaChunk(raw.slice(lastIdx, m.index));
+    pushWithJoin(m[0]);
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < raw.length) pushJaChunk(raw.slice(lastIdx));
+
+  return tokens;
+}
+
+function _escapeNameHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * カード名・スキル名等をDOM表示用にHTML変換する（トークン境界に <wbr>、括弧・記号・数値は改行禁止スパン）。
+ * @param {string} text
+ * @returns {string}
+ */
+export function formatDisplayNameHtml(text) {
+  const tokens = splitDisplayNameTokens(text);
+  if (tokens.length === 0) return '';
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (/^\s+$/.test(tok)) {
+      out.push(_escapeNameHtml(tok));
+      continue;
+    }
+    const prev = i > 0 ? tokens[i - 1] : '';
+    if (prev && !/^\s+$/.test(prev)) out.push('<wbr>');
+    const keepTogether = /^[（(『「【\[]|^(?:←→|↑↓|[≦≧])|^[0-9]|^[A-Za-z]|[）)\]』」】][+＋]?$/.test(tok);
+    const esc = _escapeNameHtml(tok);
+    out.push(keepTogether ? `<span class="name-tok">${esc}</span>` : esc);
+  }
+  return out.join('');
+}
+
+/**
+ * Canvas 2D 用に、トークン境界を尊重してタイトル／名前を maxLines 行以内に折り返す。
+ * - 括弧内や記号＋数値の途中で切らない
+ * - 単一トークン自体が maxWidth を超えるときだけ文字単位でフォールバック
+ * - maxLines を超える場合は最終行末尾に「…」を付与して収める
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} text
+ * @param {number} maxWidth
+ * @param {number} [maxLines=2]
+ * @returns {string[]}
+ */
+export function wrapCanvasNameLines(ctx, text, maxWidth, maxLines = 2) {
+  const limit = Math.max(1, Math.floor(Number(maxLines) || 1));
+  const lines = [];
+  const paragraphs = String(text ?? '').split('\n');
+  let truncated = false;
+
+  for (const para of paragraphs) {
+    if (lines.length >= limit) {
+      if (para.length > 0) truncated = true;
+      break;
+    }
+    const tokens = splitDisplayNameTokens(para);
+    let cur = '';
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      const isSpace = /^\s+$/.test(tok);
+      if (!cur && isSpace) continue;
+      const test = cur + tok;
+      if (ctx.measureText(test).width <= maxWidth) {
+        cur = test;
+        continue;
+      }
+      if (cur) {
+        lines.push(cur.trimEnd());
+        cur = '';
+        if (lines.length >= limit) {
+          truncated = true;
+          break;
+        }
+        if (isSpace) continue;
+      }
+      // 単一トークンが maxWidth に収まらない場合は文字単位で分割
+      if (ctx.measureText(tok).width <= maxWidth) {
+        cur = tok;
+      } else {
+        for (const ch of tok) {
+          const chTest = cur + ch;
+          if (cur && ctx.measureText(chTest).width > maxWidth) {
+            lines.push(cur);
+            cur = ch;
+            if (lines.length >= limit) {
+              truncated = true;
+              break;
+            }
+          } else {
+            cur = chTest;
+          }
+        }
+        if (truncated) break;
+      }
+    }
+    if (truncated) break;
+    if (cur) lines.push(cur.trimEnd());
+  }
+
+  if (truncated && lines.length > 0) {
+    let last = lines[lines.length - 1];
+    while (last.length > 0 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = Array.from(last).slice(0, -1).join('');
+    }
+    lines[lines.length - 1] = `${last}…`;
+  }
+  return lines.slice(0, limit);
+}
+
 // --- 注入: カスタムSEエンジン（関数型）およびヘルパー ---
 function _getNoiseBuffer(ctx) {
   const bufferSize = ctx.sampleRate * 2;

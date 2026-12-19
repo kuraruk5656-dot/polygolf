@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { getShapeVertices } from './masters.js';
+import { getShapeVertices, wrapCanvasNameLines } from './masters.js';
 import {
   playSE,
   playSound,
@@ -5935,15 +5935,26 @@ function createRewardHoloCardTexture({ boxType = 'card', title = '', subLabel = 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 28px "Noto Sans JP", sans-serif';
     const rawTitle = String(title || 'UNLOCKED');
-    const line1 = rawTitle.slice(0, 11);
-    const line2 = rawTitle.slice(11, 22);
-    ctx.fillText(line1, w / 2, 368);
-    if (line2) ctx.fillText(line2, w / 2, 404);
+    const titleLines = wrapCanvasNameLines(ctx, rawTitle, w - 64, 2);
+    if (titleLines.length === 1) {
+      ctx.fillText(titleLines[0], w / 2, 386);
+    } else {
+      titleLines.forEach((line, idx) => {
+        ctx.fillText(line, w / 2, 368 + idx * 36);
+      });
+    }
 
     if (subLabel) {
       ctx.fillStyle = '#94a3b8';
       ctx.font = '700 20px "Noto Sans JP", sans-serif';
-      ctx.fillText(String(subLabel).slice(0, 20), w / 2, 464);
+      const subLines = wrapCanvasNameLines(ctx, String(subLabel), w - 64, 2);
+      if (subLines.length === 1) {
+        ctx.fillText(subLines[0], w / 2, 464);
+      } else {
+        subLines.forEach((line, idx) => {
+          ctx.fillText(line, w / 2, 452 + idx * 26);
+        });
+      }
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -7990,17 +8001,28 @@ export function createCyberCardTexture(card, options = {}) {
   const maxBoxTextHeight = 228;
   let effFontSize = effText.length > 56 ? 24.75 : effText.length > 38 ? 27 : effText.length > 22 ? 29.25 : 31.5;
   const tokens = effText.split(/(【[^】]+】)/g).filter(Boolean).map(text => ({ text, isKw: /^【[^】]+】$/.test(text) }));
+  // 末尾に連続するキーワード効果タグ（例: 【破壊】 / 【貫通】【回復】）は本文と同じ行にせず改行する（文中参照は維持）
+  let trailingKwStartIdx = tokens.length;
+  while (trailingKwStartIdx > 0 && tokens[trailingKwStartIdx - 1].isKw) {
+    trailingKwStartIdx -= 1;
+  }
+  const shouldBreakTrailingKw = trailingKwStartIdx > 0 && trailingKwStartIdx < tokens.length;
   const layoutEffectLines = (fontSize) => {
     const lh = Math.round(fontSize * 1.32);
     ctx.font = `bold ${fontSize}px "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif`;
     const out = [];
     let curLine = [], curWidth = 0;
-    const pushPart = (text, isKw) => {
-      const w = ctx.measureText(text).width;
-      if (curWidth > 0 && curWidth + w > maxLineWidth) {
+    const flushLine = () => {
+      if (curLine.length) {
         out.push({ parts: curLine, width: curWidth });
         curLine = [];
         curWidth = 0;
+      }
+    };
+    const pushPart = (text, isKw) => {
+      const w = ctx.measureText(text).width;
+      if (curWidth > 0 && curWidth + w > maxLineWidth) {
+        flushLine();
       }
       if (!isKw && curLine.length && !curLine[curLine.length - 1].isKw) {
         curLine[curLine.length - 1].text += text;
@@ -8009,14 +8031,18 @@ export function createCyberCardTexture(card, options = {}) {
       }
       curWidth += w;
     };
-    for (const tok of tokens) {
+    for (let ti = 0; ti < tokens.length; ti++) {
+      if (shouldBreakTrailingKw && ti === trailingKwStartIdx) {
+        flushLine();
+      }
+      const tok = tokens[ti];
       if (tok.isKw && ctx.measureText(tok.text).width <= maxLineWidth) {
         pushPart(tok.text, true);
       } else {
         for (const ch of tok.text) pushPart(ch, tok.isKw);
       }
     }
-    if (curLine.length) out.push({ parts: curLine, width: curWidth });
+    flushLine();
     return { lines: out, lineHeight: lh, totalHeight: out.length * lh };
   };
   let laidOut = layoutEffectLines(effFontSize);

@@ -1731,7 +1731,7 @@
 .codex-locked-card {
   border-radius: 14px;
   padding: 14px 12px;
-  height: 260px;
+  height: 292px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -2033,6 +2033,10 @@
 .profile-diff-streak-row strong {
   color: #cbd5e1;
   font-weight: 800;
+}
+
+.profile-diff-streak-row.is-rate strong {
+  color: #7dd3fc;
 }
 
 .profile-diff-streak-row.is-active strong {
@@ -2472,7 +2476,8 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 6px;
-  width: 214px;
+  width: 268px;
+  min-height: 352px;
   flex: 0 0 auto;
   box-sizing: border-box;
   padding: 10px 12px;
@@ -2499,15 +2504,9 @@
 }
 
 .reward-box-slot.is-opened {
-  width: 224px;
   border-color: rgba(52, 211, 153, .6);
   background: rgba(8, 16, 32, .92);
   animation: rewardSlotReveal .42s cubic-bezier(.2, 1.35, .4, 1);
-}
-
-.reward-box-slot.is-opened.kind-credit,
-.reward-box-slot.is-opened.kind-support {
-  width: 268px;
 }
 
 @keyframes rewardSlotReveal {
@@ -2518,6 +2517,7 @@
 .reward-sealed-cube {
   --cube-rgb: 56, 189, 248;
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -2662,7 +2662,7 @@
 .reward-rich-card {
   width: 100%;
   flex: 0 0 auto;
-  height: 260px;
+  height: 292px;
   padding: 12px;
   border-radius: 12px;
   box-sizing: border-box;
@@ -3095,9 +3095,7 @@
 }
 
 @media (max-width: 560px) {
-  .reward-box-slot {
-    width: calc(50% - 7px);
-  }
+  .reward-box-slot,
   .reward-box-slot.is-opened {
     width: 100%;
   }

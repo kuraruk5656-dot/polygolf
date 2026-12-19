@@ -20,10 +20,12 @@ test('初期プロフィールに難易度1〜10のクリア数・連続クリ�
   assert.equal(profile.stats.totalDamageTaken, 0);
   for (let d = 1; d <= 10; d++) {
     const key = String(d);
+    assert.equal(profile.stats.runsByDifficulty[key], 0);
     assert.equal(profile.stats.clearedByDifficulty[key], 0);
     assert.equal(profile.stats.currentStreakByDifficulty[key], 0);
     assert.equal(profile.stats.maxStreakByDifficulty[key], 0);
   }
+  assert.equal(profile.stats.runsByDifficulty['0'], undefined);
   assert.equal(profile.stats.clearedByDifficulty['0'], undefined);
 });
 
@@ -80,9 +82,28 @@ test('難易度別のクリア数と連続クリア回数（現在・最高）�
     difficulty: 1,
     earnedXp: 100,
   }).profile;
+  assert.equal(profile.stats.runsByDifficulty['1'], 5);
   assert.equal(profile.stats.clearedByDifficulty['1'], 4);
   assert.equal(profile.stats.currentStreakByDifficulty['1'], 1);
   assert.equal(profile.stats.maxStreakByDifficulty['1'], 3);
+  assert.equal(profile.stats.runsByDifficulty['3'], 3);
+  assert.equal(profile.stats.clearedByDifficulty['3'], 2);
+});
+
+test('旧セーブ互換: runsByDifficulty 未定義またはクリア数未満でも clearedByDifficulty 以上に補正される', () => {
+  const legacy = createDefaultProfileSave();
+  delete legacy.stats.runsByDifficulty;
+  legacy.stats.clearedByDifficulty['4'] = 3;
+  const normalized = normalizeProfileSave(legacy);
+  assert.equal(normalized.stats.runsByDifficulty['4'], 3);
+  assert.equal(normalized.stats.clearedByDifficulty['4'], 3);
+  assert.equal(normalized.stats.runsByDifficulty['1'], 0);
+
+  const smallerRuns = createDefaultProfileSave();
+  smallerRuns.stats.runsByDifficulty['2'] = 1;
+  smallerRuns.stats.clearedByDifficulty['2'] = 5;
+  const normalized2 = normalizeProfileSave(smallerRuns);
+  assert.equal(normalized2.stats.runsByDifficulty['2'], 5);
 });
 
 test('SIM-00 (difficulty=0) のクリア・敗北および difficulty 未指定デバッグ加算では難易度別連続クリアは変動しない', () => {

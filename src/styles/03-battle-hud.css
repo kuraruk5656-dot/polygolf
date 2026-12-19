@@ -2508,7 +2508,8 @@ body.lite-render-mode #clear-text {
 .reboot-purge-banner {
   position: fixed;
   left: 50%;
-  top: 22%;
+  top: 13%;
+  z-index: 90;
   transform: translate(-50%, -50%) scale(0.92);
   padding: 5px 16px;
   font-family: var(--go-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
@@ -2567,6 +2568,35 @@ body.lite-render-mode #clear-text {
   pointer-events: none;
 }
 
+.reboot-purge-card.is-full-card {
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 22px rgba(255, 42, 133, 0.52);
+}
+
+.reboot-purge-card.is-full-card::before {
+  display: none;
+}
+
+.reboot-purge-card.is-full-card > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 14px;
+}
+
+.reboot-purge-card.is-full-card .reboot-purge-card-source {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  background: rgba(6, 14, 28, 0.88);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+}
+
 .reboot-purge-card-head {
   position: relative;
   display: flex;
@@ -2605,7 +2635,8 @@ body.lite-render-mode #clear-text {
   color: #ffffff;
   text-align: center;
   text-shadow: 0 0 8px rgba(255, 42, 133, 0.65);
-  word-break: break-word;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -2672,6 +2703,7 @@ body.lite-render-mode #clear-text {
   position: fixed;
   left: 0;
   top: 0;
+  z-index: 80;
   border-radius: 1px;
   pointer-events: none;
   will-change: transform, opacity;
@@ -2680,7 +2712,8 @@ body.lite-render-mode #clear-text {
 .reboot-purge-overflow {
   position: fixed;
   left: 50%;
-  top: 66%;
+  top: 79%;
+  z-index: 90;
   transform: translate(-50%, -50%);
   font-family: var(--go-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 12px;

@@ -14,6 +14,8 @@ import {
   getSupportUpgradeById,
   getSupportCostPt,
   formatXpMultiplier,
+  formatDisplayNameHtml,
+  wrapCanvasNameLines,
   getAvatarMeta,
   getAvatarSvg,
   getDialogueById,
@@ -288,7 +290,7 @@ export function updateSkillHUD() {
 
 export function showSkillTooltip(sk, anchorX, anchorY, placeBelowDefault = true) {
   const rarLabel = getRarityLabel(sk['レアリティ']);
-  kwTitleEl.innerText = `${sk['スキル名']} [${rarLabel}]`;
+  kwTitleEl.innerHTML = formatDisplayNameHtml(`${sk['スキル名']} [${rarLabel}]`);
   kwDescEl.innerText = sk['スキル効果'];
   positionKwTooltip(anchorX, anchorY, { offsetY: placeBelowDefault ? 0 : 14, preferBelow: placeBelowDefault, flipOffsetY: 38 });
 }
@@ -1096,7 +1098,7 @@ let activePinnedTipEl = null;
 function showGenericDataTip(el, preferBelow = false) {
   if (!el) return;
   const r = el.getBoundingClientRect();
-  kwTitleEl.innerText = el.dataset.tipTitle || '';
+  kwTitleEl.innerHTML = formatDisplayNameHtml(el.dataset.tipTitle || '');
   kwDescEl.innerText = el.dataset.tipDesc || '';
   positionKwTooltip(
     r.left + r.width / 2,
@@ -1344,13 +1346,23 @@ export function playAcquireNeonEffect(targetEl, rar = 'common', burstColor = '#0
   }, duration);
 }
 
-export function formatEffectHtml(text) {
-  return (text || '').replace(/(【[^】]+】)/g, kw => {
+export function formatEffectHtml(text, { breakTrailingKeywords = false } = {}) {
+  const src = String(text || '');
+  const renderKw = (kw) => {
     const meta = KEYWORD_META_MAP[kw];
     if (!meta) return `<span class="pile-kw">${kw}</span>`;
     const colorStyle = meta['配色'] ? ` style="color:${meta['配色']}"` : '';
     return `<span class="kw-badge pile-kw" data-kw="${kw}"${colorStyle}>${kw}</span>`;
-  });
+  };
+  if (breakTrailingKeywords) {
+    const m = src.match(/^(.*?\S)\s*((?:【[^】]+】)+)$/);
+    if (m) {
+      const body = m[1].replace(/(【[^】]+】)/g, renderKw);
+      const trailing = m[2].replace(/(【[^】]+】)/g, renderKw);
+      return `${body}<br>${trailing}`;
+    }
+  }
+  return src.replace(/(【[^】]+】)/g, renderKw);
 }
 
 export function createChoiceCardElement({
@@ -1683,7 +1695,7 @@ export function createModalCardElement(card, selectable = false, onSelect = null
                             <span style="position:relative;z-index:2;display:inline-flex;align-items:center;justify-content:center;">${isStatus ? '<svg width="20" height="20" style="width:1.1em;height:1.1em;display:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' : symbol}</span>
                         </div>
                     </div>
-                    <div class="pile-card-eff"><div>${formatEffectHtml(card['効果'])}</div></div>
+                    <div class="pile-card-eff"><div>${formatEffectHtml(card['効果'], { breakTrailingKeywords: true })}</div></div>
                 </div>
             `;
   if (selectable && onSelect) {
@@ -3105,9 +3117,10 @@ function renderSkillCardToCanvas(skill, w = 240, h = 300) {
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const titleLines = wrapCanvasTextLines(ctx, skill?.['スキル名'] || '', w - 28, 2);
+  const titleLines = wrapCanvasNameLines(ctx, skill?.['スキル名'] || '', w - 28, 2);
+  const titleTopY = titleLines.length === 1 ? 154 : 144;
   titleLines.forEach((line, i) => {
-    ctx.fillText(line, cx, 144 + i * 21);
+    ctx.fillText(line, cx, titleTopY + i * 21);
   });
 
   // 効果テキストボックス

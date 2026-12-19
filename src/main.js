@@ -12,6 +12,7 @@ import {
   getDifficultyConfig,
   getContractFlavorById,
   formatXpMultiplier,
+  formatDisplayNameHtml,
 } from './masters.js';
 import {
   getGameSeed,
@@ -1498,7 +1499,8 @@ function captureRebootPurgeCards() {
     const costText = (rawCost !== null && rawCost !== undefined && rawCost !== '' && Number.isFinite(Number(rawCost)))
       ? String(Number(rawCost))
       : '—';
-    return { name, costText };
+    const cardData = raw && typeof raw === 'object' ? { ...raw } : null;
+    return { name, costText, cardData };
   };
 
   (gameState.drawPile || []).forEach((c) => {
@@ -1576,21 +1578,31 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
   banner.textContent = `PURGING STATUS // ${purgeCards.length} CARD${purgeCards.length > 1 ? 'S' : ''}`;
   overlay.appendChild(banner);
 
-  const cardW = isCompact ? 74 : 96;
-  const cardH = isCompact ? 106 : 136;
-  const maxCols = isCompact ? 4 : 7;
+  const cardW = isCompact ? 132 : 184;
+  const cardH = Math.round(cardW * 1.5);
+  const maxCols = isCompact ? 5 : 7;
   const rows = Math.ceil(shown.length / maxCols);
-  const gapX = isCompact ? 10 : 14;
-  const gapY = isCompact ? 12 : 16;
+  // 重なりを許容しつつ、画面内に全カードが収まるステップ幅を算出
+  const maxRowWidth = Math.max(cardW, vw - (isCompact ? 32 : 84));
+  const preferredGapX = isCompact ? -18 : -16;
+  const preferredGapY = isCompact ? -28 : -24;
+  const rowStepY = rows <= 1
+    ? 0
+    : Math.min(cardH + preferredGapY, Math.max(48, (vh * 0.56 - cardH) / (rows - 1)));
+  const destroyStaggerMs = shown.length <= 1
+    ? 0
+    : Math.min(85, Math.max(42, Math.round(520 / (shown.length - 1))));
+  const createdTextures = [];
 
   const cardItems = shown.map((info, idx) => {
     const row = Math.floor(idx / maxCols);
     const colsInRow = row === rows - 1 ? shown.length - row * maxCols : maxCols;
     const col = idx - row * maxCols;
-    const stepX = Math.min(cardW + gapX, (vw - 36) / Math.max(1, colsInRow));
+    const maxStepX = colsInRow <= 1 ? 0 : (maxRowWidth - cardW) / (colsInRow - 1);
+    const stepX = colsInRow <= 1 ? 0 : Math.min(cardW + preferredGapX, maxStepX);
     const targetX = vw * 0.5 + (col - (colsInRow - 1) * 0.5) * stepX;
-    const centerY = vh * 0.45;
-    const targetY = centerY + (row - (rows - 1) * 0.5) * (cardH + gapY);
+    const centerY = vh * 0.46;
+    const targetY = centerY + (row - (rows - 1) * 0.5) * rowStepY;
 
     let originX = deckOrigin.x;
     let originY = deckOrigin.y;
@@ -1606,23 +1618,46 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
     }
 
     const el = document.createElement('div');
-    el.className = 'reboot-purge-card';
     el.style.setProperty('--rp-w', `${cardW}px`);
     el.style.setProperty('--rp-h', `${cardH}px`);
-    el.innerHTML = `
-      <div class="reboot-purge-card-head">
-        <span class="reboot-purge-card-err">ERROR</span>
-        <span class="reboot-purge-card-cost"></span>
-      </div>
-      <div class="reboot-purge-card-name"></div>
-      <div class="reboot-purge-card-source"></div>
-    `;
-    const costEl = el.querySelector('.reboot-purge-card-cost');
-    const nameEl = el.querySelector('.reboot-purge-card-name');
-    const srcEl = el.querySelector('.reboot-purge-card-source');
-    if (costEl) costEl.textContent = info.costText;
-    if (nameEl) nameEl.textContent = info.name;
-    if (srcEl) srcEl.textContent = sourceLabel;
+    el.style.zIndex = String(10 + idx);
+
+    let fullRendered = false;
+    if (info.cardData && typeof createCyberCardTexture === 'function') {
+      try {
+        const { tex } = createCyberCardTexture(info.cardData, { useEffectiveCost: false });
+        if (tex?.image) {
+          createdTextures.push(tex);
+          el.className = 'reboot-purge-card is-full-card';
+          el.appendChild(tex.image);
+          const srcBadge = document.createElement('div');
+          srcBadge.className = 'reboot-purge-card-source';
+          srcBadge.textContent = sourceLabel;
+          el.appendChild(srcBadge);
+          fullRendered = true;
+        }
+      } catch {
+        fullRendered = false;
+      }
+    }
+
+    if (!fullRendered) {
+      el.className = 'reboot-purge-card';
+      el.innerHTML = `
+        <div class="reboot-purge-card-head">
+          <span class="reboot-purge-card-err">ERROR</span>
+          <span class="reboot-purge-card-cost"></span>
+        </div>
+        <div class="reboot-purge-card-name"></div>
+        <div class="reboot-purge-card-source"></div>
+      `;
+      const costEl = el.querySelector('.reboot-purge-card-cost');
+      const nameEl = el.querySelector('.reboot-purge-card-name');
+      const srcEl = el.querySelector('.reboot-purge-card-source');
+      if (costEl) costEl.textContent = info.costText;
+      if (nameEl) nameEl.innerHTML = formatDisplayNameHtml(info.name);
+      if (srcEl) srcEl.textContent = sourceLabel;
+    }
 
     el.style.transform = `translate(${originX}px, ${originY}px) scale(0.28) rotate(${(idx % 2 === 0 ? -1 : 1) * 18}deg)`;
     el.style.opacity = '0';
@@ -1634,9 +1669,11 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
       originY,
       targetX,
       targetY,
-      startDelay: Math.min(200, idx * 28),
-      rotOffset: (col - (colsInRow - 1) * 0.5) * 3.5,
+      startDelay: Math.min(240, idx * 32),
+      rotOffset: (col - (colsInRow - 1) * 0.5) * 3.5 + ((idx % 2 === 0 ? -1 : 1) * 1.4),
       arcLift: info.source === 'hand' ? 42 : -36,
+      destroyOffsetMs: idx * destroyStaggerMs,
+      destroyed: false,
     };
   });
 
@@ -1658,13 +1695,16 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
   const gen = gameState.stageGeneration;
   const startTime = performance.now();
   const flyDurationMs = 380;
-  const lockAtMs = flyDurationMs + Math.min(200, (shown.length - 1) * 28) + 30;
-  const destroyAtMs = lockAtMs + 260;
-  const endAtMs = destroyAtMs + 480;
+  const lockAtMs = flyDurationMs + Math.min(240, (shown.length - 1) * 32) + 30;
+  const baseDestroyAtMs = lockAtMs + 260;
+  const lastDestroyAtMs = baseDestroyAtMs + Math.max(0, (shown.length - 1) * destroyStaggerMs);
+  const shardLifeMs = 480;
+  const endAtMs = lastDestroyAtMs + shardLifeMs;
 
   let rafId = null;
   let locked = false;
-  let destroyed = false;
+  let bannerHidden = false;
+  let lastDestroySoundAt = -Infinity;
   let finished = false;
   const shards = [];
   const shardColors = ['#ff2a85', '#ff77aa', '#00f3ff', '#ffffff', '#b565ff'];
@@ -1679,29 +1719,34 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
+    createdTextures.forEach((tex) => {
+      try { tex?.dispose?.(); } catch { /* ignore */ }
+    });
+    createdTextures.length = 0;
     overlay.remove();
     $('deck-view-btn')?.classList.remove('reboot-pile-pulse');
     $('discard-view-btn')?.classList.remove('reboot-pile-pulse');
   };
   activeRebootPurgeCleanup = cleanup;
 
-  const spawnShards = (cx, cy) => {
-    const count = isCompact ? 8 : 12;
+  const spawnShards = (cx, cy, bornAtMs) => {
+    const count = isCompact ? 10 : 14;
     for (let i = 0; i < count; i++) {
       const s = document.createElement('div');
       s.className = 'reboot-purge-shard';
-      const sz = 4 + Math.random() * 8;
+      const sz = 5 + Math.random() * 9;
       s.style.width = `${sz}px`;
       s.style.height = `${sz * (0.45 + Math.random() * 0.9)}px`;
       s.style.background = shardColors[i % shardColors.length];
       s.style.boxShadow = `0 0 8px ${shardColors[i % shardColors.length]}`;
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-      const speed = 130 + Math.random() * 210;
+      const speed = 150 + Math.random() * 230;
       overlay.appendChild(s);
       shards.push({
         el: s,
-        x: cx + (Math.random() - 0.5) * 28,
-        y: cy + (Math.random() - 0.5) * 34,
+        bornAtMs,
+        x: cx + (Math.random() - 0.5) * (cardW * 0.45),
+        y: cy + (Math.random() - 0.5) * (cardH * 0.45),
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed - 60,
         rot: Math.random() * 360,
@@ -1720,10 +1765,10 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
     }
     const elapsed = Math.max(0, now - startTime);
 
-    if (!destroyed) {
-      cardItems.forEach((item) => {
-        const localT = Math.max(0, Math.min(1, (elapsed - item.startDelay) / flyDurationMs));
-        if (localT <= 0) return;
+    cardItems.forEach((item) => {
+      if (item.destroyed) return;
+      const localT = Math.max(0, Math.min(1, (elapsed - item.startDelay) / flyDurationMs));
+      if (localT > 0) {
         const ease = 1 - Math.pow(1 - localT, 3);
         const x = item.originX + (item.targetX - item.originX) * ease;
         const linearY = item.originY + (item.targetY - item.originY) * ease;
@@ -1732,30 +1777,36 @@ function playRebootStatusPurgeEffect(purgeCards, onComplete = null) {
         const rot = item.rotOffset * ease + (1 - ease) * 16;
         item.el.style.opacity = `${Math.min(1, localT * 2.6)}`;
         item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`;
-      });
-    }
+      }
+      if (elapsed >= baseDestroyAtMs + item.destroyOffsetMs) {
+        item.destroyed = true;
+        if (!bannerHidden && elapsed >= lastDestroyAtMs) {
+          bannerHidden = true;
+          banner.classList.remove('is-visible');
+        }
+        if (elapsed - lastDestroySoundAt >= 85) {
+          lastDestroySoundAt = elapsed;
+          playDestroySound();
+        }
+        item.el.classList.remove('is-locking');
+        item.el.classList.add('is-destroying');
+        item.el.style.transform = `translate(${item.targetX.toFixed(1)}px, ${item.targetY.toFixed(1)}px) scale(1.06) rotate(${item.rotOffset.toFixed(1)}deg)`;
+        spawnShards(item.targetX, item.targetY, elapsed);
+      }
+    });
 
     if (!locked && elapsed >= lockAtMs) {
       locked = true;
-      cardItems.forEach((item) => item.el.classList.add('is-locking'));
-    }
-
-    if (!destroyed && elapsed >= destroyAtMs) {
-      destroyed = true;
-      playDestroySound();
-      banner.classList.remove('is-visible');
       cardItems.forEach((item) => {
-        item.el.classList.remove('is-locking');
-        item.el.classList.add('is-destroying');
-        item.el.style.transform = `translate(${item.targetX.toFixed(1)}px, ${item.targetY.toFixed(1)}px) scale(1.08) rotate(${item.rotOffset.toFixed(1)}deg)`;
-        spawnShards(item.targetX, item.targetY);
+        if (!item.destroyed) item.el.classList.add('is-locking');
       });
     }
 
-    if (destroyed) {
-      const dRatio = Math.max(0, Math.min(1, (elapsed - destroyAtMs) / (endAtMs - destroyAtMs)));
-      const sec = (elapsed - destroyAtMs) / 1000;
+    if (shards.length > 0) {
       shards.forEach((sh) => {
+        const age = Math.max(0, elapsed - sh.bornAtMs);
+        const dRatio = Math.max(0, Math.min(1, age / shardLifeMs));
+        const sec = age / 1000;
         const px = sh.x + sh.vx * sec;
         const py = sh.y + sh.vy * sec + 260 * sec * sec;
         const rot = sh.rot + sh.vRot * sec;

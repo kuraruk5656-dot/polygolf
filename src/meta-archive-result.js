@@ -925,6 +925,7 @@ export function openCodexScreen(profileOverride = null) {
  */
 function buildProfileDifficultyPanelHtml(profile, diffCap) {
   const st = profile?.stats || {};
+  const runsMap = st.runsByDifficulty || {};
   const clearedMap = st.clearedByDifficulty || {};
   const curStreakMap = st.currentStreakByDifficulty || {};
   const maxStreakMap = st.maxStreakByDifficulty || {};
@@ -935,13 +936,19 @@ function buildProfileDifficultyPanelHtml(profile, diffCap) {
     .map((cfg) => {
       const key = String(cfg.difficulty);
       const count = Math.max(0, Math.floor(Number(clearedMap[key]) || 0));
+      const runs = Math.max(count, Math.floor(Number(runsMap[key]) || 0));
+      const rateText = runs > 0
+        ? `${Math.min(100, (count / runs) * 100).toFixed(1)}%`
+        : '0.0%';
       const curStreak = Math.max(0, Math.floor(Number(curStreakMap[key]) || 0));
       const maxStreak = Math.max(curStreak, Math.floor(Number(maxStreakMap[key]) || 0));
       return {
         difficulty: cfg.difficulty,
         code: cfg.code || `SEC-${key.padStart(2, '0')}`,
         envRuleName: cfg.envRuleName || '',
+        runs,
         count,
+        rateText,
         curStreak,
         maxStreak,
         isLocked: cfg.difficulty > diffCap,
@@ -972,7 +979,7 @@ function buildProfileDifficultyPanelHtml(profile, diffCap) {
       r.count === 0 ? 'is-zero' : '',
       isPeak ? 'is-peak' : '',
     ].filter(Boolean).join(' ');
-    const titleText = `${r.code}（${r.envRuleName}）: クリア ${r.count}回 / 連続 ${r.curStreak}回 / 最高連続 ${r.maxStreak}回`;
+    const titleText = `${r.code}（${r.envRuleName}）: クリア ${r.count}/${r.runs}回 (${r.rateText}) / 連続 ${r.curStreak}回 / 最高連続 ${r.maxStreak}回`;
     return `
       <div class="${colClasses}" title="${titleText}">
         <div class="profile-diff-count ${r.count === 0 ? 'is-zero' : ''}">${r.count}</div>
@@ -981,6 +988,9 @@ function buildProfileDifficultyPanelHtml(profile, diffCap) {
         </div>
         <div class="profile-diff-code">${r.code}</div>
         <div class="profile-diff-streaks">
+          <div class="profile-diff-streak-row ${r.runs > 0 ? 'is-rate' : ''}">
+            <span>クリア率</span><strong>${r.rateText}</strong>
+          </div>
           <div class="profile-diff-streak-row ${r.curStreak > 0 ? 'is-active' : ''}">
             <span>連続</span><strong>${r.curStreak}</strong>
           </div>
