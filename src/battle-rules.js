@@ -48,6 +48,7 @@ let ruleHooks = {
   refreshAllHandCardVisuals: () => {},
   updateCardPositions: () => {},
   spawnLinkParticles: () => {},
+  spawnEnergyRecoveryParticles: () => {},
   playLinkSound: () => {},
   playDestroySound: () => {},
   animateCardDestroy: () => {},
@@ -126,6 +127,124 @@ export function countStatusCardsInBattle() {
     }
   }
   return count;
+}
+
+/**
+ * HPを持つ敵に対するゴール時のダメージを算出する（ボス戦・将来のHP持ち敵共通）。
+ * - 基礎ダメージ: 1
+ * - 同ターン連続ゴールコンボ補正: goalsCount >= 2 のとき (goalsCount - 1) × comboDamageBonus
+ * - スキル24『チェインサージ』補正: goalsCount >= 2 かつ所持時 +1（重複不可・上限+1）
+ * @param {number} goalsCount このゴールを含めた同ターンのゴール回数（1始まり）
+ * @param {{ comboDamageBonus?: number }} [options]
+ * @returns {{ damage: number, baseDamage: number, comboBonus: number, chainSurgeBonus: number }}
+ */
+export function calculateGoalEnemyDamage(goalsCount, { comboDamageBonus = LAST_NODE_STAGE.comboDamageBonus } = {}) {
+  const safeGoals = max(1, M.floor(Number(goalsCount) || 1));
+  const safeComboUnit = max(0, Number(comboDamageBonus) || 0);
+  const baseDamage = 1;
+  const comboBonus = safeGoals >= 2 ? (safeGoals - 1) * safeComboUnit : 0;
+  const chainSurgeBonus = safeGoals >= 2 && getSkillCount(24) > 0 ? 1 : 0;
+  return {
+    damage: baseDamage + comboBonus + chainSurgeBonus,
+    baseDamage,
+    comboBonus,
+    chainSurgeBonus,
+  };
+}
+
+/**
+ * スキル61『マルチタスク』用に、移動したパネル固有ID（配列）を記録する。
+ * - 転送（ID 60 / type:'teleport'）による移動は除外する。
+ * - 頂点集合に変化がない移動（0マス移動・対称不変移動）は除外する。
+ * @param {string|number|null|undefined} panelUid 盤面上のパネル固有ID（pairId 等）
+ * @param {object|null} moveCardData 使用したカードデータ
+ * @param {{ vertexSetChanged?: boolean }} [options]
+ * @returns {boolean} 新規に追加された場合 true
+ */
+export function recordMovedPanelForMultitask(panelUid, moveCardData, { vertexSetChanged = true } = {}) {
+  if (panelUid === undefined || panelUid === null || panelUid === '') return false;
+  if (!vertexSetChanged) return false;
+  if (moveCardData?.id === CARD_ID_TELEPORT || moveCardData?.type === 'teleport') return false;
+  if (!Array.isArray(gameState.movedPanelUidsThisTurn)) {
+    gameState.movedPanelUidsThisTurn = [];
+  }
+  const uidStr = String(panelUid);
+  if (gameState.movedPanelUidsThisTurn.includes(uidStr)) return false;
+  gameState.movedPanelUidsThisTurn.push(uidStr);
+  return true;
+}
+
+/**
+ * スキル61『マルチタスク』の発動判定・効果適用（1ターンに1回）。
+ * クリア確定時は ach_31（「手札ゼロからの逆転」）判定を汚染しないよう skipTrigger=true でスキップする。
+ * @param {string[]} [logs=[]]
+ * @param {{ skipTrigger?: boolean }} [options]
+ * @returns {boolean} 発動した場合 true
+ */
+export function checkMultitaskTrigger(logs = [], { skipTrigger = false } = {}) {
+  if (gameState.isTutorialMode || skipTrigger) return false;
+  if (gameState.multitaskTriggeredThisTurn) return false;
+  if (getSkillCount(61) <= 0) return false;
+  const movedList = Array.isArray(gameState.movedPanelUidsThisTurn)
+    ? gameState.movedPanelUidsThisTurn
+    : [];
+  if (movedList.length < 3) return false;
+
+  gameState.multitaskTriggeredThisTurn = true;
+  const drawn = ruleHooks.drawCard(logs);
+  gameState.currentEnergy += 1;
+  ruleHooks.updateEnergyUI();
+  ruleHooks.refreshAllHandCardVisuals();
+  ruleHooks.updateCardPositions();
+  ruleHooks.flashSkillHUD(61);
+  ruleHooks.spawnEnergyRecoveryParticles({ skillId: 61, amount: 1 });
+  logs.push(drawn ? '【マルチタスク】ドロー1・エナジー+1' : '【マルチタスク】ドロー0(山札切れ/手札上限)・エナジー+1');
+  return true;
+}
+
+/**
+ * スキル62『エナジーハーベスト』の発動処理（ゴールごと回数制限なし、重複乗算なし上限+1）。
+ * 「転送」（ID 60）による偶然ゴールでも発動する。
+ * @param {string[]} [logs=[]]
+ * @returns {number} 加算エナジー量（0 または 1）
+ */
+export function triggerEnergyHarvestOnGoal(logs = [], worldPos = null) {
+  if (gameState.isTutorialMode || getSkillCount(62) <= 0) return 0;
+  gameState.currentEnergy += 1;
+  ruleHooks.updateEnergyUI();
+  ruleHooks.flashSkillHUD(62);
+  ruleHooks.spawnEnergyRecoveryParticles({ worldPos, amount: 1 });
+  logs.push('【エナジーハーベスト】エナジー+1');
+  return 1;
+}
+
+/**
+ * 実績 ach_53「コンボマスター」用に、敵HPを持つ戦闘でのコンボボーナス発生をステージ内一時カウンターへ記録する。
+ * 通常ノード・ハードノードおよび SIM-00（難易度0）は対象外。
+ * @param {{ isEnemyHpBattle?: boolean, goalsCount?: number }} [params]
+ * @returns {number} 加算件数（0 または 1）
+ */
+export function recordComboBonusInBattle({ isEnemyHpBattle = false, goalsCount = 0 } = {}) {
+  if (gameState.isTutorialMode) return 0;
+  if (Number(gameState.runDifficulty ?? 1) < 1) return 0;
+  if (!isEnemyHpBattle) return 0;
+  if (Number(goalsCount) < 2) return 0;
+  gameState.comboBonusesInBattle = (gameState.comboBonusesInBattle || 0) + 1;
+  return 1;
+}
+
+/**
+ * ステージ終了確定時に comboBonusesInBattle を runTotalComboBonuses へ1回だけ転記しリセットする（二重加算防止）。
+ * @returns {number} 転記した件数
+ */
+export function commitBattleComboBonusesToRun() {
+  const delta = Math.max(0, Math.floor(Number(gameState.comboBonusesInBattle) || 0));
+  gameState.comboBonusesInBattle = 0;
+  if (delta <= 0 || gameState.isTutorialMode || Number(gameState.runDifficulty ?? 1) < 1) {
+    return 0;
+  }
+  gameState.runTotalComboBonuses = (gameState.runTotalComboBonuses || 0) + delta;
+  return delta;
 }
 
 /**
@@ -452,6 +571,8 @@ export function resetTurnSkillFlags() {
   gameState.usedMirrorDrawThisTurn = false;
   gameState.usedTrinityThisTurn = false;
   gameState.usedBackupPowerInStage = false;
+  gameState.movedPanelUidsThisTurn = [];
+  gameState.multitaskTriggeredThisTurn = false;
   gameState.goalsThisTurn = 0;
   gameState.rotateUsesThisTurn = 0;
   gameState.reflectUsesThisTurn = 0;
@@ -486,6 +607,7 @@ export function resetStageSkillFlags(options = {}) {
   gameState.otherUsesInBattle = 0;
   gameState.destroyInBattle = 0;
   gameState.statusDrawnInBattle = 0;
+  gameState.comboBonusesInBattle = 0;
   gameState.clearedWithEmptyHandInStage = false;
 }
 
@@ -516,6 +638,9 @@ export function syncSkillStatSideEffects(id, isGain) {
         ? gameState.currentEnergy + mod.energy
         : min(gameState.currentEnergy, getEffectiveMaxEnergy());
       ruleHooks.updateEnergyUI();
+      if (isGain && mod.energy > 0 && gameState.currentPhase !== PHASE.TITLE && !gameState.isTutorialMode) {
+        ruleHooks.spawnEnergyRecoveryParticles({ skillId: id, amount: mod.energy });
+      }
     }
     if (mod.turn && gameState.currentPhase !== PHASE.TITLE && !gameState.isTutorialMode) {
       ruleHooks.updateTurnUI();
@@ -688,7 +813,7 @@ export function getStageRuleProgressInfo(ruleOrId) {
   const turn = max(1, Number(gameState.currentTurn) || 1);
 
   if (id === 'rule_01' || id === 'rule_02') {
-    const threshold = id === 'rule_02' ? 3 : 4;
+    const threshold = id === 'rule_02' ? 4 : 5;
     if ((gameState.bossGoalsThisTurn || 0) > 0) {
       return { text: `(0/${threshold})`, isActive: false };
     }
@@ -734,7 +859,7 @@ export function getStageRuleProgressInfo(ruleOrId) {
   }
 
   if (id === 'rule_18' || id === 'rule_19') {
-    const interval = id === 'rule_19' ? 1 : 2;
+    const interval = 2;
     const rawCd = Number(gameState.bossSpawnCountdown);
     const cd = Number.isFinite(rawCd) ? max(0, rawCd) : interval;
     const elapsed = max(0, min(interval, interval - cd));
@@ -778,11 +903,9 @@ export function getCurrentStageData() {
     const initialShapes = (bossEntry.initialStageIds || []).flatMap((pid) => getStageById(pid)?.shapes || []);
     const spawnPoolShapes = (bossEntry.spawnPoolStageIds || []).flatMap((pid) => getStageById(pid)?.shapes || []);
     const hpBonus = (hasActiveStageRule('rule_31') ? 2 : 0) + (hasActiveStageRule('rule_32') ? 4 : 0);
-    const spawnIntervalTurns = hasActiveStageRule('rule_19')
-      ? 1
-      : hasActiveStageRule('rule_18')
-        ? 2
-        : (LAST_NODE_STAGE.spawnIntervalTurns ?? 3);
+    const spawnIntervalTurns = hasActiveStageRule('rule_19') || hasActiveStageRule('rule_18')
+      ? 2
+      : (LAST_NODE_STAGE.spawnIntervalTurns ?? 3);
     const bossBaseHp = diffCfg.bossBaseHp ?? 7;
     return {
       ...LAST_NODE_STAGE,
@@ -1012,6 +1135,7 @@ export function onCardDestroyed(cardData) {
     if (!gameState.isTutorialMode) {
       gameState.currentEnergy += gain;
       ruleHooks.updateEnergyUI();
+      ruleHooks.spawnEnergyRecoveryParticles({ skillId: 51, amount: gain });
     }
     ruleHooks.flashSkillHUD(51);
     logs.push(`【サルベージ】エナジー+${gain}`);
@@ -1033,6 +1157,7 @@ export function checkBackupPowerTrigger(logs = []) {
     ruleHooks.refreshAllHandCardVisuals();
     ruleHooks.updateCardPositions();
     ruleHooks.flashSkillHUD(41);
+    ruleHooks.spawnEnergyRecoveryParticles({ skillId: 41, amount: 2 });
     logs.push(`【バックアップパワー】${drawn}枚ドロー＆エナジー+2`);
     gameState.isTriggeringBackupPower = false;
     return true;
@@ -1158,6 +1283,7 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
       if (!gameState.isTutorialMode) {
         gameState.currentEnergy += gain;
         ruleHooks.updateEnergyUI();
+        ruleHooks.spawnEnergyRecoveryParticles({ skillId: 39, amount: gain });
       }
       ruleHooks.flashSkillHUD(39);
       extraLogs.push(`【ミラーチャージ】エナジー+${gain}`);
@@ -1685,9 +1811,9 @@ export function evaluateTurnEndRules(options = {}) {
     } else {
       gameState.bossNoGoalStreak = (gameState.bossNoGoalStreak || 0) + 1;
       const regenThreshold = hasActiveStageRule('rule_02')
-        ? 3
+        ? 4
         : hasActiveStageRule('rule_01')
-          ? 4
+          ? 5
           : 0;
       if (
         regenThreshold > 0 &&
@@ -1717,6 +1843,31 @@ export function evaluateTurnEndRules(options = {}) {
     turnEndLogs.push('【過電流】山札に「ショート」を3枚混入');
   }
   return { isGameOver: false, turnEndLogs };
+}
+
+/**
+ * 盤面満杯（3枚）かつ定期追加カウント0到達時の急速展開α（rule_18）/ β（rule_19）処理
+ * - rule_19（急速展開β）：ダメージは与えず、「熱暴走」（ID 104）を temporary: true で山札のランダム位置へ1枚混入
+ * - rule_18（急速展開α）：プレイヤーへ1ダメージ（再起動契約の無効中・チュートリアル中は除く）
+ * - いずれも bossSpawnCountdown を定期追加間隔（2ターン）へリセットする
+ */
+export function applyBossFullBoardSpawnPenalty(turnEndLogs = []) {
+  if (hasActiveStageRule('rule_19')) {
+    const inserted = !gameState.isTutorialMode ? injectTempCardsIntoDrawPile([104]) : [];
+    gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 2;
+    if (!gameState.isTutorialMode) {
+      turnEndLogs.push('【急速展開β】盤面満杯により山札に「熱暴走」を1枚混入');
+    }
+    return { handled: true, ruleId: 'rule_19', injectedCards: inserted, damaged: false };
+  }
+  if (hasActiveStageRule('rule_18')) {
+    const damaged = !gameState.isTutorialMode && !gameState.rebootDamageImmuneUntilNextTurn;
+    if (damaged) ruleHooks.damageHP(1);
+    gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 2;
+    turnEndLogs.push('【急速展開α】盤面満杯により1ダメージ！');
+    return { handled: true, ruleId: 'rule_18', injectedCards: [], damaged };
+  }
+  return { handled: false, ruleId: null, injectedCards: [], damaged: false };
 }
 
 export function calculateStageClearRewards() {

@@ -52,6 +52,7 @@ import {
   updateTurnUI,
   updateCreditsUI,
   animateCreditsCountUp,
+  spawnFloatingCreditText,
   flashSkillHUD,
   updateSkillHUD,
   updateDeckUI,
@@ -171,6 +172,7 @@ import {
 import {
   hypot2D,
   getPanelVertices,
+  areVertexSetsEqual,
   clampMeshToGrid,
   snapRotation,
   strictSnap,
@@ -223,6 +225,7 @@ import {
   processTurnStartStatusCards,
   evaluateSpecialFloorTurnEndPenalties,
   evaluateTurnEndRules,
+  applyBossFullBoardSpawnPenalty,
   tryTriggerRebootContract,
   getDataErosionReplacementCandidates,
   getSpecialFloorConfigsForRules,
@@ -239,6 +242,12 @@ import {
   getEffectiveCost,
   getCardPlayCostSnapshot,
   updateTrickRecord,
+  calculateGoalEnemyDamage,
+  recordMovedPanelForMultitask,
+  checkMultitaskTrigger,
+  triggerEnergyHarvestOnGoal,
+  recordComboBonusInBattle,
+  commitBattleComboBonusesToRun,
   recordGoalTrickAchievements,
   recordStageClearAchievements,
   canSpawnSupplyCapsuleOnGoal,
@@ -289,6 +298,8 @@ import {
   spawnDrawFromDeckEffect,
   spawnRewardCardToDeckOrbEffect,
   spawnLinkParticles,
+  spawnEnergyGainBurst,
+  spawnEnergyRecoveryParticles,
   spawnTeleportRings,
   pivot,
   clearBoardMeshes,
@@ -443,6 +454,7 @@ function persistCurrentRunSnapshot(locationOverride = null) {
  */
 function finalizeRunAndRecordResult(isVictory) {
   if (gameState.isTutorialMode) return null;
+  commitBattleComboBonusesToRun();
   const difficulty = gameState.runDifficulty ?? 1;
   const totalFloors = gameState.runTotalFloors || mapCore.totalFloors || 12;
   const history = Array.isArray(gameState.runPlayHistory) ? gameState.runPlayHistory : [];
@@ -522,6 +534,7 @@ function finalizeRunAndRecordResult(isVictory) {
       : [],
     cumulative: {
       totalGoals: gameState.runTotalGoals || 0,
+      totalComboBonuses: gameState.runTotalComboBonuses || 0,
       totalMoveCards: gameState.runTotalMoveCards || 0,
       totalHpHealed: gameState.runTotalHpHealed || 0,
       totalDamageTaken: gameState.runTotalDamageTaken || 0,
@@ -1045,6 +1058,21 @@ function clearStageTimers(options = {}) {
       gameState.animations = gameState.animations.filter(a => Boolean(a?.isClearEffect));
     } else {
       gameState.animations.length = 0;
+      const stalledDrawCards = (gameState.handCards || []).filter(c => {
+        const u = c?.userData;
+        return Boolean(u && u.isDrawing && !u.isErosionPending);
+      });
+      if (stalledDrawCards.length > 0) {
+        updateCardPositions();
+        stalledDrawCards.forEach(c => {
+          const u = c.userData;
+          u.isDrawing = false;
+          c.visible = true;
+          c.scale.set(1, 1, 1);
+          if (u.basePos) c.position.copy(u.basePos);
+          c.rotation.set(0, 0, 0);
+        });
+      }
     }
   }
   clearAllTempEffects({ preserveClearEffects });
@@ -1142,6 +1170,7 @@ function showStageClear() {
   }
   const { earnedCredits, clearHealData, bonusLogs, isHardNode } = calculateStageClearRewards();
   if (!gameState.isTutorialMode) {
+    commitBattleComboBonusesToRun();
     const stageData = getCurrentStageData();
     const stageMaxTurns = getEffectiveMaxTurns(stageData?.maxTurns);
     // 一時状態異常カード除去前・クリア後回復前に勝利確定実績を一括記録
@@ -1293,7 +1322,7 @@ function showStageClear() {
           getDesc: () => getSkillCount(58) ? `残り${remTurns}ターンボーナスでHP回復（最大HP超過分×20のクレジット獲得）` : `残り${remTurns}ターンボーナスでHPを回復する`,
           color: '#00ff88',
           claimed: false,
-          action: markClaimed => {
+          action: (markClaimed, rowEl) => {
             const currentTotalHeal = getCurrentPlannedHeal();
             const missingHP = max(0, gameState.maxHP - gameState.currentHP);
             const overflowHeal = max(0, currentTotalHeal - missingHP);
@@ -1304,6 +1333,7 @@ function showStageClear() {
               gameState.playerCredits += bonusCredit;
               playCreditCountUpSound();
               animateCreditsCountUp(startCredits, gameState.playerCredits, 1000);
+              spawnFloatingCreditText(bonusCredit, rowEl);
               flashSkillHUD(58);
             }
             markClaimed();
@@ -1317,11 +1347,12 @@ function showStageClear() {
           desc: 'クリックしてクレジットを受け取る',
           color: '#ffd166',
           claimed: false,
-          action: markClaimed => {
+          action: (markClaimed, rowEl) => {
             const startCredits = gameState.playerCredits;
             gameState.playerCredits += earnedCredits;
             playCreditCountUpSound();
             animateCreditsCountUp(startCredits, gameState.playerCredits, 1000);
+            spawnFloatingCreditText(earnedCredits, rowEl);
             markClaimed();
           }
         });
@@ -2440,6 +2471,7 @@ function startNewRunFromBriefing(config) {
   gameState.runTrickRecords = {};
   // 累計系実績トラッカー（ラン単位で保持し、終了時に profileSave へ一括転記）
   gameState.runTotalGoals = 0;
+  gameState.runTotalComboBonuses = 0;
   gameState.runTotalMoveCards = 0;
   gameState.runTotalHpHealed = 0;
   gameState.runTotalDamageTaken = 0;
@@ -2933,7 +2965,9 @@ $('mulligan-btn').onclick = () => {
     gameState.energySpentThisTurn = 0;
     gameState.rule12TriggeredThisTurn = false;
     if (getSkillCount(60) && gameState.currentHP === 1) {
-      gameState.currentEnergy += 2 * getSkillCount(60);
+      const gain = 2 * getSkillCount(60);
+      gameState.currentEnergy += gain;
+      spawnEnergyRecoveryParticles({ skillId: 60, amount: gain });
     }
     updateEnergyUI();
     const startLogs = [];
@@ -3266,6 +3300,9 @@ function loadStage(stageIdx, isRetry = false, options = {}) {
   }
   gameState.lastRenderedEnergy = null;
   updateEnergyUI();
+  if (getSkillCount(60) && gameState.currentHP === 1) {
+    spawnEnergyRecoveryParticles({ skillId: 60, amount: 2 * getSkillCount(60) });
+  }
   gameState.undoStack = [];
   updateUndoUI();
   updateMulliganUI();
@@ -4049,12 +4086,13 @@ $('undo-btn').onclick = () => {
   checkAutoEndOrUrgentPass('１手前の状態に戻しました');
 };
 
-function processHoleIn(usedCardData = null, onAllVanished = null) {
+function processHoleIn(usedCardData = null, onAllVanished = null, goalLogs = null) {
   let newHoleIn = false,
   allCleared = true,
   remainingCount = 0,
   healedByCard = 0,
-  bossDamageDealt = 0;
+  bossDamageDealt = 0,
+  bossChainSurgeBonus = 0;
   const matchedPairs = [];
   gameState.panelMeshes.forEach(pMesh => {
     if (!pMesh.visible) return;
@@ -4078,7 +4116,15 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
       if (gameState.isBossStage) {
         gameState.bossGoalsThisTurn++;
         gameState.bossNoGoalStreak = 0;
-        const dmg = 1 + (gameState.bossGoalsThisTurn - 1);
+        const { damage: dmg, chainSurgeBonus } = calculateGoalEnemyDamage(
+          gameState.bossGoalsThisTurn,
+          { comboDamageBonus: getCurrentStageData()?.comboDamageBonus ?? LAST_NODE_STAGE.comboDamageBonus }
+        );
+        recordComboBonusInBattle({ isEnemyHpBattle: true, goalsCount: gameState.bossGoalsThisTurn });
+        if (chainSurgeBonus > 0) {
+          bossChainSurgeBonus += chainSurgeBonus;
+          flashSkillHUD(24);
+        }
         const rawHpAfter = max(0, gameState.bossCurrentHP - dmg);
         gameState.bossCurrentHP = debugBossInvincible ? max(1, rawHpAfter) : rawHpAfter;
         bossDamageDealt += dmg;
@@ -4098,6 +4144,15 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
           isFinishingBlow: false,
         });
       }
+      const holeVerts = getPanelVertices(matchedHole);
+      const goalCenterWorld = holeVerts.length > 0
+        ? new THREE.Vector3(
+            holeVerts.reduce((sum, v) => sum + v.x, 0) / holeVerts.length,
+            0.35,
+            holeVerts.reduce((sum, v) => sum + v.z, 0) / holeVerts.length
+          )
+        : (pMesh.position?.clone?.() || null);
+      triggerEnergyHarvestOnGoal(goalLogs || [], goalCenterWorld);
     } else {
       allCleared = false;
       remainingCount++;
@@ -4176,13 +4231,20 @@ function processHoleIn(usedCardData = null, onAllVanished = null) {
     allCleared,
     remainingCount,
     healedByCard,
-    bossDamageDealt
+    bossDamageDealt,
+    bossChainSurgeBonus
   };
 }
 
 // --- カード使用・対象選択・確定ロジック ---
-function onCardActionCompleted(usedCardData = null, extraLogs = [], movedPanel = null) {
+function onCardActionCompleted(usedCardData = null, extraLogs = [], movedPanel = null, moveMeta = null) {
   const logs = [...extraLogs];
+  if (movedPanel && !gameState.isTutorialMode && moveMeta) {
+    // ゴール消滅・activePanels削除前に、移動したパネル固有IDを『マルチタスク』判定用に記録する
+    recordMovedPanelForMultitask(moveMeta.panelUid, usedCardData, {
+      vertexSetChanged: moveMeta.vertexSetChanged,
+    });
+  }
   if (movedPanel && !gameState.isTutorialMode) {
     const capsuleResults = collectOverlappingSupplyCapsules(movedPanel, logs);
     capsuleResults.forEach(cr => playSupplyCapsuleConsumeEffect(cr));
@@ -4216,7 +4278,7 @@ function onCardActionCompleted(usedCardData = null, extraLogs = [], movedPanel =
       }
       triggerClearWithWait();
     }
-  });
+  }, logs);
   if (res.healedByCard > 0) logs.push(`【回復】HP+${res.healedByCard}`);
   if (usedCardData?.hasLink) {
     const linkedRes = triggerLinkEffect(logs);
@@ -4228,6 +4290,8 @@ function onCardActionCompleted(usedCardData = null, extraLogs = [], movedPanel =
     logs.push(drawn ? '【補充】1枚ドロー' : '【補充】山札切れ/手札上限');
   }
   if (!res.allCleared) {
+    // クリア確定時は ach_31（「手札ゼロからの逆転」）判定を汚染しないため発動をスキップ
+    checkMultitaskTrigger(logs, { skipTrigger: false });
     triggerRampageEffect(usedCardData, logs);
     applyPostCardPlayStageRules(logs);
   }
@@ -4255,7 +4319,8 @@ function onCardActionCompleted(usedCardData = null, extraLogs = [], movedPanel =
     if (res.newHoleIn) {
       if (gameState.isBossStage && res.bossDamageDealt > 0) {
         const comboNote = gameState.bossGoalsThisTurn >= 2 ? `（同ターン${gameState.bossGoalsThisTurn}枚目コンボ！）` : '';
-        prefix = `ナイスイン！ボスに${res.bossDamageDealt}ダメージ！${comboNote}`;
+        const surgeNote = res.bossChainSurgeBonus > 0 ? `【チェインサージ+${res.bossChainSurgeBonus}】` : '';
+        prefix = `ナイスイン！ボスに${res.bossDamageDealt}ダメージ！${comboNote}${surgeNote}`;
       } else {
         prefix = `ナイスイン！（残り${res.remainingCount}個）`;
       }
@@ -4298,6 +4363,7 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
     if (!gameState.isTutorialMode) {
       gameState.currentEnergy += 1;
       updateEnergyUI();
+      spawnEnergyRecoveryParticles({ startPos: usedCard?.position, amount: 1 });
     }
     logs.push('エナジーを1増やしました');
   } else if (id === 56) {
@@ -4363,6 +4429,7 @@ function executeSpecialOrStatusCard(usedCard, targetPanel = null, ctxOverride = 
     if (!gameState.isTutorialMode) {
       gameState.currentEnergy += 2;
       updateEnergyUI();
+      spawnEnergyRecoveryParticles({ startPos: usedCard?.position, amount: 2 });
     }
     logs.push('エナジーを2増やしました');
   } else if (id === 66) {
@@ -4599,6 +4666,7 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
         if (!gameState.isTutorialMode) {
           gameState.currentEnergy += 2;
           updateEnergyUI();
+          spawnEnergyRecoveryParticles({ startPos: usedCard?.position, amount: 2 });
         }
         logs.push(`「${destroyedData['カード名']}」を破壊し、エナジー+2`);
       }
@@ -4687,7 +4755,10 @@ function finalizeSpecialOrStatusExecution(usedCard, u, ctx = {}) {
           strictSnap(tp);
           spawnTeleportRings(endPos, 0x2ee59d, 'arrive');
           logs.push('図形をランダムに転送しました');
-          animateShake(tp, () => onCardActionCompleted(cardSnapshot, logs, tp));
+          animateShake(tp, () => onCardActionCompleted(cardSnapshot, logs, tp, {
+            panelUid: tp.userData?.pairId ?? tp.userData?.id ?? tp.uuid,
+            vertexSetChanged: true,
+          }));
         }
       });
     } else {
@@ -5180,6 +5251,7 @@ $('confirm-btn').onclick = () => {
     axisType: u.axisType,
   });
   finishCardDiscardAndRefresh(usedCard, usedCardSnapshot);
+  const beforeMoveVerts = getPanelVertices(targetPanel).map(v => ({ x: v.x, z: v.z }));
   const startPanelMove = () => {
     startMoveBassSound();
     gameState.animations.push({
@@ -5200,7 +5272,12 @@ $('confirm-btn').onclick = () => {
         targetPanel.quaternion.copy(endQuat);
         if (typeof endScale !== 'undefined' && endScale) targetPanel.scale.copy(endScale);
         strictSnap(targetPanel);
-        animateShake(targetPanel, () => onCardActionCompleted(usedCardSnapshot, skillLogs, targetPanel));
+        const afterMoveVerts = getPanelVertices(targetPanel).map(v => ({ x: v.x, z: v.z }));
+        const moveMeta = {
+          panelUid: targetPanel.userData?.pairId ?? targetPanel.userData?.id ?? targetPanel.uuid,
+          vertexSetChanged: !areVertexSetsEqual(beforeMoveVerts, afterMoveVerts),
+        };
+        animateShake(targetPanel, () => onCardActionCompleted(usedCardSnapshot, skillLogs, targetPanel, moveMeta));
       }
     });
   };
@@ -5285,75 +5362,6 @@ function executeNextTurn(initialLogs = []) {
   gameState.undoStack = [];
   updateUndoUI();
   const newTurn = currentTurn + 1;
-  gameState.currentTurn = newTurn;
-  updateTurnUI();
-  updateMulliganUI();
-  gameState.bossGoalsThisTurn = 0;
-  processObstacleWarpOnTurnEnd(turnEndLogs);
-  let bossFullRebootTriggered = false;
-  let bossFullPurgeCards = [];
-  if (gameState.isBossStage) {
-    if (gameState.bossSpawnCountdown > 0) gameState.bossSpawnCountdown--;
-    if (gameState.bossSpawnCountdown <= 0) {
-      const visiblePairs = gameState.panelMeshes.filter(p => p.visible).length;
-      const spawnedPeriodic = visiblePairs < 3 ? spawnBossPanelAndHolePair() : null;
-      if (spawnedPeriodic) {
-        gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
-        (viewHooks?.playBossSpawnEffect || playBossSpawnEffect)(spawnedPeriodic.positions);
-        turnEndLogs.push('新たなパネルとホールが出現！');
-      } else if (visiblePairs >= 3 && (hasActiveStageRule('rule_18') || hasActiveStageRule('rule_19'))) {
-        if (!gameState.isTutorialMode && !gameState.rebootDamageImmuneUntilNextTurn) damageHP(1);
-        gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || (hasActiveStageRule('rule_19') ? 1 : 2);
-        const ruleName = hasActiveStageRule('rule_19') ? '急速展開+' : '急速展開';
-        turnEndLogs.push(`【${ruleName}】盤面満杯により1ダメージ！`);
-        if (gameState.currentHP <= 0 && !gameState.isTutorialMode) {
-          const candidatePurge = captureRebootPurgeCards();
-          if (tryTriggerRebootContract(turnEndLogs)) {
-            bossFullRebootTriggered = true;
-            bossFullPurgeCards = candidatePurge;
-          } else {
-            if (turnEndLogs.length > 0) showMessage(turnEndLogs.join(' / '), true);
-            showGameOver({ reason: 'HP 0（作戦失敗）' });
-            return;
-          }
-        }
-      } else {
-        gameState.bossSpawnCountdown = 0;
-      }
-    }
-  }
-  applyTurnStartStageRules(newTurn, turnEndLogs);
-  updateBossHUD();
-  let carry = 0;
-  if (!gameState.isTutorialMode && getSkillCount(40) && gameState.currentEnergy > 0) {
-    carry = min(3, gameState.currentEnergy);
-    flashSkillHUD(40);
-  }
-  resetTurnSkillFlags();
-  gameState.currentEnergy = getEffectiveMaxEnergy() + carry;
-  if (carry > 0) turnEndLogs.push(`【バッテリーブースト】エナジー+${carry}持ち越し`);
-  if (!gameState.isTutorialMode && getSkillCount(23) && newTurn % 3 === 0) {
-    const gain = getSkillCount(23);
-    gameState.currentEnergy += gain;
-    flashSkillHUD(23);
-    turnEndLogs.push(`【リアクターブースト】エナジー+${gain}`);
-  }
-  if (!gameState.isTutorialMode && getSkillCount(60) && gameState.currentHP === 1) {
-    const gain = 2 * getSkillCount(60);
-    gameState.currentEnergy += gain;
-    flashSkillHUD(60);
-    turnEndLogs.push(`【デッドライン】エナジー+${gain}`);
-  }
-  updateEnergyUI(true);
-  const statusLogs = processTurnStartStatusCards();
-  if (statusLogs.length > 0) turnEndLogs.push(...statusLogs);
-  const drawCount = getTurnStartDrawCount(newTurn, turnEndLogs);
-  for (let i = 0; i < drawCount; i++) {
-    drawCard(turnEndLogs);
-  }
-  refreshAllHandCardVisuals();
-  updateCardPositions();
-  checkBackupPowerTrigger(turnEndLogs);
   const finalizeNextTurn = () => {
     if (checkDeckOutDefeat()) return;
     $('pass-btn').disabled = false;
@@ -5368,17 +5376,101 @@ function executeNextTurn(initialLogs = []) {
     const prefix = turnEndLogs.length ? `${turnEndLogs.join(' / ')} / ` : '';
     checkAutoEndOrUrgentPass(`${prefix}次のターンです`);
   };
-  const hasNewReboot = ruleLogs.some(l => l.includes('【再起動契約】')) || bossFullRebootTriggered;
-  if (hasNewReboot) {
+  const continueFromTurnStart = () => {
+    applyTurnStartStageRules(newTurn, turnEndLogs);
+    updateBossHUD();
+    let carry = 0;
+    if (!gameState.isTutorialMode && getSkillCount(40) && gameState.currentEnergy > 0) {
+      carry = min(3, gameState.currentEnergy);
+      flashSkillHUD(40);
+    }
+    resetTurnSkillFlags();
+    gameState.currentEnergy = getEffectiveMaxEnergy() + carry;
+    if (carry > 0) {
+      turnEndLogs.push(`【バッテリーブースト】エナジー+${carry}持ち越し`);
+      spawnEnergyRecoveryParticles({ skillId: 40, amount: carry });
+    }
+    if (!gameState.isTutorialMode && getSkillCount(23) && newTurn % 3 === 0) {
+      const gain = getSkillCount(23);
+      gameState.currentEnergy += gain;
+      flashSkillHUD(23);
+      spawnEnergyRecoveryParticles({ skillId: 23, amount: gain });
+      turnEndLogs.push(`【リアクターブースト】エナジー+${gain}`);
+    }
+    if (!gameState.isTutorialMode && getSkillCount(60) && gameState.currentHP === 1) {
+      const gain = 2 * getSkillCount(60);
+      gameState.currentEnergy += gain;
+      flashSkillHUD(60);
+      spawnEnergyRecoveryParticles({ skillId: 60, amount: gain });
+      turnEndLogs.push(`【デッドライン】エナジー+${gain}`);
+    }
+    updateEnergyUI(true);
+    const statusLogs = processTurnStartStatusCards();
+    if (statusLogs.length > 0) turnEndLogs.push(...statusLogs);
+    const drawCount = getTurnStartDrawCount(newTurn, turnEndLogs);
+    for (let i = 0; i < drawCount; i++) {
+      drawCard(turnEndLogs);
+    }
+    refreshAllHandCardVisuals();
+    updateCardPositions();
+    checkBackupPowerTrigger(turnEndLogs);
+    finalizeNextTurn();
+  };
+  const continueFromBossSpawn = () => {
+    gameState.currentTurn = newTurn;
+    updateTurnUI();
+    updateMulliganUI();
+    gameState.bossGoalsThisTurn = 0;
+    processObstacleWarpOnTurnEnd(turnEndLogs);
+    if (gameState.isBossStage) {
+      if (gameState.bossSpawnCountdown > 0) gameState.bossSpawnCountdown--;
+      if (gameState.bossSpawnCountdown <= 0) {
+        const visiblePairs = gameState.panelMeshes.filter(p => p.visible).length;
+        const spawnedPeriodic = visiblePairs < 3 ? spawnBossPanelAndHolePair() : null;
+        if (spawnedPeriodic) {
+          gameState.bossSpawnCountdown = getCurrentStageData().spawnIntervalTurns || 3;
+          (viewHooks?.playBossSpawnEffect || playBossSpawnEffect)(spawnedPeriodic.positions);
+          turnEndLogs.push('新たなパネルとホールが出現！');
+        } else if (visiblePairs >= 3 && (hasActiveStageRule('rule_18') || hasActiveStageRule('rule_19'))) {
+          const fullRes = applyBossFullBoardSpawnPenalty(turnEndLogs);
+          if (fullRes.damaged && gameState.currentHP <= 0 && !gameState.isTutorialMode) {
+            const candidatePurge = captureRebootPurgeCards();
+            if (tryTriggerRebootContract(turnEndLogs)) {
+              playRebootContractSequence({
+                logs: turnEndLogs,
+                purgeCards: candidatePurge,
+                showLogMessage: false,
+                onComplete: () => {
+                  if (!checkDeckOutDefeat()) continueFromTurnStart();
+                },
+              });
+              return;
+            } else {
+              if (turnEndLogs.length > 0) showMessage(turnEndLogs.join(' / '), true);
+              showGameOver({ reason: 'HP 0（作戦失敗）' });
+              return;
+            }
+          }
+        } else {
+          gameState.bossSpawnCountdown = 0;
+        }
+      }
+    }
+    continueFromTurnStart();
+  };
+  const ruleRebootTriggered = ruleLogs.some(l => l.includes('【再起動契約】'));
+  if (ruleRebootTriggered) {
     playRebootContractSequence({
       logs: turnEndLogs,
-      purgeCards: bossFullRebootTriggered ? bossFullPurgeCards : rulePurgeCards,
+      purgeCards: rulePurgeCards,
       showLogMessage: false,
-      onComplete: finalizeNextTurn,
+      onComplete: () => {
+        if (!checkDeckOutDefeat()) continueFromBossSpawn();
+      },
     });
     return;
   }
-  finalizeNextTurn();
+  continueFromBossSpawn();
 }
 
 const showMessage = (text, isError = false) => {
@@ -5731,6 +5823,7 @@ bindBattleRuleHooks({
   refreshCardVisual, // ▼ 追加: 連携の即時反映用フックを登録
   updateCardPositions,
   spawnLinkParticles,
+  spawnEnergyRecoveryParticles,
   spawnTeleportRings,
   playLinkSound,
   playDestroySound,
@@ -5779,6 +5872,7 @@ bindUiOverlayHooks({
   getCardDimensions: () => ({ width: CARD_WIDTH, height: CARD_HEIGHT, depth: CARD_DEPTH }),
   getUiCamera: () => uiCamera,
   spawnRewardCardToDeckOrb: spawnRewardCardToDeckOrbEffect,
+  spawnEnergyGainParticles: spawnEnergyGainBurst,
   onToggleMapPeek: () => toggleMapPeekOverlay(),
   onCloseMapPeek: (opts) => closeMapPeekOverlay(opts),
   getProfile: () => currentProfile,

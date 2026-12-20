@@ -79,6 +79,7 @@ export const SUPPORT_EFFECT_TABLE = {
 /** 累計系実績（conditionType: 'cumulative'）のキー → stats フィールド対応表 */
 const CUMULATIVE_STAT_MAP = {
   total_goals: 'totalGoals',
+  total_combo_bonuses: 'totalComboBonuses',
   total_move_cards: 'totalMoveCards',
   total_hp_healed: 'totalHpHealed',
   total_damage_taken: 'totalDamageTaken',
@@ -158,6 +159,7 @@ function createDefaultStats() {
     totalCardsPlayed: 0,
     maxClearedDifficulty: 0,
     totalGoals: 0,
+    totalComboBonuses: 0,
     totalMoveCards: 0,
     totalHpHealed: 0,
     totalDamageTaken: 0,
@@ -233,6 +235,7 @@ export const RUN_SAVE_STATE_KEYS = [
   'supplyCapsules',
   'supplyCapsuleSeq',
   'runTotalGoals',
+  'runTotalComboBonuses',
   'runTotalMoveCards',
   'runTotalHpHealed',
   'runTotalDamageTaken',

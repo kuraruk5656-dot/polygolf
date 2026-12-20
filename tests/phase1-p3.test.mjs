@@ -214,7 +214,7 @@ gameState.currentStageIdx = 901;
 gameState.bossActiveRules = [{ id: 'rule_02' }, { id: 'rule_32' }, { id: 'rule_19' }, { id: 'rule_15' }];
 const bossData = getCurrentStageData();
 assert(bossData.bossMaxHP === bossData.bossBaseHp + 4, 'rule_32 でボス最大HPが基準値+4されること');
-assert(bossData.spawnIntervalTurns === 1, 'rule_19 でボス補充間隔が1ターンに短縮されること');
+assert(bossData.spawnIntervalTurns === 2, 'rule_19 でボス補充間隔が2ターンに短縮されること');
 gameState.bossMaxHP = 10;
 gameState.bossCurrentHP = 5;
 gameState.bossGoalsThisTurn = 0;
@@ -223,7 +223,9 @@ assert(gameState.bossNoGoalStreak === 1 && gameState.bossCurrentHP === 5, '1T連
 evaluateTurnEndRules();
 assert(gameState.bossNoGoalStreak === 2 && gameState.bossCurrentHP === 5, '2T連続未ゴールでは rule_02 はまだ回復しないこと');
 evaluateTurnEndRules();
-assert(gameState.bossNoGoalStreak === 3 && gameState.bossCurrentHP === 6, '3T連続未ゴールで rule_02 によりボスHPが+1されること');
+assert(gameState.bossNoGoalStreak === 3 && gameState.bossCurrentHP === 5, '3T連続未ゴールでは rule_02 はまだ回復しないこと');
+evaluateTurnEndRules();
+assert(gameState.bossNoGoalStreak === 4 && gameState.bossCurrentHP === 6, '4T連続未ゴールで rule_02 によりボスHPが+1されること');
 gameState.bossGoalsThisTurn = 1;
 evaluateTurnEndRules();
 assert(gameState.bossNoGoalStreak === 0, 'ゴール達成ターン終了時は bossNoGoalStreak が 0 にリセットされること');
@@ -235,9 +237,10 @@ gameState.bossGoalsThisTurn = 0;
 evaluateTurnEndRules();
 evaluateTurnEndRules();
 evaluateTurnEndRules();
-assert(gameState.bossNoGoalStreak === 3 && gameState.bossCurrentHP === 5, '3T連続未ゴールでは rule_01 はまだ回復しないこと');
 evaluateTurnEndRules();
-assert(gameState.bossNoGoalStreak === 4 && gameState.bossCurrentHP === 6, '4T連続未ゴールで rule_01 によりボスHPが+1されること');
+assert(gameState.bossNoGoalStreak === 4 && gameState.bossCurrentHP === 5, '4T連続未ゴールでは rule_01 はまだ回復しないこと');
+evaluateTurnEndRules();
+assert(gameState.bossNoGoalStreak === 5 && gameState.bossCurrentHP === 6, '5T連続未ゴールで rule_01 によりボスHPが+1されること');
 
 // 超過ダメージ rule_14 (+1) & rule_15 (+2)
 resetTestGameState();

@@ -501,6 +501,39 @@ export function isNearPanel(pt, mesh, margin = 0.65) {
 }
 
 /**
+ * 移動前後の頂点座標集合（順序不問）が同一か判定する（0マス移動・対称不変移動の除外用）。
+ * 各座標は SNAP_EPS (1e-6) 以内なら整数格子へ丸めて比較する。
+ * @param {Array<{x: number, z?: number, y?: number}>} vertsA
+ * @param {Array<{x: number, z?: number, y?: number}>} vertsB
+ * @param {number} [eps=SNAP_EPS]
+ * @returns {boolean}
+ */
+export function areVertexSetsEqual(vertsA, vertsB, eps = SNAP_EPS) {
+  if (!Array.isArray(vertsA) || !Array.isArray(vertsB) || vertsA.length !== vertsB.length) {
+    return false;
+  }
+  const snapCoord = (v) => {
+    const num = Number(v) || 0;
+    const r = round(num);
+    if (abs(num - r) < eps) return r === 0 ? 0 : r;
+    return num === 0 ? 0 : num;
+  };
+  const norm = (v) => ({
+    x: snapCoord(v.x),
+    z: snapCoord(v.z !== undefined ? v.z : v.y),
+  });
+  const a = vertsA.map(norm);
+  const b = vertsB.map(norm);
+  const used = new Array(b.length).fill(false);
+  return a.every((pa) => {
+    const idx = b.findIndex((pb, i) => !used[i] && abs(pa.x - pb.x) < eps && abs(pa.z - pb.z) < eps);
+    if (idx === -1) return false;
+    used[idx] = true;
+    return true;
+  });
+}
+
+/**
  * 移動前後でポリゴンの占有格子点集合が完全に一致するか（0マス移動・対称不変移動）判定する
  */
 export function isSamePolygonPlacement(movingPanel, endPos, endQuat, endScale = null) {

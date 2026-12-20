@@ -48,6 +48,7 @@ import {
   applyStageStartRuleAndSkillInjections,
   applyTurnStartStageRules,
   evaluateTurnEndRules,
+  applyBossFullBoardSpawnPenalty,
   getDataErosionReplacementCandidates,
   getEffectiveMaxTurns,
   getTurnStartDrawCount,
@@ -93,7 +94,7 @@ function resetTestBattleState() {
 }
 
 test('マスターデータ整合性および保護対象の確認', () => {
-  assert.equal(CARD_MASTER.length, 85);
+  assert.equal(CARD_MASTER.length, 86);
   assert.equal(getCardById(34)['レアリティ'], 'strange');
   assert.equal(getCardById(44)['レアリティ'], 'strange');
   assert.equal(getCardById(45)['レアリティ'], 'strange');
@@ -866,7 +867,7 @@ test('スキルバランス調整回帰: ID 26/59 strange化・ID 55 rare維持�
   for (const s of SKILL_MASTER) {
     rarityCounts[s['レアリティ']] = (rarityCounts[s['レアリティ']] || 0) + 1;
   }
-  assert.deepEqual(rarityCounts, { common: 19, strange: 13, rare: 20 });
+  assert.deepEqual(rarityCounts, { common: 19, strange: 14, rare: 22 });
 
   // ドロー枚数: HP=1 で +2（2スタックで +4）、HP>=2 で +0
   resetTestBattleState();
@@ -1030,7 +1031,7 @@ test('カードバランス調整・削除・追加回帰: ID 26変更・ID 16�
   const rawEncSet = new Set([7, 16, 26]);
   const encCardsCount = CARD_MASTER.filter((c) => rawEncSet.has(c.id)).length;
   assert.equal(encCardsCount, 2);
-  assert.equal(CARD_MASTER.length, 85);
+  assert.equal(CARD_MASTER.length, 86);
 
   // 6. 中断データ互換: ID 16 のみ除外し他カード・進行状態を維持
   const prevDeck = gameState.persistentDeck;
@@ -1130,10 +1131,10 @@ test('ボス特殊条件バランス調整回帰: rule_01 / rule_02 / rule_08 / 
   const r35 = byId('rule_35');
 
   // マスター正本確認
-  assert.equal(r01['説明文'], '4ターン続けてパネルをゴールさせなかった場合、ターン終了時、ボスHPが1回復する（以降、ゴールするまで毎ターンHPが1回復する）');
+  assert.equal(r01['説明文'], '5ターン続けてパネルをゴールさせなかった場合、ターン終了時、ボスHPが1回復する（以降、ゴールするまで毎ターンHPが1回復する）');
   assert.equal(r01['危険度ランク'], '高');
   assert.equal(r01['適用難易度下限'], 4);
-  assert.equal(r02['説明文'], '3ターン続けてパネルをゴールさせなかった場合、ターン終了時、ボスHPが1回復する（以降、ゴールするまで毎ターンHPが1回復する）');
+  assert.equal(r02['説明文'], '4ターン続けてパネルをゴールさせなかった場合、ターン終了時、ボスHPが1回復する（以降、ゴールするまで毎ターンHPが1回復する）');
   assert.equal(r02['危険度ランク'], '極高');
   assert.equal(r02['適用難易度下限'], 10);
   assert.equal(r08['危険度ランク'], '極高');
@@ -1142,7 +1143,7 @@ test('ボス特殊条件バランス調整回帰: rule_01 / rule_02 / rule_08 / 
   assert.equal(r35['危険度ランク'], '極高');
   assert.equal(r35['適用難易度下限'], 7);
 
-  // rule_01: 3T連続未ゴールでは回復せず、4T目終了時に回復
+  // rule_01: 4T連続未ゴールでは回復せず、5T目終了時に回復
   resetTestBattleState();
   bindBattleRuleHooks({
     updateBossHUD: () => {},
@@ -1162,23 +1163,25 @@ test('ボス特殊条件バランス調整回帰: rule_01 / rule_02 / rule_08 / 
   evaluateTurnEndRules();
   evaluateTurnEndRules();
   evaluateTurnEndRules();
-  assert.equal(gameState.bossNoGoalStreak, 3);
-  assert.equal(gameState.bossCurrentHP, 5, 'rule_01: 3T連続未ゴールでは回復しない');
   evaluateTurnEndRules();
   assert.equal(gameState.bossNoGoalStreak, 4);
-  assert.equal(gameState.bossCurrentHP, 6, 'rule_01: 4T連続未ゴールでボスHP+1');
+  assert.equal(gameState.bossCurrentHP, 5, 'rule_01: 4T連続未ゴールでは回復しない');
+  evaluateTurnEndRules();
+  assert.equal(gameState.bossNoGoalStreak, 5);
+  assert.equal(gameState.bossCurrentHP, 6, 'rule_01: 5T連続未ゴールでボスHP+1');
 
-  // rule_02: 2T連続未ゴールでは回復せず、3T目終了時に回復
+  // rule_02: 3T連続未ゴールでは回復せず、4T目終了時に回復
   gameState.bossActiveRules = [r02];
   gameState.bossCurrentHP = 5;
   gameState.bossNoGoalStreak = 0;
   evaluateTurnEndRules();
   evaluateTurnEndRules();
-  assert.equal(gameState.bossNoGoalStreak, 2);
-  assert.equal(gameState.bossCurrentHP, 5, 'rule_02: 2T連続未ゴールでは回復しない');
   evaluateTurnEndRules();
   assert.equal(gameState.bossNoGoalStreak, 3);
-  assert.equal(gameState.bossCurrentHP, 6, 'rule_02: 3T連続未ゴールでボスHP+1');
+  assert.equal(gameState.bossCurrentHP, 5, 'rule_02: 3T連続未ゴールでは回復しない');
+  evaluateTurnEndRules();
+  assert.equal(gameState.bossNoGoalStreak, 4);
+  assert.equal(gameState.bossCurrentHP, 6, 'rule_02: 4T連続未ゴールでボスHP+1');
 
   // rule_02 / rule_08 / rule_35 抽選難易度チェック
   setGameSeed(20261220);
@@ -1279,21 +1282,21 @@ test('特殊ルールバッジのターン経過進捗表示: getStageRuleProgre
   gameState.currentStageIdx = 101;
   gameState.bossActiveRules = [];
 
-  // rule_01 (4T連続未ゴール) / rule_02 (3T連続未ゴール)
+  // rule_01 (5T連続未ゴール) / rule_02 (4T連続未ゴール)
   gameState.bossGoalsThisTurn = 0;
   gameState.bossNoGoalStreak = 0;
-  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(0/4)', isActive: false });
-  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(0/3)', isActive: false });
-  gameState.bossNoGoalStreak = 2;
-  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(2/3)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(0/5)', isActive: false });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(0/4)', isActive: false });
   gameState.bossNoGoalStreak = 3;
-  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(3/4)', isActive: true });
-  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(発動中!)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(3/4)', isActive: true });
   gameState.bossNoGoalStreak = 4;
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(4/5)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(発動中!)', isActive: true });
+  gameState.bossNoGoalStreak = 5;
   assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(発動中!)', isActive: true });
   gameState.bossGoalsThisTurn = 1;
-  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(0/4)', isActive: false });
-  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(0/3)', isActive: false });
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(0/5)', isActive: false });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(0/4)', isActive: false });
 
   // 4T周期ルール (rule_04 / rule_11 / rule_13) & 3T周期ルール (rule_06 / rule_09 / rule_30)
   for (const id of ['rule_04', 'rule_11', 'rule_13']) {
@@ -1330,14 +1333,15 @@ test('特殊ルールバッジのターン経過進捗表示: getStageRuleProgre
   gameState.currentTurn = r16Max + 1;
   assert.deepEqual(getStageRuleProgressInfo('rule_16'), { text: '(発動中!)', isActive: true });
 
-  // 急速展開 (rule_18 / rule_19)
+  // 急速展開α / β (rule_18 / rule_19)
   gameState.bossSpawnCountdown = 2;
   assert.deepEqual(getStageRuleProgressInfo('rule_18'), { text: '(0/2)', isActive: false });
+  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(0/2)', isActive: false });
   gameState.bossSpawnCountdown = 1;
   assert.deepEqual(getStageRuleProgressInfo('rule_18'), { text: '(1/2)', isActive: true });
-  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(0/1)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(1/2)', isActive: true });
   gameState.bossSpawnCountdown = 0;
-  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(1/1)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(2/2)', isActive: true });
 
   // 妨害フィールド (5Tワープ)
   gameState.activeObstacleSpecs = [{ w: 3, h: 3, x: 0, z: 0, remainingTurns: 5 }];
@@ -1441,4 +1445,129 @@ test('スキル報酬クリアリスト残留バグ回帰テスト: 入れ替え
 
   // クリア報酬の【メモリリリース】も onCommitted で即時受取済化すること
   assert.match(mainSrc, /let removeClaimed = false;[\s\S]*?openDeckCardRemoveModal\(\{[\s\S]*?onCommitted:\s*\(\) => \{[\s\S]*?markRemovedOnce\(\);/);
+});
+
+test('初期スキル・カード選択モーダル表示中のヘッダーマップ表示トグル有効化と通常マップ復元回帰テスト', () => {
+  const overlaysSrc = fs.readFileSync(new URL('../src/ui-overlays.js', import.meta.url), 'utf8');
+  const mapScreensSrc = fs.readFileSync(new URL('../src/map-screens.js', import.meta.url), 'utf8');
+
+  assert.match(overlaysSrc, /export function isAnySelectModalOpen\(\)/);
+  const canShowMatch = overlaysSrc.match(/export function canShowHeaderMapPeek\(\) \{[\s\S]*?\n\}/);
+  assert.ok(canShowMatch, 'canShowHeaderMapPeek が存在する');
+  assert.match(canShowMatch[0], /!isAnySelectModalOpen\(\)/);
+
+  const openPeekMatch = mapScreensSrc.match(/export function openMapPeekOverlay\(\) \{[\s\S]*?\n\}/);
+  assert.ok(openPeekMatch, 'openMapPeekOverlay が存在する');
+  assert.match(openPeekMatch[0], /!isAnySelectModalOpen\(\)/);
+
+  const closePeekMatch = mapScreensSrc.match(/export function closeMapPeekOverlay\([\s\S]*?\n\}/);
+  assert.ok(closePeekMatch, 'closeMapPeekOverlay が存在する');
+  assert.match(closePeekMatch[0], /shouldRestoreNormalMap/);
+  assert.match(closePeekMatch[0], /setDisp\('map-screen', 'flex'\)/);
+  assert.match(closePeekMatch[0], /if \(shouldRestoreNormalMap\) \{\s*renderMapScreen\(\);\s*\}/);
+});
+
+test('ボス特殊条件バランス調整回帰: rule_18 / rule_19（急速展開α / β）', () => {
+  const byId = (id) => BOSS_SPECIAL_RULES_POOL.find((r) => r.id === id);
+  const r18 = byId('rule_18');
+  const r19 = byId('rule_19');
+
+  // マスター正本確認
+  assert.equal(r18['ルール名'], '急速展開α');
+  assert.equal(r18['危険度ランク'], '高');
+  assert.equal(r18['適用難易度下限'], 7);
+  assert.deepEqual(r18['混入状態異常ID'], []);
+  assert.equal(r19['ルール名'], '急速展開β');
+  assert.equal(
+    r19['説明文'],
+    'パネル定期追加間隔が3ターンから2ターンに短縮される / 盤面にパネルが3枚ある状態で、パネル追加カウントが0になると、山札に「熱暴走」を1枚混入してカウントはリセットされる'
+  );
+  assert.equal(r19['危険度ランク'], '極高');
+  assert.equal(r19['適用難易度下限'], 7);
+  assert.deepEqual(r19['混入状態異常ID'], [104]);
+
+  // 抽選難易度チェック: 難易度6以下では対象外、難易度7以上で抽選対象
+  setGameSeed(20261221);
+  for (const diff of [4, 5, 6]) {
+    gameState.runDifficulty = diff;
+    let saw19 = false;
+    for (let i = 0; i < 400; i++) {
+      if (pickBossSpecialRules(undefined, 'boss').some((r) => r.id === 'rule_19')) saw19 = true;
+    }
+    assert.equal(saw19, false, `diff=${diff} で rule_19 は抽選されない`);
+  }
+  for (const diff of [7, 8, 9, 10]) {
+    gameState.runDifficulty = diff;
+    let saw19 = false;
+    for (let i = 0; i < 400; i++) {
+      if (pickBossSpecialRules(undefined, 'boss').some((r) => r.id === 'rule_19')) saw19 = true;
+    }
+    assert.equal(saw19, true, `diff=${diff} で rule_19 は抽選対象に入る`);
+  }
+
+  // rule_19 盤面満杯時：ダメージなし・temporary: true の熱暴走(104)を山札へ1枚ランダム挿入・カウント2へリセット・UNDO巻き戻し
+  resetTestBattleState();
+  let damageTaken = 0;
+  bindBattleRuleHooks({
+    updateBossHUD: () => {},
+    damageHP: (amt) => {
+      damageTaken += amt;
+      gameState.currentHP -= amt;
+    },
+    updateHPUI: () => {},
+    updateDeckUI: () => {},
+    flashSkillHUD: () => {},
+  });
+  gameState.isTutorialMode = false;
+  gameState.isBossStage = true;
+  gameState.currentStageIdx = 901;
+  gameState.runDifficulty = 7;
+  gameState.bossActiveRules = [r19];
+  gameState.currentHP = 10;
+  gameState.bossSpawnCountdown = 0;
+  gameState.drawPile = [
+    createCardInstance(7, 'base_1'),
+    createCardInstance(8, 'base_2'),
+    createCardInstance(28, 'base_3'),
+  ];
+  assert.equal(getCurrentStageData().spawnIntervalTurns, 2, 'rule_19 の定期追加間隔は2T');
+
+  setGameSeed(20261221);
+  const drawPileSnapshot = gameState.drawPile.map((c) => ({ ...c }));
+  const stateSnapshot = captureGameStateSnapshot();
+  const logs19 = [];
+  const res19 = applyBossFullBoardSpawnPenalty(logs19);
+  assert.equal(res19.handled, true);
+  assert.equal(res19.ruleId, 'rule_19');
+  assert.equal(res19.damaged, false);
+  assert.equal(damageTaken, 0, 'rule_19 盤面満杯時はダメージが発生しない');
+  assert.equal(gameState.currentHP, 10);
+  assert.equal(gameState.bossSpawnCountdown, 2, 'rule_19 カウントは2へリセットされる');
+  assert.equal(gameState.drawPile.length, 4);
+  const injected104 = gameState.drawPile.filter((c) => c.cardId === 104);
+  assert.equal(injected104.length, 1, '熱暴走(104)が1枚混入される');
+  assert.equal(injected104[0].temporary, true, '混入された熱暴走は temporary: true');
+  assert.ok(logs19.some((l) => l.includes('急速展開β') && l.includes('熱暴走')));
+
+  // UNDO 巻き戻し確認
+  gameState.drawPile = drawPileSnapshot.map((c) => ({ ...c }));
+  restoreGameStateSnapshot(stateSnapshot);
+  assert.equal(gameState.drawPile.length, 3, 'UNDO で山札枚数が元に戻る');
+  assert.equal(gameState.drawPile.some((c) => c.cardId === 104), false, 'UNDO で混入された熱暴走が消える');
+  assert.equal(gameState.bossSpawnCountdown, 0, 'UNDO でカウントが0へ戻る');
+
+  // rule_18 盤面満杯時：従来通り1ダメージ・混入なし・カウント2へリセット
+  damageTaken = 0;
+  gameState.bossActiveRules = [r18];
+  gameState.bossSpawnCountdown = 0;
+  const logs18 = [];
+  const res18 = applyBossFullBoardSpawnPenalty(logs18);
+  assert.equal(res18.handled, true);
+  assert.equal(res18.ruleId, 'rule_18');
+  assert.equal(res18.damaged, true);
+  assert.equal(damageTaken, 1, 'rule_18 盤面満杯時は1ダメージ');
+  assert.equal(gameState.currentHP, 9);
+  assert.equal(gameState.bossSpawnCountdown, 2);
+  assert.equal(gameState.drawPile.length, 3);
+  assert.ok(logs18.some((l) => l.includes('急速展開α') && l.includes('1ダメージ')));
 });

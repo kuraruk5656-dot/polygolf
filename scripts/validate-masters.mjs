@@ -67,11 +67,11 @@ if (KEYWORD_MASTER.length !== 6) {
 assertUniqueIds(KEYWORD_MASTER, 'KEYWORD_MASTER');
 
 // 2. CARD_MASTER 検証
-if (CARD_MASTER.length !== 85) {
-  err(`[CARD_MASTER] 件数不一致: 期待=85, 実際=${CARD_MASTER.length}`);
+if (CARD_MASTER.length !== 86) {
+  err(`[CARD_MASTER] 件数不一致: 期待=86, 実際=${CARD_MASTER.length}`);
 }
 const cardIds = assertUniqueIds(CARD_MASTER, 'CARD_MASTER');
-const expectedMissingCardIds = [16, 50, ...Array.from({ length: 21 }, (_, i) => 79 + i)];
+const expectedMissingCardIds = [16, 50, ...Array.from({ length: 20 }, (_, i) => 80 + i)];
 for (const mid of expectedMissingCardIds) {
   if (cardIds.has(mid)) {
     err(`[CARD_MASTER] 欠番想定の ID=${mid} が存在しています`);
@@ -95,8 +95,8 @@ for (const c of CARD_MASTER) {
     normalUnlockCount++;
   }
 }
-if (normalDefaultCount !== 32 || normalUnlockCount !== 44 || statusCount !== 9) {
-  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待32), 実績=${normalUnlockCount}(期待44), 状態異常=${statusCount}(期待9)`);
+if (normalDefaultCount !== 32 || normalUnlockCount !== 45 || statusCount !== 9) {
+  err(`[CARD_MASTER] 内訳不一致: 初期=${normalDefaultCount}(期待32), 実績=${normalUnlockCount}(期待45), 状態異常=${statusCount}(期待9)`);
 }
 const freezeCard = CARD_MASTER.find(c => c.id === 103);
 if (!freezeCard?.discardGuard || freezeCard.discardGuard.minFrozenInHand !== 3 || freezeCard.discardGuard.immuneToRefresh !== true) {
@@ -110,14 +110,14 @@ for (const unplayableId of [105, 108]) {
 }
 
 // 3. SKILL_MASTER 検証
-if (SKILL_MASTER.length !== 52) {
-  err(`[SKILL_MASTER] 件数不一致: 期待=52, 実際=${SKILL_MASTER.length}`);
+if (SKILL_MASTER.length !== 55) {
+  err(`[SKILL_MASTER] 件数不一致: 期待=55, 実際=${SKILL_MASTER.length}`);
 }
 const skillIds = assertUniqueIds(SKILL_MASTER, 'SKILL_MASTER');
 const skillDefaultCount = SKILL_MASTER.filter(s => s.isDefault === true).length;
 const skillUnlockCount = SKILL_MASTER.filter(s => s.isDefault === false).length;
-if (skillDefaultCount !== 29 || skillUnlockCount !== 23) {
-  err(`[SKILL_MASTER] 内訳不一致: 初期=${skillDefaultCount}(期待29), 実績=${skillUnlockCount}(期待23)`);
+if (skillDefaultCount !== 29 || skillUnlockCount !== 26) {
+  err(`[SKILL_MASTER] 内訳不一致: 初期=${skillDefaultCount}(期待29), 実績=${skillUnlockCount}(期待26)`);
 }
 for (const s of SKILL_MASTER) {
   if (typeof s.isDefault !== 'boolean') {
@@ -270,8 +270,8 @@ for (const ev of EVENT_MASTER) {
 if (HACKER_RANK_TABLE.ranks.length !== 30 || HACKER_RANK_TABLE.overcapStepXp !== 1000) {
   err('[HACKER_RANK_TABLE] ランク数(30)または overcapStepXp(1000) が不正です');
 }
-if (HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp !== 18000) {
-  err(`[HACKER_RANK_TABLE] Rank 30 累計XPが 18000 ではありません: ${HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp}`);
+if (HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp !== 25090) {
+  err(`[HACKER_RANK_TABLE] Rank 30 累計XPが 25090 ではありません: ${HACKER_RANK_TABLE.ranks[29]?.requiredTotalXp}`);
 }
 if (!Array.isArray(HACKER_RANK_TABLE.titleBands) || HACKER_RANK_TABLE.titleBands.length === 0) {
   err('[HACKER_RANK_TABLE] titleBands が未定義または空です');
@@ -305,8 +305,8 @@ for (const sup of SUPPORT_UPGRADE_MASTER) {
   }
 }
 
-if (ACHIEVEMENT_MASTER.length !== 50) {
-  err(`[ACHIEVEMENT_MASTER] 件数不一致: 期待=50, 実際=${ACHIEVEMENT_MASTER.length}`);
+if (ACHIEVEMENT_MASTER.length !== 52) {
+  err(`[ACHIEVEMENT_MASTER] 件数不一致: 期待=52, 実際=${ACHIEVEMENT_MASTER.length}`);
 }
 const achIds = assertUniqueIds(ACHIEVEMENT_MASTER, 'ACHIEVEMENT_MASTER');
 const rewardedCards = new Set();
@@ -333,6 +333,7 @@ const expectedMinDiffById = {
   ach_29: 4,
   ach_32: 4,
   ach_33: 4,
+  ach_52: 4,
 };
 for (const ach of ACHIEVEMENT_MASTER) {
   if (!validAchCategories.has(ach.category)) {
@@ -374,8 +375,8 @@ if (
 ) {
   err(`[ACHIEVEMENT_MASTER] ach_14 の定義が v3 仕様と一致しません: ${JSON.stringify(ach14)}`);
 }
-if (rewardedCards.size !== 44 || rewardedSkills.size !== 23 || rewardedSupports.size !== 19) {
-  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待44), skill=${rewardedSkills.size}(期待23), support=${rewardedSupports.size}(期待19)`);
+if (rewardedCards.size !== 45 || rewardedSkills.size !== 26 || rewardedSupports.size !== 19) {
+  err(`[ACHIEVEMENT_MASTER] 解放要素数不一致: card=${rewardedCards.size}(期待45), skill=${rewardedSkills.size}(期待26), support=${rewardedSupports.size}(期待19)`);
 }
 const ach22 = ACHIEVEMENT_MASTER.find(a => a.id === 'ach_22');
 const ach22CardIds = (ach22?.rewards || []).filter(r => r.type === 'card').map(r => r.id).sort((a, b) => a - b);

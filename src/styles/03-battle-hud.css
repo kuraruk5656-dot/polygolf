@@ -538,6 +538,43 @@ body.clear-reward-open #discard-view-btn {
   animation: creditGainNumGlow 1.35s cubic-bezier(.18, .89, .32, 1.2)
 }
 
+@keyframes floatingCreditPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18%) scale(.78);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -52%) scale(1.1);
+  }
+  32% {
+    opacity: 1;
+    transform: translate(-50%, -70%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 52px)) scale(1.02);
+  }
+}
+
+.floating-credit-text {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  user-select: none;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-weight: 900;
+  font-size: 1.18rem;
+  letter-spacing: .04em;
+  color: #fff3b0;
+  text-shadow:
+    0 2px 6px rgba(0, 0, 0, .85),
+    0 0 10px rgba(255, 209, 102, .95),
+    0 0 20px rgba(255, 190, 60, .65);
+  white-space: nowrap;
+  animation: floatingCreditPop 1.05s cubic-bezier(.22, 1, .36, 1) forwards;
+}
+
 @keyframes hpPulse {
   from {
     box-shadow: 0 0 6px rgba(255, 71, 87, .4)

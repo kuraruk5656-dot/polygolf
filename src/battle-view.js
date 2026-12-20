@@ -1727,6 +1727,147 @@ export function triggerPillFlash(btn, className) {
   btn.classList.add(className);
 }
 
+function isElementVisibleForUiEffect(el) {
+  if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function uiWorldPosToScreenPx(pos) {
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const ndcX = pos.x / ((uiCamera.right - uiCamera.left) * 0.5);
+  const ndcY = pos.y / ((uiCamera.top - uiCamera.bottom) * 0.5);
+  return {
+    x: (ndcX + 1) * 0.5 * vw,
+    y: (1 - ndcY) * 0.5 * vh,
+  };
+}
+
+function boardWorldPosToScreenPx(worldPos) {
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const proj = worldPos.clone().project(camera);
+  return {
+    x: (proj.x + 1) * 0.5 * vw,
+    y: (1 - proj.y) * 0.5 * vh,
+  };
+}
+
+/**
+ * エナジー表示パネル（#energy-hud）周囲に明るい白いネオン粒子バーストを発生させる
+ * （状態異常混入演出と同じ 2D 加算オーバーレイキャンバスを使用）
+ * @param {Element|null} [hudEl=null]
+ */
+export function spawnEnergyGainBurst(hudEl = null) {
+  if (gameState.isTutorialMode || gameState.currentPhase === PHASE.TITLE) return;
+  const hud = hudEl || $('energy-hud');
+  if (!isElementVisibleForUiEffect(hud)) return;
+  if (typeof requestAnimationFrame !== 'function' || !ensureRewardOrbOverlayCanvas()) return;
+  const rect = hud.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const isLite = isLiteRenderActive();
+  pushRewardOrbParticles(cx, cy, '255, 255, 255', isLite ? 10 : 18, 3.0, 5.8, 380);
+  activeRewardOrbRings.push({ x: cx, y: cy, rgb: '255, 255, 255', ageMs: 0, maxAgeMs: 260 });
+  if (rewardOrbRafId === null) {
+    rewardOrbLastTime = 0;
+    rewardOrbRafId = requestAnimationFrame(tickRewardOrbOverlay);
+  }
+}
+
+/**
+ * エナジー回復時に、発生源（カード位置／スキル枠／3D盤面座標）から
+ * 状態異常混入エフェクトと同等の明るく存在感のある白いネオン光球・粒子が
+ * エナジー表示パネル（#energy-hud）へ飛ぶ演出を再生する
+ * @param {{
+ *   startPos?: THREE.Vector3|null,
+ *   worldPos?: THREE.Vector3|null,
+ *   sourceEl?: Element|null,
+ *   skillId?: number|null,
+ *   amount?: number,
+ * }} [options]
+ */
+export function spawnEnergyRecoveryParticles({
+  startPos = null,
+  worldPos = null,
+  sourceEl = null,
+  skillId = null,
+  amount = 1,
+} = {}) {
+  if (gameState.isTutorialMode || gameState.currentPhase === PHASE.TITLE) return;
+  const hud = $('energy-hud');
+  if (!isElementVisibleForUiEffect(hud)) return;
+  if (typeof requestAnimationFrame !== 'function' || !ensureRewardOrbOverlayCanvas()) {
+    triggerPillFlash(hud, 'energy-gain-neon');
+    return;
+  }
+
+  let startPx = null;
+  if (startPos && typeof startPos.x === 'number') {
+    startPx = uiWorldPosToScreenPx(startPos);
+  } else if (isElementVisibleForUiEffect(sourceEl)) {
+    const sr = sourceEl.getBoundingClientRect();
+    startPx = { x: sr.left + sr.width * 0.5, y: sr.top + sr.height * 0.5 };
+  } else if (skillId !== null && skillId !== undefined && typeof document !== 'undefined') {
+    const pill = document.querySelector(`.skill-slot-pill[data-skill-id="${skillId}"]`);
+    if (isElementVisibleForUiEffect(pill)) {
+      const pr = pill.getBoundingClientRect();
+      startPx = { x: pr.left + pr.width * 0.5, y: pr.top + pr.height * 0.5 };
+    }
+  }
+  if (!startPx && worldPos && typeof worldPos.x === 'number') {
+    startPx = boardWorldPosToScreenPx(worldPos);
+  }
+  if (!startPx) {
+    startPx = {
+      x: (window.innerWidth || 1280) * 0.5,
+      y: (window.innerHeight || 720) * 0.54,
+    };
+  }
+
+  const endRect = hud.getBoundingClientRect();
+  const endX = endRect.left + endRect.width * 0.5;
+  const endY = endRect.top + endRect.height * 0.5;
+  const isLite = isLiteRenderActive();
+  const orbCount = max(1, min(3, Math.round(Number(amount) || 1)));
+  const dx = endX - startPx.x;
+  const baseTime = performance.now();
+
+  const launchOrb = (idx) => {
+    const spreadX = (idx - (orbCount - 1) * 0.5) * 48;
+    const ctrlOffsetX = (dx >= 0 ? 1 : -1) * min(140, max(52, abs(dx) * 0.24)) + spreadX;
+    const ctrlOffsetY = -min(95, max(36, (window.innerHeight || 720) * 0.08)) + (rnd() - 0.5) * 32;
+    pushRewardOrbParticles(startPx.x, startPx.y, '255, 255, 255', isLite ? 8 : 16, 2.6, 5.5, 360);
+    activeRewardOrbs.push({
+      startX: startPx.x,
+      startY: startPx.y,
+      fallbackEndX: endX,
+      fallbackEndY: endY,
+      ctrlOffsetX,
+      ctrlOffsetY,
+      targetBtn: hud,
+      flashClass: 'energy-gain-neon',
+      rgb: '255, 255, 255',
+      startTime: baseTime + idx * 75,
+      lastTrailAt: 0,
+      durationMs: 460,
+      startScale: 0.92,
+      scaleDelta: -0.32,
+      trailCount: isLite ? 2 : 4,
+      onArrive: null,
+    });
+  };
+
+  for (let i = 0; i < orbCount; i++) {
+    launchOrb(i);
+  }
+  if (rewardOrbRafId === null) {
+    rewardOrbLastTime = 0;
+    rewardOrbRafId = requestAnimationFrame(tickRewardOrbOverlay);
+  }
+}
+
 export function launchBezierOrbEffect({
   startPos,
   getEndPos,
@@ -1941,6 +2082,7 @@ function tickRewardOrbOverlay(now) {
 
   for (let i = activeRewardOrbs.length - 1; i >= 0; i--) {
     const orb = activeRewardOrbs[i];
+    if (now < orb.startTime) continue;
     const p = min(1, (now - orb.startTime) / orb.durationMs);
     const t = p * p * (3 - 2 * p);
     const inv = 1 - t;
@@ -4147,6 +4289,9 @@ export function playSupplyCapsuleConsumeEffect(result) {
         def.glowCss,
         def.glowCss
       );
+      if (result.type === 'energy') {
+        spawnEnergyRecoveryParticles({ worldPos: pos, amount: 2 });
+      }
       if (mesh) cleanupTempEffect(mesh);
     };
 

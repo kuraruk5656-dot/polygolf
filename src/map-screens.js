@@ -69,6 +69,7 @@ import {
   triggerCardAcquireOrb,
   triggerSkillAcquireOrb,
   getIconSVG,
+  isAnySelectModalOpen,
   isClearRewardModalFlowOpen,
   syncHeaderMapPeekButton,
   hideKwTooltip,
@@ -2385,7 +2386,8 @@ export function openMapPeekOverlay() {
     Boolean(gameState.isMapMode) &&
     !gameState.activeShopState &&
     !gameState.activeRestState &&
-    !gameState.activeEventState;
+    !gameState.activeEventState &&
+    !isAnySelectModalOpen();
   if (isNormalMapScreen || !mapCore.floors.length) return;
 
   const mapScreen = $('map-screen');
@@ -2425,9 +2427,19 @@ export function closeMapPeekOverlay({ silent = false } = {}) {
     return;
   }
   if (!silent) hideKwTooltip();
+  const shouldRestoreNormalMap =
+    !silent &&
+    Boolean(gameState.isMapMode) &&
+    !gameState.activeShopState &&
+    !gameState.activeRestState &&
+    !gameState.activeEventState;
   if (mapScreen) {
     mapScreen.removeAttribute('data-peek-mode');
-    setDisp('map-screen', 'none');
+    if (shouldRestoreNormalMap) {
+      setDisp('map-screen', 'flex');
+    } else {
+      setDisp('map-screen', 'none');
+    }
   }
   setDisp('map-peek-summary-bar', 'none');
   const stageDispEl = $('stage-display');
@@ -2435,6 +2447,9 @@ export function closeMapPeekOverlay({ silent = false } = {}) {
     stageDispEl.innerText = gameState.mapPeekSavedStageLabel;
   }
   gameState.mapPeekSavedStageLabel = null;
+  if (shouldRestoreNormalMap) {
+    renderMapScreen();
+  }
   restoreEuclidAfterMapPeek();
   syncHeaderMapPeekButton();
 }

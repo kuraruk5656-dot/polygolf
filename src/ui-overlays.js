@@ -231,6 +231,42 @@ export function animateCreditsCountUp(fromVal, toVal, durationMs = 1000) {
   creditCountAnimId = requestAnimationFrame(tick);
 }
 
+/**
+ * 指定要素（未指定時は画面中央付近）から「+XX C」のフローティング表示を出す
+ * @param {number} amount
+ * @param {Element|null} [anchorEl=null]
+ */
+export function spawnFloatingCreditText(amount, anchorEl = null) {
+  const num = Math.floor(Number(amount) || 0);
+  if (num <= 0 || typeof document === 'undefined' || !document.body) return;
+  const el = document.createElement('div');
+  el.className = 'floating-credit-text';
+  el.textContent = `+${num} C`;
+  let x = (typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5;
+  let y = (typeof window !== 'undefined' ? window.innerHeight : 720) * 0.42;
+  const rect = typeof anchorEl?.getBoundingClientRect === 'function'
+    ? anchorEl.getBoundingClientRect()
+    : null;
+  if (rect && rect.width > 0 && rect.height > 0) {
+    x = rect.left + rect.width * 0.72;
+    y = rect.top + rect.height * 0.45;
+  }
+  const maxW = (typeof window !== 'undefined' ? window.innerWidth : 1280) - 56;
+  const clampedX = Math.max(56, Math.min(maxW, x));
+  const clampedY = Math.max(36, y);
+  el.style.left = `${clampedX}px`;
+  el.style.top = `${clampedY}px`;
+  document.body.appendChild(el);
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    el.remove();
+  };
+  el.addEventListener('animationend', cleanup, { once: true });
+  setTimeout(cleanup, 1200);
+}
+
 export function flashSkillHUD(skillId) {
   const pills = document.querySelectorAll(`.skill-slot-pill[data-skill-id="${skillId}"]`);
   pills.forEach(pill => {
@@ -613,13 +649,17 @@ export function closeSystemMenu() {
 /**
  * ステージクリア報酬選択モーダル（またはそこから開いたカード／スキル選択モーダル）が展開中か判定する
  */
-export function isClearRewardModalFlowOpen() {
-  if (gameState.isBossStage) return false;
+export function isAnySelectModalOpen() {
   return (
     $('clear-reward-modal')?.style.display === 'flex' ||
     $('card-select-modal')?.style.display === 'flex' ||
     $('skill-select-modal')?.style.display === 'flex'
   );
+}
+
+export function isClearRewardModalFlowOpen() {
+  if (gameState.isBossStage) return false;
+  return isAnySelectModalOpen();
 }
 
 export function canShowHeaderMapPeek() {
@@ -630,7 +670,8 @@ export function canShowHeaderMapPeek() {
     Boolean(gameState.isMapMode) &&
     !gameState.activeShopState &&
     !gameState.activeRestState &&
-    !gameState.activeEventState;
+    !gameState.activeEventState &&
+    !isAnySelectModalOpen();
   return !isNormalMapScreen;
 }
 
@@ -2309,7 +2350,7 @@ export function openClearRewardHub({ rewards, bonusLogs = [], onProceed }) {
           item.action(() => {
             item.claimed = true;
             renderList();
-          });
+          }, row);
         };
       }
       clearRewardList.appendChild(row);
