@@ -1,4 +1,29 @@
-// マスターデータ定義モジュール（バトル・ステージ・難易度・特殊条件・メタ進行・境界ヘルパー）
+// マスターデータ定義モジュール（共通定数・バトル・ステージ・難易度・特殊条件・メタ進行・境界ヘルパー）
+
+// ============================================================================
+// 0. 共通ゲームルール定数（単一情報源・下流モジュール／プレイガイド共有）
+// ============================================================================
+
+export const MAX_HAND_IN_TURN = 10;
+export const MAX_SKILLS = 4;
+export const INITIAL_HP = 10;
+export const INITIAL_ENERGY = 3;
+export const BASE_DRAW_COUNT = 5;
+export const BASE_END_TURN_HAND_LIMIT = 5;
+export const INITIAL_UNDO_COUNT = 3;
+export const INITIAL_MULLIGAN_COUNT = 3;
+export const RETRY_XP_PENALTY_PCT = 30;
+export const RETRY_XP_ZERO_COUNT = 4;
+export const SUPPLY_CAPSULE_TYPES = ['hp', 'energy', 'draw', 'undo'];
+export const SUPPLY_CAPSULE_UNDO_MAX = 9;
+export const OBSTACLE_WARP_INTERVAL_TURNS = 5;
+export const SHOP_CARD_PRICE = { common: 30, strange: 50, rare: 80 };
+export const SHOP_SKILL_PRICE = { common: 50, strange: 75, rare: 110 };
+export const SHOP_REMOVE_PRICE = 50;
+export const SHOP_DISCOUNT_RATE = 0.3;
+export const SHOP_LINEUP_TARGETS = ['common', 'common', 'common', 'common', 'strange', 'strange', 'strange', 'rare'];
+export const REST_BASE_HEAL_RATE = 0.3;
+export const RUN_HISTORY_MAX = 20;
 
 export const RARITIES = ['common', 'strange', 'rare', 'status'];
 export const CARD_KINDS = ['平行移動', '回転移動', '対称移動', '特殊', '状態異常'];
@@ -1681,6 +1706,65 @@ export const EUCLID_DIALOGUE_MASTER = {
 // 6. プレイガイド（記事・カテゴリ・図解SVGマスター）
 // ============================================================================
 
+const _escGuide = (s) => String(s ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
+const _gAchCount = ACHIEVEMENT_MASTER.length;
+const _gCardKindCount = CARD_KINDS.length;
+const _gKeywordCount = KEYWORD_MASTER.length;
+const _gStatusCards = CARD_MASTER.filter(isStatusCard);
+const _gStatusCount = _gStatusCards.length;
+const _gThemeCount = UI_THEME_MASTER.themes.length;
+const _gMinFloors = Math.min(...DIFFICULTY_MASTER.map((d) => d.totalFloors));
+const _gMaxFloors = Math.max(...DIFFICULTY_MASTER.map((d) => d.totalFloors));
+const _gPlayDiffs = DIFFICULTY_MASTER.filter((d) => d.difficulty > 0).map((d) => d.difficulty);
+const _gMinPlayDiff = Math.min(..._gPlayDiffs);
+const _gMaxPlayDiff = Math.max(..._gPlayDiffs);
+const _gHardPairs = STAGE_DATA.filter((s) => s.nodeType === 'hard').map((s) => s.shapes.length);
+const _gHardMinPairs = Math.min(..._gHardPairs);
+const _gHardMaxPairs = Math.max(..._gHardPairs);
+const _gUnlockDiffs = ACHIEVEMENT_MASTER
+  .filter((a) => a.systemUnlock?.type === 'difficulty_cap')
+  .map((a) => a.systemUnlock.value);
+const _gUnlockDiffMin = Math.min(..._gUnlockDiffs);
+const _gUnlockDiffMax = Math.max(..._gUnlockDiffs);
+const _gSlotDefs = CONTRACT_FLAVOR_MASTER.slotDefinitions;
+const _gSlotTotal = _gSlotDefs.length;
+const _gSlotHighCount = _gSlotDefs.filter((s) => s.role === 'HIGH_RISK').length;
+const _gSlotStdCount = _gSlotDefs.filter((s) => s.role === 'STANDARD').length;
+const _gSlotSafeCount = _gSlotDefs.filter((s) => s.role === 'SAFE').length;
+const _gShopTotalCount = SHOP_LINEUP_TARGETS.length;
+const _gShopCommonCount = SHOP_LINEUP_TARGETS.filter((r) => r === 'common').length;
+const _gShopStrangeCount = SHOP_LINEUP_TARGETS.filter((r) => r === 'strange').length;
+const _gShopRareCount = SHOP_LINEUP_TARGETS.filter((r) => r === 'rare').length;
+const _gShopDiscountPct = Math.round(SHOP_DISCOUNT_RATE * 100);
+const _gRestBasePct = Math.round(REST_BASE_HEAL_RATE * 100);
+const _gRestMaxPct = Math.round((REST_BASE_HEAL_RATE + 0.2 + 0.2) * 100);
+const _gSup14Cost = getSupportCostPt('sup_14');
+const _gSup18Cost = getSupportCostPt('sup_18');
+const _gLimiterCosts = ['sup_22', 'sup_23', 'sup_24', 'sup_25'].map((id) => getSupportCostPt(id));
+const _gLimiterMinCost = Math.min(..._gLimiterCosts);
+const _gLimiterMaxCost = Math.max(..._gLimiterCosts);
+const _gSampleCard = getCardById(24);
+const _gSampleCardDist = (_gSampleCard?.['効果'] || '').match(/縦横合計\d+マス/)?.[0] || '';
+const _gBossMaxPairs = LAST_NODE_STAGE.maxSpawnPairs;
+const _gBossSpawnInterval = LAST_NODE_STAGE.spawnIntervalTurns;
+const _gEndHandMin = Math.max(1, BASE_END_TURN_HAND_LIMIT - 1);
+const _gOvercapRankMax = HACKER_RANK_TABLE.maxUnlockedRank;
+const _gKeywordGuideBadges = KEYWORD_MASTER.map((k) => ({
+  title: `【${k['キーワード名']}】`,
+  sub: k['対象種別'] === '移動系のみ' ? '移動カードのみ' : k['対象種別'],
+  color: k['配色'],
+  body: k['説明'],
+}));
+const _gStatusGuideRows = _gStatusCards.map((c) => [
+  `「${c['カード名']}」`,
+  c['コスト'],
+  c['効果'],
+]);
+const _gCardKindListText = `${_gCardKindCount}つのカード種別`;
+
 export const GUIDE_SVGS = {
   "guide_goal": `<svg viewBox="0 0 640 205" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="パネルを穴にぴったり重ねて消す図解">
   <defs>
@@ -1722,7 +1806,7 @@ export const GUIDE_SVGS = {
     <rect x="0" y="0" width="156" height="150" rx="8" fill="#0d1e3d" stroke="rgba(56,189,248,0.35)"/>
     <text x="78" y="24" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">大事な2つの数字</text>
     <rect x="14" y="36" width="128" height="44" rx="6" fill="rgba(248,113,113,0.12)" stroke="rgba(248,113,113,0.5)"/>
-    <text x="24" y="54" fill="#fca5a5" font-size="12" font-weight="800">HP（初期 10）</text>
+    <text x="24" y="54" fill="#fca5a5" font-size="12" font-weight="800">HP（初期 ${INITIAL_HP}）</text>
     <text x="24" y="71" fill="#e2e8f0" font-size="10.5">0になると失敗</text>
     <rect x="14" y="90" width="128" height="48" rx="6" fill="rgba(74,222,128,0.12)" stroke="rgba(74,222,128,0.5)"/>
     <text x="24" y="108" fill="#86efac" font-size="12" font-weight="800">規定ターン</text>
@@ -1856,14 +1940,14 @@ export const GUIDE_SVGS = {
     <rect x="0" y="0" width="94" height="104" rx="8" fill="#0e2142" stroke="#38bdf8" stroke-width="2"/>
     <text x="47" y="42" text-anchor="middle" fill="#7dd3fc" font-size="15" font-weight="800">山札</text>
     <text x="47" y="64" text-anchor="middle" fill="#e2e8f0" font-size="11">ターン最初に</text>
-    <text x="47" y="80" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800">5枚ドロー</text>
+    <text x="47" y="80" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800">${BASE_DRAW_COUNT}枚ドロー</text>
   </g>
   <path d="M 134 78 L 194 78" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-sky)"/>
   <text x="164" y="68" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700">引く</text>
   <g transform="translate(204,18)">
     <rect width="232" height="122" rx="10" fill="#0d1f3e" stroke="rgba(56,189,248,0.55)" stroke-width="2"/>
     <rect x="14" y="10" width="204" height="28" rx="14" fill="rgba(251,191,36,0.16)" stroke="#fbbf24"/>
-    <text x="116" y="29" text-anchor="middle" fill="#fde68a" font-size="12" font-weight="800">エナジー：毎ターン 3 に回復</text>
+    <text x="116" y="29" text-anchor="middle" fill="#fde68a" font-size="12" font-weight="800">エナジー：毎ターン ${INITIAL_ENERGY} に回復</text>
     <rect x="18" y="48" width="42" height="52" rx="5" fill="#0f2d56" stroke="#38bdf8" stroke-width="1.8"/>
     <text x="39" y="79" text-anchor="middle" fill="#7dd3fc" font-size="10" font-weight="700">コスト1</text>
     <rect x="68" y="48" width="42" height="52" rx="5" fill="#3b1636" stroke="#f472b6" stroke-width="1.8"/>
@@ -1872,7 +1956,7 @@ export const GUIDE_SVGS = {
     <text x="139" y="79" text-anchor="middle" fill="#fef08a" font-size="10" font-weight="700">コスト2</text>
     <rect x="168" y="48" width="46" height="52" rx="5" fill="#103324" stroke="#4ade80" stroke-width="1.8"/>
     <text x="191" y="79" text-anchor="middle" fill="#86efac" font-size="10" font-weight="700">特殊</text>
-    <text x="116" y="114" text-anchor="middle" fill="#cbd5e1" font-size="10.5">手札上限：ターン中10枚 / 終了時は5枚まで</text>
+    <text x="116" y="114" text-anchor="middle" fill="#cbd5e1" font-size="10.5">手札上限：ターン中${MAX_HAND_IN_TURN}枚 / 終了時は${BASE_END_TURN_HAND_LIMIT}枚まで</text>
   </g>
   <path d="M 442 78 L 502 78" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-sky)"/>
   <text x="472" y="68" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700">使う・捨てる</text>
@@ -1893,7 +1977,7 @@ export const GUIDE_SVGS = {
     <rect width="192" height="153" rx="8" fill="#0c1c38" stroke="#38bdf8" stroke-width="1.8"/>
     <circle cx="96" cy="44" r="22" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" stroke-width="2"/>
     <path d="M 88 40 L 80 46 L 88 52 M 81 46 L 101 46 A 8 8 0 1 1 101 30 L 94 30" fill="none" stroke="#7dd3fc" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="96" y="84" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="800">UNDO（初期 3回）</text>
+    <text x="96" y="84" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="800">UNDO（初期 ${INITIAL_UNDO_COUNT}回）</text>
     <text x="96" y="105" text-anchor="middle" fill="#e2e8f0" font-size="11.5">このターンで使った</text>
     <text x="96" y="121" text-anchor="middle" fill="#e2e8f0" font-size="11.5">直前の1枚を巻き戻す</text>
     <text x="96" y="142" text-anchor="middle" fill="#4ade80" font-size="10.5" font-weight="700">クリアで回数回復</text>
@@ -1903,7 +1987,7 @@ export const GUIDE_SVGS = {
     <circle cx="96" cy="44" r="22" fill="rgba(251,191,36,0.18)" stroke="#fbbf24" stroke-width="2"/>
     <rect x="83" y="34" width="14" height="20" rx="2" fill="none" stroke="#fde68a" stroke-width="2"/>
     <rect x="95" y="30" width="14" height="20" rx="2" fill="#0c1c38" stroke="#fbbf24" stroke-width="2"/>
-    <text x="96" y="84" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="800">引き直し（初期 3回）</text>
+    <text x="96" y="84" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="800">引き直し（初期 ${INITIAL_MULLIGAN_COUNT}回）</text>
     <text x="96" y="105" text-anchor="middle" fill="#e2e8f0" font-size="11.5">1ターン目の行動前に</text>
     <text x="96" y="121" text-anchor="middle" fill="#e2e8f0" font-size="11.5">最初の手札を入れ替える</text>
     <text x="96" y="142" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="700">依頼全体で回数共有</text>
@@ -1915,7 +1999,7 @@ export const GUIDE_SVGS = {
     <text x="96" y="84" text-anchor="middle" fill="#c084fc" font-size="14" font-weight="800">リトライ（歯車メニュー）</text>
     <text x="96" y="105" text-anchor="middle" fill="#e2e8f0" font-size="11.5">今のステージを</text>
     <text x="96" y="121" text-anchor="middle" fill="#e2e8f0" font-size="11.5">1ターン目からやり直す</text>
-    <text x="96" y="142" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="700">1回ごとにクリアXP −30%</text>
+    <text x="96" y="142" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-weight="700">1回ごとにクリアXP −${RETRY_XP_PENALTY_PCT}%</text>
   </g>
 </svg>`,
   "guide_overtime": `<svg viewBox="0 0 640 182" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="規定ターンとオーバータイムのダメージ図解">
@@ -1943,9 +2027,9 @@ export const GUIDE_SVGS = {
     <text x="118" y="22" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="800">カードの見方</text>
     <rect x="18" y="34" width="90" height="116" rx="7" fill="#102952" stroke="#38bdf8" stroke-width="2"/>
     <circle cx="92" cy="50" r="11" fill="#fbbf24"/>
-    <text x="92" y="54" text-anchor="middle" fill="#071124" font-size="12" font-weight="900">1</text>
-    <text x="63" y="82" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">平行移動3</text>
-    <text x="63" y="104" text-anchor="middle" fill="#bae6fd" font-size="9.5">縦横合計3マス</text>
+    <text x="92" y="54" text-anchor="middle" fill="#071124" font-size="12" font-weight="900">${_escGuide(_gSampleCard?.['コスト'] ?? '2')}</text>
+    <text x="63" y="82" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="800">${_escGuide(_gSampleCard?.['カード名'] ?? '貫通平行移動8')}</text>
+    <text x="63" y="104" text-anchor="middle" fill="#bae6fd" font-size="9.5">${_escGuide(_gSampleCardDist)}</text>
     <text x="63" y="122" text-anchor="middle" fill="#38bdf8" font-size="9.5" font-weight="700">【貫通】</text>
     <text x="118" y="53" fill="#fde68a" font-size="10.5" font-weight="700">← 消費エナジー</text>
     <text x="118" y="82" fill="#e2e8f0" font-size="10.5" font-weight="700">← 動かし方・距離</text>
@@ -1954,7 +2038,7 @@ export const GUIDE_SVGS = {
   </g>
   <g transform="translate(268,16)">
     <rect width="354" height="164" rx="8" fill="#0c1b36" stroke="rgba(148,163,184,0.35)" stroke-width="1.4"/>
-    <text x="177" y="22" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">5つのカード種別（色で見分けよう）</text>
+    <text x="177" y="22" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">${_gCardKindListText}（色で見分けよう）</text>
     <rect x="14" y="34" width="102" height="52" rx="6" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.8"/>
     <text x="65" y="56" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800">平行移動</text>
     <text x="65" y="74" text-anchor="middle" fill="#e2e8f0" font-size="10">青：スライド</text>
@@ -1976,7 +2060,7 @@ export const GUIDE_SVGS = {
     <text x="248" y="138" text-anchor="middle" fill="#e2e8f0" font-size="10">手札や山札のじゃま札</text>
   </g>
 </svg>`,
-  "guide_keywords": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="6種類のキーワード効果のアイコン図解">
+  "guide_keywords": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${_gKeywordCount}種類のキーワード効果のアイコン図解">
   <rect x="2" y="2" width="636" height="202" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
   <g transform="translate(16,14)">
     <rect width="194" height="82" rx="8" fill="#0b1a34" stroke="#38bdf8" stroke-width="1.6"/>
@@ -2030,7 +2114,7 @@ export const GUIDE_SVGS = {
 </svg>`,
   "guide_skills": `<svg viewBox="0 0 640 130" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="スキル最大4枠と入れ替えの図解">
   <rect x="2" y="2" width="636" height="126" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
-  <text x="24" y="28" fill="#7dd3fc" font-size="12.5" font-weight="800">スキルは最大 4個 まで装備できる（同じスキルは重複しない）</text>
+  <text x="24" y="28" fill="#7dd3fc" font-size="12.5" font-weight="800">スキルは最大 ${MAX_SKILLS}個 まで装備できる（同じスキルは重複しない）</text>
   <g transform="translate(24,42)">
     <rect x="0" y="0" width="96" height="62" rx="8" fill="#10254a" stroke="#38bdf8" stroke-width="2"/>
     <text x="48" y="26" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="800">枠 1</text>
@@ -2156,7 +2240,7 @@ export const GUIDE_SVGS = {
     <rect x="86" y="48" width="90" height="32" rx="6" fill="rgba(232,121,249,0.22)" stroke="#e879f9" stroke-width="1.8"/>
     <text x="131" y="68" text-anchor="middle" fill="#f5d0fe" font-size="11" font-weight="800">特殊条件 +1</text>
     <text x="131" y="114" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">妨害・特殊床・状態異常など</text>
-    <text x="139" y="146" text-anchor="middle" fill="#e2e8f0" font-size="11">パネル2〜4組 ＋ 特殊条件1つ</text>
+    <text x="139" y="146" text-anchor="middle" fill="#e2e8f0" font-size="11">パネル${_gHardMinPairs}〜${_gHardMaxPairs}組 ＋ 特殊条件1つ</text>
   </g>
   <text x="316" y="102" text-anchor="middle" fill="#fbbf24" font-size="22" font-weight="800">▶</text>
   <g transform="translate(338,16)">
@@ -2174,33 +2258,33 @@ export const GUIDE_SVGS = {
   <rect x="2" y="2" width="636" height="180" rx="10" fill="#071124" stroke="rgba(251,191,36,0.48)"/>
   <g transform="translate(16,18)">
     <rect width="190" height="148" rx="8" fill="#121e38" stroke="#38bdf8" stroke-width="1.6"/>
-    <text x="95" y="24" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">カード売り場（8枚）</text>
+    <text x="95" y="24" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="800">カード売り場（${_gShopTotalCount}枚）</text>
     <rect x="16" y="38" width="158" height="24" rx="5" fill="rgba(148,163,184,0.15)"/>
-    <text x="26" y="54" fill="#e2e8f0" font-size="11">COMMON（4枚）</text><text x="164" y="54" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">30 CR</text>
+    <text x="26" y="54" fill="#e2e8f0" font-size="11">COMMON（${_gShopCommonCount}枚）</text><text x="164" y="54" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_CARD_PRICE.common} CR</text>
     <rect x="16" y="68" width="158" height="24" rx="5" fill="rgba(56,189,248,0.15)"/>
-    <text x="26" y="84" fill="#bae6fd" font-size="11">UNCOMMON（3枚）</text><text x="164" y="84" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <text x="26" y="84" fill="#bae6fd" font-size="11">UNCOMMON（${_gShopStrangeCount}枚）</text><text x="164" y="84" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_CARD_PRICE.strange} CR</text>
     <rect x="16" y="98" width="158" height="24" rx="5" fill="rgba(251,191,36,0.18)"/>
-    <text x="26" y="114" fill="#fde68a" font-size="11" font-weight="700">RARE（1枚）</text><text x="164" y="114" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">80 CR</text>
+    <text x="26" y="114" fill="#fde68a" font-size="11" font-weight="700">RARE（${_gShopRareCount}枚）</text><text x="164" y="114" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_CARD_PRICE.rare} CR</text>
     <text x="95" y="139" text-anchor="middle" fill="#94a3b8" font-size="10">CRがあれば何枚でも購入OK</text>
   </g>
   <g transform="translate(222,18)">
     <rect width="190" height="148" rx="8" fill="#121e38" stroke="#c084fc" stroke-width="1.6"/>
-    <text x="95" y="24" text-anchor="middle" fill="#e9d5ff" font-size="13" font-weight="800">スキル売り場（8個）</text>
+    <text x="95" y="24" text-anchor="middle" fill="#e9d5ff" font-size="13" font-weight="800">スキル売り場（${_gShopTotalCount}個）</text>
     <rect x="16" y="38" width="158" height="24" rx="5" fill="rgba(148,163,184,0.15)"/>
-    <text x="26" y="54" fill="#e2e8f0" font-size="11">COMMON（4個）</text><text x="164" y="54" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <text x="26" y="54" fill="#e2e8f0" font-size="11">COMMON（${_gShopCommonCount}個）</text><text x="164" y="54" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_SKILL_PRICE.common} CR</text>
     <rect x="16" y="68" width="158" height="24" rx="5" fill="rgba(56,189,248,0.15)"/>
-    <text x="26" y="84" fill="#bae6fd" font-size="11">UNCOMMON（3個）</text><text x="164" y="84" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">75 CR</text>
+    <text x="26" y="84" fill="#bae6fd" font-size="11">UNCOMMON（${_gShopStrangeCount}個）</text><text x="164" y="84" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_SKILL_PRICE.strange} CR</text>
     <rect x="16" y="98" width="158" height="24" rx="5" fill="rgba(251,191,36,0.18)"/>
-    <text x="26" y="114" fill="#fde68a" font-size="11" font-weight="700">RARE（1個）</text><text x="164" y="114" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">110 CR</text>
+    <text x="26" y="114" fill="#fde68a" font-size="11" font-weight="700">RARE（${_gShopRareCount}個）</text><text x="164" y="114" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_SKILL_PRICE.rare} CR</text>
     <text x="95" y="139" text-anchor="middle" fill="#94a3b8" font-size="10">未所持のスキルのみ並ぶ</text>
   </g>
   <g transform="translate(428,18)">
     <rect width="196" height="86" rx="8" fill="#211420" stroke="#f87171" stroke-width="1.6"/>
     <text x="98" y="24" text-anchor="middle" fill="#fca5a5" font-size="13" font-weight="800">不要なものの削除</text>
-    <text x="16" y="48" fill="#e2e8f0" font-size="11">・カード削除（1回まで）</text><text x="182" y="48" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
-    <text x="16" y="70" fill="#e2e8f0" font-size="11">・スキル削除（何回でも）</text><text x="182" y="70" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">50 CR</text>
+    <text x="16" y="48" fill="#e2e8f0" font-size="11">・カード削除（1回まで）</text><text x="182" y="48" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_REMOVE_PRICE} CR</text>
+    <text x="16" y="70" fill="#e2e8f0" font-size="11">・スキル削除（何回でも）</text><text x="182" y="70" text-anchor="end" fill="#fbbf24" font-size="11" font-weight="800">${SHOP_REMOVE_PRICE} CR</text>
     <rect y="98" width="196" height="50" rx="8" fill="rgba(251,191,36,0.18)" stroke="#fbbf24" stroke-width="1.8"/>
-    <text x="98" y="120" text-anchor="middle" fill="#fde68a" font-size="12.5" font-weight="800">支援で全品 30% OFF！</text>
+    <text x="98" y="120" text-anchor="middle" fill="#fde68a" font-size="12.5" font-weight="800">支援で全品 ${_gShopDiscountPct}% OFF！</text>
     <text x="98" y="138" text-anchor="middle" fill="#e2e8f0" font-size="10.5">（ショップ強化系を装備時）</text>
   </g>
 </svg>`,
@@ -2211,8 +2295,8 @@ export const GUIDE_SVGS = {
     <rect x="0" y="0" width="114" height="108" rx="8" fill="rgba(74,222,128,0.16)" stroke="#4ade80" stroke-width="2"/>
     <text x="57" y="34" text-anchor="middle" fill="#4ade80" font-size="22" font-weight="800">✚</text>
     <text x="57" y="58" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">HP回復</text>
-    <text x="57" y="77" text-anchor="middle" fill="#bbf7d0" font-size="10.5">最大HPの30%</text>
-    <text x="57" y="94" text-anchor="middle" fill="#86efac" font-size="10">(最大70%まで)</text>
+    <text x="57" y="77" text-anchor="middle" fill="#bbf7d0" font-size="10.5">最大HPの${_gRestBasePct}%</text>
+    <text x="57" y="94" text-anchor="middle" fill="#86efac" font-size="10">(最大${_gRestMaxPct}%まで)</text>
 
     <rect x="122" y="0" width="114" height="108" rx="8" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.8"/>
     <text x="179" y="34" text-anchor="middle" fill="#38bdf8" font-size="22" font-weight="800">★</text>
@@ -2288,7 +2372,7 @@ export const GUIDE_SVGS = {
   </g>
   <g transform="translate(18,152)">
     <rect width="604" height="34" rx="7" fill="#101d36" stroke="rgba(251,146,60,0.45)"/>
-    <text x="302" y="22" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">ボスHPは難易度に応じて設定 ／ 3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充（最大3組）</text>
+    <text x="302" y="22" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700">ボスHPは難易度に応じて設定 ／ ${_gBossSpawnInterval}ターンごと（または盤面0組で即座）にパネル＆穴が1組補充（最大${_gBossMaxPairs}組）</text>
   </g>
 </svg>`,
   "guide_obstacle_field": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="妨害フィールドの通行不可・貫通・ワープの図解">
@@ -2334,7 +2418,7 @@ export const GUIDE_SVGS = {
     <text x="148" y="137" text-anchor="middle" fill="#dcfce7" font-size="10.5" font-weight="700">【貫通】や対称移動で飛び越え可能（辺接触OK）</text>
   </g>
 
-  <text x="320" y="187" text-anchor="middle" fill="#94a3b8" font-size="10.5">※ 中央の数字はワープまでの残りターン（5ターンごとに盤面の別の場所へ移動します）</text>
+  <text x="320" y="187" text-anchor="middle" fill="#94a3b8" font-size="10.5">※ 中央の数字はワープまでの残りターン（${OBSTACLE_WARP_INTERVAL_TURNS}ターンごとに盤面の別の場所へ移動します）</text>
 </svg>`,
   "guide_special_floor": `<svg viewBox="0 0 640 206" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="特殊床（ダメージ・エラーグリッド）の接触判定図解">
   <defs>
@@ -2399,13 +2483,13 @@ export const GUIDE_SVGS = {
   <rect x="2" y="2" width="636" height="186" rx="10" fill="#071124" stroke="rgba(56,189,248,0.35)"/>
   <g transform="translate(18,16)">
     <rect width="290" height="158" rx="8" fill="#0c1b36" stroke="#38bdf8" stroke-width="1.6"/>
-    <text x="145" y="24" text-anchor="middle" fill="#7dd3fc" font-size="12.5" font-weight="800">選べる依頼（4枠）＋練習モード</text>
+    <text x="145" y="24" text-anchor="middle" fill="#7dd3fc" font-size="12.5" font-weight="800">選べる依頼（${_gSlotTotal}枠）＋練習モード</text>
     <rect x="14" y="34" width="262" height="30" rx="5" fill="rgba(251,146,60,0.16)" stroke="#fb923c"/>
-    <text x="145" y="53" text-anchor="middle" fill="#fdba74" font-size="11" font-weight="800">枠1：最高難易度（難度上限固定・報酬大！）</text>
+    <text x="145" y="53" text-anchor="middle" fill="#fdba74" font-size="11" font-weight="800">高危険度（${_gSlotHighCount}枠）：最高難易度固定・報酬大！</text>
     <rect x="14" y="72" width="126" height="32" rx="5" fill="rgba(56,189,248,0.14)" stroke="#38bdf8"/>
-    <text x="77" y="92" text-anchor="middle" fill="#bae6fd" font-size="11" font-weight="700">枠2・3：標準</text>
+    <text x="77" y="92" text-anchor="middle" fill="#bae6fd" font-size="11" font-weight="700">標準（${_gSlotStdCount}枠）</text>
     <rect x="150" y="72" width="126" height="32" rx="5" fill="rgba(74,222,128,0.14)" stroke="#4ade80"/>
-    <text x="213" y="92" text-anchor="middle" fill="#bbf7d0" font-size="11" font-weight="700">枠4：安全・基礎</text>
+    <text x="213" y="92" text-anchor="middle" fill="#bbf7d0" font-size="11" font-weight="700">安全・基礎（${_gSlotSafeCount}枠）</text>
     <rect x="14" y="112" width="262" height="34" rx="5" fill="rgba(192,132,252,0.14)" stroke="#c084fc" stroke-dasharray="4,3"/>
     <text x="145" y="133" text-anchor="middle" fill="#e9d5ff" font-size="11" font-weight="700">練習用：シミュレーター（難易度0 / 記録なし）</text>
   </g>
@@ -2418,7 +2502,7 @@ export const GUIDE_SVGS = {
     <rect x="18" y="86" width="260" height="28" rx="6" fill="rgba(251,191,36,0.15)" stroke="#fbbf24"/>
     <text x="148" y="104" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700">② 支援pt上限UP ＆ ボーナスクレジット獲得</text>
     <rect x="18" y="120" width="260" height="28" rx="6" fill="rgba(74,222,128,0.14)" stroke="#4ade80"/>
-    <text x="148" y="138" text-anchor="middle" fill="#bbf7d0" font-size="11" font-weight="700">③ 実績(50件)で新カード・スキル・UIテーマ解放</text>
+    <text x="148" y="138" text-anchor="middle" fill="#bbf7d0" font-size="11" font-weight="700">③ 実績(${_gAchCount}件)で新カード・スキル・UIテーマ解放</text>
   </g>
 </svg>`,
   "guide_support_upgrades": `<svg viewBox="0 0 640 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="支援アップグレードのポイント編成図解">
@@ -2428,13 +2512,13 @@ export const GUIDE_SVGS = {
     <rect width="592" height="68" rx="10" fill="#0b1a33" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4"/>
     <rect x="12" y="12" width="136" height="44" rx="7" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2"/>
     <text x="80" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">ショップ割引</text>
-    <text x="80" y="48" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">4 pt</text>
+    <text x="80" y="48" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">${_gSup14Cost} pt</text>
     <rect x="160" y="12" width="144" height="44" rx="7" fill="rgba(74,222,128,0.2)" stroke="#4ade80" stroke-width="2"/>
     <text x="232" y="31" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">セーフゾーン +1（保証）</text>
-    <text x="232" y="48" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">3 pt</text>
+    <text x="232" y="48" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">${_gSup18Cost} pt</text>
     <rect x="316" y="12" width="152" height="44" rx="7" fill="rgba(248,113,113,0.24)" stroke="#f87171" stroke-width="2"/>
     <text x="392" y="31" text-anchor="middle" fill="#fecaca" font-size="11.5" font-weight="800">リミッター解除（強力）</text>
-    <text x="392" y="48" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">2〜4 pt / 状態異常つき</text>
+    <text x="392" y="48" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">${_gLimiterMinCost}〜${_gLimiterMaxCost} pt / 状態異常つき</text>
     <rect x="480" y="12" width="100" height="44" rx="7" fill="rgba(148,163,184,0.08)" stroke="#64748b" stroke-dasharray="4,3"/>
     <text x="530" y="38" text-anchor="middle" fill="#94a3b8" font-size="11">空き枠</text>
   </g>
@@ -2449,13 +2533,13 @@ export const GUIDE_SVGS = {
 </svg>`,
   "guide_achievements": `<svg viewBox="0 0 640 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="アチーブメント（実績）達成とアンロック報酬の流れ図解">
   <rect x="2" y="2" width="636" height="186" rx="10" fill="#071124" stroke="rgba(251,191,36,0.45)"/>
-  <text x="320" y="25" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="800">アチーブメント（全50件）を達成して新しい要素を解放しよう！</text>
+  <text x="320" y="25" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="800">アチーブメント（全${_gAchCount}件）を達成して新しい要素を解放しよう！</text>
   <!-- ステップ1：達成条件 -->
   <g transform="translate(18,38)">
     <rect width="184" height="134" rx="8" fill="#0c1b36" stroke="#38bdf8" stroke-width="1.8"/>
     <text x="92" y="24" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="800">① 条件を達成</text>
     <text x="92" y="48" text-anchor="middle" fill="#e2e8f0" font-size="11">・難易度クリア</text>
-    <text x="92" y="68" text-anchor="middle" fill="#e2e8f0" font-size="11">・技巧プレイ（無傷・速攻等）</text>
+    <text x="92" y="68" text-anchor="middle" fill="#e2e8f0" font-size="11">・技巧プレイ（速攻・コンボ等）</text>
     <text x="92" y="88" text-anchor="middle" fill="#e2e8f0" font-size="11">・累計プレイ記録</text>
     <text x="92" y="118" text-anchor="middle" fill="#94a3b8" font-size="9.5">※ 接続テストでは不可</text>
   </g>
@@ -2476,8 +2560,8 @@ export const GUIDE_SVGS = {
     <text x="94" y="24" text-anchor="middle" fill="#86efac" font-size="12" font-weight="800">③ 解放される報酬</text>
     <text x="16" y="48" fill="#e2e8f0" font-size="11">・新カード ／ 新スキル</text>
     <text x="16" y="68" fill="#e2e8f0" font-size="11">・新支援アップグレード</text>
-    <text x="16" y="88" fill="#fde68a" font-size="11" font-weight="700">・高難度（8〜10）の開放</text>
-    <text x="16" y="108" fill="#7dd3fc" font-size="11" font-weight="700">・ランク上限999＆UIテーマ</text>
+    <text x="16" y="88" fill="#fde68a" font-size="11" font-weight="700">・高難度（${_gUnlockDiffMin}〜${_gUnlockDiffMax}）の開放</text>
+    <text x="16" y="108" fill="#7dd3fc" font-size="11" font-weight="700">・ランク上限${_gOvercapRankMax}＆UIテーマ</text>
     <text x="94" y="126" text-anchor="middle" fill="#94a3b8" font-size="9.5">次回から出現プールに追加！</text>
   </g>
 </svg>`,
@@ -2536,7 +2620,7 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'HP・規定ターン・負けたときの安心ルール',
         bullets: [
-          '<strong>HP（初期 10）と規定ターン</strong>：HPが 0 になると失敗ですが、規定ターンより早くクリアするとHPが回復します。',
+          `<strong>HP（初期 ${INITIAL_HP}）と規定ターン</strong>：HPが 0 になると失敗ですが、規定ターンより早くクリアするとHPが回復します。`,
           '<strong>負けても大丈夫！</strong>：途中で失敗しても、ランクが下がったり解放した要素が消えたりすることはありません。進んだ階層までのXPも手に入り、リザルト画面の「解法リキャップ」で振り返りもできます。',
           '<strong>幾何学ハイライト</strong>：移動したあとは矢印・回転の中心・対称軸が常に表示され、自分の動かした軌跡をいつでも確かめられます。'
         ]
@@ -2618,15 +2702,15 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'エナジーとターン終了',
         bullets: [
-          '<strong>エナジー</strong>：ターンが始まるたびに 3（スキルなどで変化）まで回復します。エナジーが足りていれば、1ターンに何枚でもカードを使えます。',
+          `<strong>エナジー</strong>：ターンが始まるたびに ${INITIAL_ENERGY}（スキルなどで変化）まで回復します。エナジーが足りていれば、1ターンに何枚でもカードを使えます。`,
           '<strong>自動ターン終了</strong>：使えるカードがなくなると、UNDO が残っていなければ自動で次のターンへ進みます（UNDO が残っているときは「ターン終了」ボタンが光ってお知らせします）。'
         ]
       },
       {
         heading: '山札・手札・捨て札のルール',
         bullets: [
-          '<strong>ドローと混ぜ直し</strong>：ターン開始時にふつうは 5 枚引きます。山札が 0 枚になると、捨て札をシャッフルして新しい山札にします。',
-          '<strong>手札の上限</strong>：ターン中は 10 枚まで持てます。ターンが終わるときは、手札が 5 枚（下限 4 枚）になるように選んで捨てます。',
+          `<strong>ドローと混ぜ直し</strong>：ターン開始時にふつうは ${BASE_DRAW_COUNT} 枚引きます。山札が 0 枚になると、捨て札をシャッフルして新しい山札にします。`,
+          `<strong>手札の上限</strong>：ターン中は ${MAX_HAND_IN_TURN} 枚まで持てます。ターンが終わるときは、手札が ${BASE_END_TURN_HAND_LIMIT} 枚（下限 ${_gEndHandMin} 枚）になるように選んで捨てます。`,
           '<strong>カード切れに注意</strong>：山札・手札・捨て札が全部あわせて 0 枚になるとゲームオーバーです。'
         ]
       }
@@ -2644,9 +2728,9 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: '3つの使い分け',
         bullets: [
-          '<strong>UNDO（初期 3回）</strong>：今のターンで使った直前のカード 1 枚を巻き戻せます。ステージをクリアすると回数が全回復します。',
-          '<strong>引き直し（初期 3回）</strong>：1ターン目にカードを1枚も使っていないときだけ、最初の手札を入れ替えられます（依頼全体で回数共有）。',
-          '<strong>リトライ</strong>：左上の歯車メニューから、今のステージを 1 ターン目からやり直せます（※リトライ 1 回につき、依頼クリア時の最終獲得XPが <strong>30% 減少</strong>し、4回目以降は 0 になります）。'
+          `<strong>UNDO（初期 ${INITIAL_UNDO_COUNT}回）</strong>：今のターンで使った直前のカード 1 枚を巻き戻せます。ステージをクリアすると回数が全回復します。`,
+          `<strong>引き直し（初期 ${INITIAL_MULLIGAN_COUNT}回）</strong>：1ターン目にカードを1枚も使っていないときだけ、最初の手札を入れ替えられます（依頼全体で回数共有）。`,
+          `<strong>リトライ</strong>：左上の歯車メニューから、今のステージを 1 ターン目からやり直せます（※リトライ 1 回につき、依頼クリア時の最終獲得XPが <strong>${RETRY_XP_PENALTY_PCT}% 減少</strong>し、${RETRY_XP_ZERO_COUNT}回目以降は 0 になります）。`
         ]
       },
       {
@@ -2693,7 +2777,7 @@ export const PLAY_GUIDE_ARTICLES = [
           '<strong>出現条件</strong>：通常・ハードでは<strong>最後の 1 枚以外</strong>を穴に入れたとき、ボス戦では<strong>とどめ以外のゴール</strong>で出現します。',
           '<strong>出現場所</strong>：消えた穴があったマスのうちランダムな <strong>1 マス</strong>に出現し、ステージクリアまで盤面に残ります。',
           '<strong>回収方法</strong>：カード確定後の<strong>停止位置でパネルが重なる</strong>と回収できます（通過のみ・辺や頂点の接触のみは不可）。',
-          '<strong>満タン時は空振り消滅</strong>：HP満タン・UNDO上限（9回）・手札上限（10枚）などで効果を受けられない状態で踏むと、効果なしで消滅します。'
+          `<strong>満タン時は空振り消滅</strong>：HP満タン・UNDO上限（${SUPPLY_CAPSULE_UNDO_MAX}回）・手札上限（${MAX_HAND_IN_TURN}枚）などで効果を受けられない状態で踏むと、効果なしで消滅します。`
         ]
       },
       {
@@ -2715,13 +2799,13 @@ export const PLAY_GUIDE_ARTICLES = [
             title: 'ドロー',
             sub: '2枚ドロー',
             color: '#38bdf8',
-            body: '山札から <strong>2枚</strong>引きます（手札上限10枚を超えた分は捨て札へ）。'
+            body: `山札から <strong>2枚</strong>引きます（手札上限${MAX_HAND_IN_TURN}枚を超えた分は捨て札へ）。`
           },
           {
             title: 'UNDO',
             sub: 'UNDO +1',
             color: '#d946ef',
-            body: 'そのステージ中のみ UNDO 回数が <strong>+1</strong> されます（最大 9 回まで）。'
+            body: `そのステージ中のみ UNDO 回数が <strong>+1</strong> されます（最大 ${SUPPLY_CAPSULE_UNDO_MAX} 回まで）。`
           }
         ]
       }
@@ -2748,7 +2832,7 @@ export const PLAY_GUIDE_ARTICLES = [
         heading: '飛び越え方と定期ワープ',
         bullets: [
           '<strong>【貫通】や対称移動で飛び越えられる</strong>：キーワード【貫通】を持つ移動カードや、対称移動（すべて【貫通】つき）なら、停止位置が重ならなければ妨害フィールドを飛び越えて反対側へ移動できます。',
-          '<strong>5ターンごとにワープ移動</strong>：フィールド中央に表示された数字はワープまでの残りターン数です。ターン終了時に 0 になると、盤面の別の空きスペースへワープします。'
+          `<strong>${OBSTACLE_WARP_INTERVAL_TURNS}ターンごとにワープ移動</strong>：フィールド中央に表示された数字はワープまでの残りターン数です。ターン終了時に 0 になると、盤面の別の空きスペースへワープします。`
         ]
       }
     ],
@@ -2793,7 +2877,7 @@ export const PLAY_GUIDE_ARTICLES = [
     id: 'guide_card_rarity',
     categoryId: 'cat_cards',
     title: 'カードの見方・種類・レア度',
-    lead: 'カードは5つの色に分かれています。右上の数字（コスト）と中央の動かし方・距離を見て使い分けましょう！',
+    lead: `カードは${_gCardKindCount}つの色に分かれています。右上の数字（コスト）と中央の動かし方・距離を見て使い分けましょう！`,
     triggerId: null,
     priority: 100,
     sections: [
@@ -2811,21 +2895,14 @@ export const PLAY_GUIDE_ARTICLES = [
   {
     id: 'guide_keywords',
     categoryId: 'cat_cards',
-    title: 'キーワード効果（全6種）',
+    title: `キーワード効果（全${_gKeywordCount}種）`,
     lead: 'カードの説明にある【 】つきの言葉は特別な効果です。PCならカーソルを合わせる、スマホ・タブレットなら長押しでも説明が見られます。',
     triggerId: null,
     priority: 100,
     sections: [
       {
-        heading: '6つのキーワードをおぼえよう',
-        badges: [
-          { title: '【貫通】', sub: '移動カードのみ', color: '#38bdf8', body: '途中にほかのパネルがあってもすり抜けて移動できます（止まる場所の重なり・盤面外はNG）。' },
-          { title: '【回復】', sub: '移動カードのみ', color: '#4ade80', body: 'この移動でパネルを穴に入れると、HPが 5 回復します！' },
-          { title: '【補充】', sub: '全カード', color: '#fbbf24', body: 'カードを使ったあとに、山札から 1 枚ドローします。' },
-          { title: '【連携】', sub: '全カード', color: '#c084fc', body: 'このターン中、手札の移動カード（全エナジー以外）1 枚のコストが 1 減ります（最小 0）。' },
-          { title: '【破壊】', sub: '全カード', color: '#f87171', body: '使ったあと捨て札に行かず、そのステージ中は除外されます（デッキから消えるわけではなく、次のステージでは復活します）。' },
-          { title: '【暴走】', sub: '全カード', color: '#ef4444', body: '使ったあと、山札のどこかに状態異常「過負荷」が 1 枚混ざります（そのステージ限定）。' }
-        ]
+        heading: `${_gKeywordCount}つのキーワードをおぼえよう`,
+        badges: _gKeywordGuideBadges
       }
     ],
     euclidTip: '【破壊】は悪い効果だけではありません。1回使えば山札に戻らないので、残りの強いカードを引きやすくする作戦にも使えます！'
@@ -2834,7 +2911,7 @@ export const PLAY_GUIDE_ARTICLES = [
     id: 'guide_skills',
     categoryId: 'cat_cards',
     title: 'スキルの装備枠と入れ替え',
-    lead: 'スキルは持っているだけでずっと効果を発揮するパワーアップです。最大 4 個まで装備できます。',
+    lead: `スキルは持っているだけでずっと効果を発揮するパワーアップです。最大 ${MAX_SKILLS} 個まで装備できます。`,
     triggerId: 'on_skill_full',
     triggerLabel: '初回 スキル満枠（入れ替え発生）時',
     priority: 50,
@@ -2842,8 +2919,8 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: '装備と入れ替えのルール',
         bullets: [
-          '<strong>最大 4 個・重複なし</strong>：同じスキルを2個持つことはできません（すでに持っているものは報酬やショップにも出ません）。',
-          '<strong>5個目を手に入れたとき</strong>：4 個すべて埋まっているときは、どれか 1 つと入れ替える画面が開きます。',
+          `<strong>最大 ${MAX_SKILLS} 個・重複なし</strong>：同じスキルを2個持つことはできません（すでに持っているものは報酬やショップにも出ません）。`,
+          `<strong>${MAX_SKILLS + 1}個目を手に入れたとき</strong>：${MAX_SKILLS} 個すべて埋まっているときは、どれか 1 つと入れ替える画面が開きます。`,
           '<strong>ヘッダー中央で効果を確認</strong>：装備中のスキルはヘッダー中央に並び、『リサイクル』(0/3) のように今のカウントも表示されます。'
         ]
       }
@@ -2867,20 +2944,10 @@ export const PLAY_GUIDE_ARTICLES = [
         ]
       },
       {
-        heading: '状態異常カード一覧（全9種）',
+        heading: `状態異常カード一覧（全${_gStatusCount}種）`,
         table: {
           headers: ['カード名', 'コスト', 'どんなじゃまをしてくる？'],
-          rows: [
-            ['「ショート」', '3', '手札にあると、ターンが終わるときに 1 ダメージ'],
-            ['「ウイルス」', '3', '手札にあると、ターン開始時にほかの手札 1 枚を【破壊】'],
-            ['「ボトルネック」', '2', '手札にあると、ほかのカードのコストが全部 +1（全エナジー・"-" 除く）'],
-            ['「凍結」', '3', '手札に「凍結」が 3 枚以上あるときだけ捨てられる（手札入れ替え効果でも捨てられない）'],
-            ['「熱暴走」', '0', '使ったり捨てたりすると 2 ダメージ'],
-            ['「データ侵食」', '-', '使用不可。引くと手札の移動カード 1 枚を別のCOMMONの移動カードに変える【破壊】'],
-            ['「過負荷」', '0', '引くとエナジー −1'],
-            ['「ジャンクデータ」', '0', '効果なし（手札を圧迫するだけ）【破壊】'],
-            ['「ノイズ」', '-', '使用不可（手札を圧迫する）']
-          ]
+          rows: _gStatusGuideRows
         }
       }
     ],
@@ -2900,7 +2967,7 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'マップの決まりごと',
         bullets: [
-          '全体の長さは <strong>10〜18F</strong> です。<strong>1F</strong> は必ずノーマル、ボスの <strong>2つ手前</strong> は必ずショップ、<strong>1つ手前</strong> は必ずセーフゾーン、<strong>いちばん上</strong> は必ずボス戦です。',
+          `全体の長さは <strong>${_gMinFloors}〜${_gMaxFloors}F</strong> です。<strong>1F</strong> は必ずノーマル、ボスの <strong>2つ手前</strong> は必ずショップ、<strong>1つ手前</strong> は必ずセーフゾーン、<strong>いちばん上</strong> は必ずボス戦です。`,
           'ボス階層の左横には、最深部ボスの特殊条件バッジが表示されます。',
           'バトルやショップ・イベントの途中でも、<strong>ヘッダー最右側のマップアイコン</strong>を押すと、いつでもマップを重ねて確認できます。'
         ]
@@ -2931,7 +2998,7 @@ export const PLAY_GUIDE_ARTICLES = [
       {
         heading: 'ノーマルとのちがいと報酬',
         bullets: [
-          '<strong>むずかしさ</strong>：パネルと穴が <strong>2〜4 組</strong>になり、特殊条件が 1 つ付きます。',
+          `<strong>むずかしさ</strong>：パネルと穴が <strong>${_gHardMinPairs}〜${_gHardMaxPairs} 組</strong>になり、特殊条件が 1 つ付きます。`,
           '<strong>豪華な報酬</strong>：スキル選択 ＋ カード選択 ＋ たくさんのクレジットがもらえ、さらに <strong>RARE が出やすく</strong>なります。',
           'ハードマスは2回連続では出てきません。HPに余裕があるときに挑戦しましょう！'
         ]
@@ -2955,7 +3022,7 @@ export const PLAY_GUIDE_ARTICLES = [
         ]
       }
     ],
-    euclidTip: '出撃前にショップ割引の支援をつけていれば全品 30% OFF になります。クレジットをためてから立ち寄るとお得です！'
+    euclidTip: `出撃前にショップ割引の支援をつけていれば全品 ${_gShopDiscountPct}% OFF になります。クレジットをためてから立ち寄るとお得です！`
   },
   {
     id: 'guide_rest_node',
@@ -3009,7 +3076,7 @@ export const PLAY_GUIDE_ARTICLES = [
         bullets: [
           '<strong>ボスのHP</strong>：難易度に応じて高くなります。パネルを 1 枚穴に入れると <strong>1 ダメージ</strong>です。',
           '<strong>同じターンに連続ゴールでダメージ上昇！</strong>：1ターン中に連続してゴールを決めるとダメージが増えていきます（1回目 <strong>1</strong>、2回目 <strong>2</strong>［合計3］、3回目 <strong>3</strong>［合計6］…）！',
-          '<strong>パネルの補充と特殊条件</strong>：3ターンごと（または盤面0組で即座）にパネル＆穴が1組補充されます。撃破すると <strong>MISSION COMPLETED</strong> のロゴとともに依頼クリアです！'
+          `<strong>パネルの補充と特殊条件</strong>：${_gBossSpawnInterval}ターンごと（または盤面0組で即座）にパネル＆穴が1組補充されます。撃破すると <strong>MISSION COMPLETED</strong> のロゴとともに依頼クリアです！`
         ]
       }
     ],
@@ -3025,18 +3092,18 @@ export const PLAY_GUIDE_ARTICLES = [
     priority: 100,
     sections: [
       {
-        heading: '依頼の4枠と練習用シミュレーター',
+        heading: `依頼の${_gSlotTotal}枠と練習用シミュレーター`,
         bullets: [
-          '<strong>4つの依頼から選ぶ</strong>：現在挑戦できる最高難易度（枠1）、標準（枠2・3）、安全・基礎（枠4）の4つが並びます。ボスの条件や報酬を事前に見てから選べます。',
+          `<strong>${_gSlotTotal}つの依頼から選ぶ</strong>：現在挑戦できる最高難易度（${_gSlotHighCount}枠）、標準（${_gSlotStdCount}枠）、安全・基礎（${_gSlotSafeCount}枠）の${_gSlotTotal}つが並びます。ボスの条件や報酬を事前に見てから選べます。`,
           '<strong>シミュレーター（難易度 0）</strong>：移動後の位置が見えるスキル『プレディクション』を最初から持っていて、特殊条件なしで練習できるモードです（XPや実績には影響しません）。'
         ]
       },
       {
         heading: 'ハッカーランク・ボーナスクレジット・実績',
         bullets: [
-          '<strong>XPとランク</strong>：クリアするとXPがもらえます（各難易度の初回クリアはボーナスつき／リトライ1回につき最終XPが30%減少）。',
-          '<strong>ボーナスクレジット</strong>：クリア報酬でもらえ、次の難易度 1〜10 の出撃時に最初の所持CRへ全額プラスされます（1回で使い切り）。',
-          '<strong>実績（全50件）</strong>：条件を達成すると、新カード・新スキル・新支援・高難度（8〜10）・UIテーマ 11 種などが解放されます。'
+          `<strong>XPとランク</strong>：クリアするとXPがもらえます（各難易度の初回クリアはボーナスつき／リトライ1回につき最終XPが${RETRY_XP_PENALTY_PCT}%減少）。`,
+          `<strong>ボーナスクレジット</strong>：クリア報酬でもらえ、次の難易度 ${_gMinPlayDiff}〜${_gMaxPlayDiff} の出撃時に最初の所持CRへ全額プラスされます（1回で使い切り）。`,
+          `<strong>実績（全${_gAchCount}件）</strong>：条件を達成すると、新カード・新スキル・新支援・高難度（${_gUnlockDiffMin}〜${_gUnlockDiffMax}）・UIテーマ ${_gThemeCount} 種などが解放されます。`
         ]
       }
     ],
@@ -3066,23 +3133,23 @@ export const PLAY_GUIDE_ARTICLES = [
     id: 'guide_achievements',
     categoryId: 'cat_meta',
     title: 'アチーブメント（実績）とアンロック報酬',
-    lead: '依頼のクリアや特別な動かし方を達成すると「アチーブメント（全50件）」が解除され、新しいカード・スキル・機能が続々と解放されます！',
+    lead: `依頼のクリアや特別な動かし方を達成すると「アチーブメント（全${_gAchCount}件）」が解除され、新しいカード・スキル・機能が続々と解放されます！`,
     triggerId: null,
     priority: 100,
     sections: [
       {
         heading: 'どんな条件があるの？',
         bullets: [
-          '<strong>攻略・進行系</strong>：各難易度のクリアや、無傷クリア・短ターン勝利などで解除されます。',
-          '<strong>技巧（テクニック）系</strong>：「平行移動だけでクリア」「1ターンに3種類の移動をすべて使う」「対称移動で連続ゴール」など、図形の動かし方を工夫すると達成できるお題もたくさんあります。',
-          '<strong>対象モード</strong>：難易度 1〜10 の依頼が対象です（練習用のシミュレーター難易度 0 では進みません）。'
+          '<strong>攻略・進行系</strong>：各難易度のクリアや、低HP生還・短ターン勝利などで解除されます。',
+          '<strong>技巧（テクニック）系</strong>：「平行移動だけでクリア」「1ターンに3種類の移動をすべて使う」「1ターン中に異なる向きの対称移動を使う」など、図形の動かし方を工夫すると達成できるお題もたくさんあります。',
+          `<strong>対象モード</strong>：難易度 ${_gMinPlayDiff}〜${_gMaxPlayDiff} の依頼が対象です（練習用のシミュレーター難易度 0 では進みません）。`
         ]
       },
       {
         heading: '進み具合の確認と報酬の受け取り方',
         bullets: [
-          '<strong>カタログで確認</strong>：ホーム画面の<strong>「アチーブメント（実績確認）」</strong>を開くと、全50件の達成状況・累計ゲージ・解放される報酬内容（カードやUIテーマのプレビュー）をいつでも見られます。',
-          '<strong>ギャラリーと依頼遂行履歴</strong>：ホーム画面の<strong>「アーカイブ」</strong>では遭遇したカード・スキル・特殊条件の図鑑を、<strong>「プロフィール」</strong>では直近20戦の依頼遂行履歴や戦績を確認できます。',
+          `<strong>カタログで確認</strong>：ホーム画面の<strong>「アチーブメント（実績確認）」</strong>を開くと、全${_gAchCount}件の達成状況・累計ゲージ・解放される報酬内容（カードやUIテーマのプレビュー）をいつでも見られます。`,
+          `<strong>ギャラリーと依頼遂行履歴</strong>：ホーム画面の<strong>「アーカイブ」</strong>では遭遇したカード・スキル・特殊条件の図鑑を、<strong>「プロフィール」</strong>では直近${RUN_HISTORY_MAX}戦の依頼遂行履歴や戦績を確認できます。`,
           '<strong>報酬パッケージの開封</strong>：依頼終了後のリザルトから報酬画面へ進むと、新しく解除された要素（やランク上昇で増えた支援ポイント）を受け取れます。'
         ]
       }

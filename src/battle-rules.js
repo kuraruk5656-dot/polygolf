@@ -6,6 +6,12 @@ import {
   BOSS_SPECIAL_RULES_POOL,
   DANGER_RANK_CONFIG,
   SPECIAL_FLOOR_CONFIGS,
+  INITIAL_ENERGY,
+  BASE_DRAW_COUNT,
+  BASE_END_TURN_HAND_LIMIT,
+  SUPPLY_CAPSULE_TYPES,
+  SUPPLY_CAPSULE_UNDO_MAX,
+  OBSTACLE_WARP_INTERVAL_TURNS,
   getCardById,
   getStageById,
   getDifficultyConfig,
@@ -65,8 +71,7 @@ let ruleHooks = {
   onTempCardsInjected: () => {},
 };
 
-export const SUPPLY_CAPSULE_TYPES = ['hp', 'energy', 'draw', 'undo'];
-export const SUPPLY_CAPSULE_UNDO_MAX = 9;
+export { SUPPLY_CAPSULE_TYPES, SUPPLY_CAPSULE_UNDO_MAX };
 
 /**
  * 所持スキルの個数を返す（0 のとき偽）。真偽判定にもスタック数の算出にもそのまま使える。
@@ -346,7 +351,7 @@ export function isPredictionActiveForMoveCard(cardData) {
 
 export function getEffectiveMaxEnergy() {
   const bonus = getSkillCount(17) + getSkillCount(18) + getSkillCount(19) + getSkillCount(20) + getSkillCount(21) + getSkillCount(22);
-  return 3 + bonus;
+  return INITIAL_ENERGY + bonus;
 }
 
 export function getTurn1SupportEnergyBonus() {
@@ -371,7 +376,7 @@ export function getEffectiveMaxTurns(baseMaxTurns) {
 
 export function getEndTurnHandLimit() {
   const supBonus = Array.isArray(gameState.activeUpgradeIds) && gameState.activeUpgradeIds.includes('sup_25') ? 1 : 0;
-  return min(MAX_HAND_IN_TURN, max(1, 5 - getSkillCount(21) + getSkillCount(52) + supBonus));
+  return min(MAX_HAND_IN_TURN, max(1, BASE_END_TURN_HAND_LIMIT - getSkillCount(21) + getSkillCount(52) + supBonus));
 }
 
 export function parseJpNumber(str, fallback = 3) {
@@ -871,9 +876,9 @@ export function getStageRuleProgressInfo(ruleOrId) {
     const remValues = specs
       .map(sp => Number(sp?.remainingTurns))
       .filter(v => Number.isFinite(v));
-    const rem = remValues.length > 0 ? max(0, min(5, min(...remValues))) : 5;
-    const elapsed = max(0, min(5, 5 - rem));
-    return { text: `(${elapsed}/5)`, isActive: rem <= 1 };
+    const rem = remValues.length > 0 ? max(0, min(OBSTACLE_WARP_INTERVAL_TURNS, min(...remValues))) : OBSTACLE_WARP_INTERVAL_TURNS;
+    const elapsed = max(0, min(OBSTACLE_WARP_INTERVAL_TURNS, OBSTACLE_WARP_INTERVAL_TURNS - rem));
+    return { text: `(${elapsed}/${OBSTACLE_WARP_INTERVAL_TURNS})`, isActive: rem <= 1 };
   }
 
   return null;
@@ -1030,7 +1035,7 @@ export function selectStageIdForNode(node, totalFloors = 18) {
 }
 
 export function getTurnStartDrawCount(turnNum, logs = []) {
-  let count = turnNum === 1 ? 5 : 1;
+  let count = turnNum === 1 ? BASE_DRAW_COUNT : 1;
   if (turnNum === 1 && !gameState.isTutorialMode && Array.isArray(gameState.activeUpgradeIds)) {
     if (gameState.activeUpgradeIds.includes('sup_10')) count += 2;
     if (gameState.activeUpgradeIds.includes('sup_23')) count += 2;
@@ -1464,7 +1469,7 @@ export function tickObstacleWarpTimers() {
   let updatedNonWarp = false;
   gameState.activeObstacleSpecs.forEach((spec, idx) => {
     if (!spec) return;
-    const prev = Number.isFinite(Number(spec.remainingTurns)) ? Number(spec.remainingTurns) : 5;
+    const prev = Number.isFinite(Number(spec.remainingTurns)) ? Number(spec.remainingTurns) : OBSTACLE_WARP_INTERVAL_TURNS;
     const next = prev - 1;
     if (next <= 0) {
       spec.remainingTurns = 0;
@@ -2151,7 +2156,7 @@ export function applySupplyCapsuleEffect(capsule, logs = []) {
   if (type === 'undo') {
     const curUndo = Number(gameState.totalUndoCount) || 0;
     if (curUndo >= SUPPLY_CAPSULE_UNDO_MAX) {
-      const logText = '【補給カプセル】UNDO上限(9)のため不発';
+      const logText = `【補給カプセル】UNDO上限(${SUPPLY_CAPSULE_UNDO_MAX})のため不発`;
       if (Array.isArray(logs)) logs.push(logText);
       return { ...base, triggered: false, floatText: 'UNDO MAX', logText };
     }

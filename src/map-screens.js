@@ -15,6 +15,7 @@ import {
   loadProfileFromStorage,
   getAvailableCardPool,
   getAvailableSkillPool,
+  aggregateSupportEffects,
 } from './save-profile.js';
 import {
   MAX_SKILLS,
@@ -29,6 +30,10 @@ import {
   SKILL_MASTER,
   DANGER_RANK_CONFIG,
   BOSS_SPECIAL_RULES_POOL,
+  SHOP_CARD_PRICE,
+  SHOP_SKILL_PRICE,
+  SHOP_REMOVE_PRICE,
+  REST_BASE_HEAL_RATE,
   getCardById,
   isStatusCard,
   formatXpMultiplier,
@@ -946,11 +951,14 @@ export function scrollToMapActiveFloor(instant = false) {
   viewport.scrollTo({ top, left, behavior: instant ? 'auto' : 'smooth' });
 }
 
-const SHOP_CARD_PRICE = { common: 30, strange: 50, rare: 80 };
-
-const SHOP_SKILL_PRICE = { common: 50, strange: 75, rare: 110 };
-
-const SHOP_REMOVE_PRICE = 50;
+function applyShopDiscount(price) {
+  const basePrice = Math.max(0, Number(price) || 0);
+  if (gameState.isTutorialMode || !Array.isArray(gameState.activeUpgradeIds) || gameState.activeUpgradeIds.length === 0) {
+    return basePrice;
+  }
+  const rate = Math.min(1, Math.max(0, Number(aggregateSupportEffects(gameState.activeUpgradeIds).shopDiscountRate) || 0));
+  return rate > 0 ? Math.floor(basePrice * (1 - rate)) : basePrice;
+}
 
 const SHOP_COIN_SVG = `<svg class="shop-svg-icon is-btn-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.22"/><path d="M14.5 9.2a3.8 3.8 0 1 0 0 5.6"/></svg>`;
 const SHOP_TRASH_SVG = `<svg class="shop-svg-icon is-service" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>`;
@@ -1118,7 +1126,8 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
   const serviceGrid = $('shop-service-grid');
   if (serviceGrid) {
     serviceGrid.innerHTML = '';
-    const canRemoveSkill = gameState.ownedSkills.length > 0 && gameState.playerCredits >= SHOP_REMOVE_PRICE;
+    const removePrice = applyShopDiscount(SHOP_REMOVE_PRICE);
+    const canRemoveSkill = gameState.ownedSkills.length > 0 && gameState.playerCredits >= removePrice;
     const skService = document.createElement('div');
     skService.className = 'shop-service-card' + (canRemoveSkill ? ' can-buy' : '');
     skService.innerHTML = `
@@ -1133,12 +1142,12 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
     const skRemBtn = document.createElement('button');
     skRemBtn.className = 'shop-price-btn' + (!canRemoveSkill && gameState.ownedSkills.length > 0 ? ' unaffordable' : '');
     skRemBtn.disabled = gameState.ownedSkills.length === 0;
-    skRemBtn.innerHTML = gameState.ownedSkills.length === 0 ? '削除できるスキルがありません' : `${SHOP_COIN_SVG} ${SHOP_REMOVE_PRICE} C でスキル削除`;
+    skRemBtn.innerHTML = gameState.ownedSkills.length === 0 ? '削除できるスキルがありません' : `${SHOP_COIN_SVG} ${removePrice} C でスキル削除`;
     skRemBtn.onclick = () => {
       if (gameState.ownedSkills.length === 0) return;
-      if (gameState.playerCredits < SHOP_REMOVE_PRICE) {
+      if (gameState.playerCredits < removePrice) {
         playErrorSound();
-        setShopStatusMessage(`クレジットが不足しています（必要：${SHOP_REMOVE_PRICE} C / 所持：${gameState.playerCredits} C）`, true);
+        setShopStatusMessage(`クレジットが不足しています（必要：${removePrice} C / 所持：${gameState.playerCredits} C）`, true);
         return;
       }
       playSE('normal_10');
@@ -1147,9 +1156,9 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         if (!removedSk || skillRemoveCommitted) return;
         skillRemoveCommitted = true;
         const prevCr = gameState.playerCredits;
-        gameState.playerCredits -= SHOP_REMOVE_PRICE;
-        recordShopCrSpent(SHOP_REMOVE_PRICE);
-        setShopStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました（-${SHOP_REMOVE_PRICE} C）`);
+        gameState.playerCredits -= removePrice;
+        recordShopCrSpent(removePrice);
+        setShopStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました（-${removePrice} C）`);
         renderShopScreen({ skipCredits: true });
         playCreditCountUpSound();
         animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
@@ -1168,7 +1177,7 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
     skService.appendChild(skRemBtn);
     serviceGrid.appendChild(skService);
     const cardRemoveSold = Boolean(gameState.activeShopState.cardRemoveSold);
-    const canRemoveCard = !cardRemoveSold && gameState.persistentDeck.length > 1 && gameState.playerCredits >= SHOP_REMOVE_PRICE;
+    const canRemoveCard = !cardRemoveSold && gameState.persistentDeck.length > 1 && gameState.playerCredits >= removePrice;
     const cdService = document.createElement('div');
     cdService.className = 'shop-service-card' + (cardRemoveSold ? ' sold-out' : (canRemoveCard ? ' can-buy' : ''));
     cdService.innerHTML = `
@@ -1189,12 +1198,12 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
     const cdRemBtn = document.createElement('button');
     cdRemBtn.className = 'shop-price-btn' + (!cardRemoveSold && !canRemoveCard && gameState.persistentDeck.length > 1 ? ' unaffordable' : '');
     cdRemBtn.disabled = cardRemoveSold || gameState.persistentDeck.length <= 1;
-    cdRemBtn.innerHTML = cardRemoveSold ? '✓ SOLD OUT' : (gameState.persistentDeck.length <= 1 ? 'デッキが1枚以下のため削除できません' : `${SHOP_COIN_SVG} ${SHOP_REMOVE_PRICE} C でカード削除`);
+    cdRemBtn.innerHTML = cardRemoveSold ? '✓ SOLD OUT' : (gameState.persistentDeck.length <= 1 ? 'デッキが1枚以下のため削除できません' : `${SHOP_COIN_SVG} ${removePrice} C でカード削除`);
     cdRemBtn.onclick = () => {
       if (cardRemoveSold || gameState.persistentDeck.length <= 1) return;
-      if (gameState.playerCredits < SHOP_REMOVE_PRICE) {
+      if (gameState.playerCredits < removePrice) {
         playErrorSound();
-        setShopStatusMessage(`クレジットが不足しています（必要：${SHOP_REMOVE_PRICE} C / 所持：${gameState.playerCredits} C）`, true);
+        setShopStatusMessage(`クレジットが不足しています（必要：${removePrice} C / 所持：${gameState.playerCredits} C）`, true);
         return;
       }
       playSE('normal_10');
@@ -1203,16 +1212,16 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         if (!cardData || cardRemoveCommitted) return;
         cardRemoveCommitted = true;
         const prevCr = gameState.playerCredits;
-        gameState.playerCredits -= SHOP_REMOVE_PRICE;
-        recordShopCrSpent(SHOP_REMOVE_PRICE);
+        gameState.playerCredits -= removePrice;
+        recordShopCrSpent(removePrice);
         gameState.activeShopState.cardRemoveSold = true;
-        setShopStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました（-${SHOP_REMOVE_PRICE} C）`);
+        setShopStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました（-${removePrice} C）`);
         renderShopScreen({ skipCredits: true });
         playCreditCountUpSound();
         animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
       };
       openDeckCardRemoveModal({
-        title: `カード削除（${SHOP_REMOVE_PRICE} クレジット）`,
+        title: `カード削除（${removePrice} クレジット）`,
         sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセル可）',
         onCommitted: commitCardRemoveOnce,
         onCancel: () => {
@@ -1252,17 +1261,21 @@ export function openShopScreen(node) {
     floor: node.floor,
     cards: lineup.cards.map(card => ({
     card,
-    price: SHOP_CARD_PRICE[card['レアリティ']] || 30,
+    price: applyShopDiscount(SHOP_CARD_PRICE[card['レアリティ']] || 30),
     sold: false })),
     skills: lineup.skills.map(skill => ({
     skill,
-    price: SHOP_SKILL_PRICE[skill['レアリティ']] || 50,
+    price: applyShopDiscount(SHOP_SKILL_PRICE[skill['レアリティ']] || 50),
     sold: false })),
     cardRemoveSold: false
   };
   const titleEl = $('shop-screen-title-text') || $('shop-screen-title');
   if (titleEl) titleEl.innerText = `ショップ（${node.floor}F）`;
-  setShopStatusMessage('クレジットを消費してカード・スキルの購入や削除ができます（併用可）');
+  const discountRate = !gameState.isTutorialMode && Array.isArray(gameState.activeUpgradeIds)
+    ? Math.min(1, Math.max(0, Number(aggregateSupportEffects(gameState.activeUpgradeIds).shopDiscountRate) || 0))
+    : 0;
+  const discountNote = discountRate > 0 ? ` ／ 優待契約 ${Math.round(discountRate * 100)}% OFF 適用中` : '';
+  setShopStatusMessage(`クレジットを消費してカード・スキルの購入や削除ができます（併用可）${discountNote}`);
   const scrollBody = $('shop-scroll-body');
   if (scrollBody) scrollBody.scrollTop = 0;
   renderShopScreen();
@@ -1354,17 +1367,19 @@ export function renderRestScreen() {
   const used = gameState.activeRestState.used;
   const chosenId = gameState.activeRestState.chosenId;
   const hasMastery = getSkillCount(59);
-  const ratio = hasMastery ? 0.5 : 0.3;
+  const ratio = hasMastery ? REST_BASE_HEAL_RATE + 0.2 : REST_BASE_HEAL_RATE;
+  const basePct = Math.round(REST_BASE_HEAL_RATE * 100);
+  const totalPct = Math.round(ratio * 100);
   const baseHeal = max(1, M.floor(gameState.maxHP * ratio));
   const totalHeal = baseHeal + (getSkillCount(12) ? getSkillCount(12) : 0);
   const options = [
     {
       id: 'restore',
       iconColor: '#2ed573',
-      title: hasMastery ? 'レストア（HP50%回復＋カード3択）' : 'レストア（最大HPの30%回復）',
+      title: hasMastery ? `レストア（HP${totalPct}%回復＋カード3択）` : `レストア（最大HPの${basePct}%回復）`,
       desc: hasMastery
       ? `【レストアマスタリー発動中】HPを ${totalHeal} 回復し、さらにカード3択から1枚獲得します。`
-      : `最大HPの30%（HP +${totalHeal}）を回復します。`,
+      : `最大HPの${basePct}%（HP +${totalHeal}）を回復します。`,
       disabled: used,
       onChoose: () => {
         playSE('rest_select');

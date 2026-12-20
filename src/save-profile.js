@@ -12,6 +12,13 @@ import {
   SUPPORT_UPGRADE_MASTER,
   ACHIEVEMENT_MASTER,
   DANGER_RANK_CONFIG,
+  INITIAL_HP,
+  INITIAL_UNDO_COUNT,
+  INITIAL_MULLIGAN_COUNT,
+  RETRY_XP_PENALTY_PCT,
+  RETRY_XP_ZERO_COUNT,
+  SHOP_DISCOUNT_RATE,
+  RUN_HISTORY_MAX,
   getDifficultyConfig,
   getCardById,
   getSkillById,
@@ -62,7 +69,7 @@ export const SUPPORT_EFFECT_TABLE = {
   sup_11: { turn1EnergyBonus: 2 },
   sup_12: { cardChoiceBonus: 1 },
   sup_13: { skillChoiceBonus: 1 },
-  sup_14: { shopDiscountRate: 0.3, shopNodeBonus: 1 },
+  sup_14: { shopDiscountRate: SHOP_DISCOUNT_RATE, shopNodeBonus: 1 },
   sup_15: { reviveOnce: true, reviveHpRate: 0.6 },
   sup_16: { startCardChoice: 1 },
   sup_17: { startSkillChoice: 1 },
@@ -822,9 +829,9 @@ export function calculateGameOverXp(params = {}) {
     Math.round((floorRate + hardRate + underParRate) * 1e9) / 1e9
   );
   const safeRetryCount = Math.max(0, Math.floor(Number(params?.retryCount) || 0));
-  const retryPct = safeRetryCount >= 4 ? 0 : Math.max(0, 100 - safeRetryCount * 30);
+  const retryPct = safeRetryCount >= RETRY_XP_ZERO_COUNT ? 0 : Math.max(0, 100 - safeRetryCount * RETRY_XP_PENALTY_PCT);
   const rawGameOverXp = Math.max(0, Math.floor(targetClearXp * appliedRate));
-  const gainedXp = safeRetryCount >= 4 ? 0 : Math.max(0, Math.floor((rawGameOverXp * retryPct) / 100));
+  const gainedXp = safeRetryCount >= RETRY_XP_ZERO_COUNT ? 0 : Math.max(0, Math.floor((rawGameOverXp * retryPct) / 100));
 
   return {
     isSimulator: false,
@@ -874,7 +881,7 @@ export function calculateRunXpBreakdown({
   const cfg = getDifficultyConfig(diff);
   const resolvedContractTitle = contractTitle || (contractId ? getContractFlavorById(contractId)?.title : '') || '標準依頼';
   const safeRetryCount = Math.max(0, Math.floor(Number(retryCount) || 0));
-  const retryPct = safeRetryCount >= 4 ? 0 : Math.max(0, 100 - safeRetryCount * 30);
+  const retryPct = safeRetryCount >= RETRY_XP_ZERO_COUNT ? 0 : Math.max(0, 100 - safeRetryCount * RETRY_XP_PENALTY_PCT);
   const retryMult = retryPct / 100;
 
   if (diff === 0) {
@@ -986,7 +993,7 @@ export function calculateRunXpBreakdown({
         key: 'retry',
         label: 'リトライ',
         valueText: `×${formatXpMultiplier(retryMult)}`,
-        note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * 30)}%)` : 'ペナルティなし',
+        note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * RETRY_XP_PENALTY_PCT)}%)` : 'ペナルティなし',
         highlight: false,
       },
     );
@@ -1029,7 +1036,7 @@ export function calculateRunXpBreakdown({
   const supMult = aggregateSupportEffects(activeUpgradeIds).xpMult;
   const cMult = Number.isFinite(Number(contractXpMult)) && Number(contractXpMult) > 0 ? Number(contractXpMult) : 1;
   const rawTotalXp = Math.max(0, Math.floor((base + firstBonus) * cMult * bossMult * hardMult * supMult));
-  const totalXp = safeRetryCount >= 4 ? 0 : Math.max(0, Math.floor((rawTotalXp * retryPct) / 100));
+  const totalXp = safeRetryCount >= RETRY_XP_ZERO_COUNT ? 0 : Math.max(0, Math.floor((rawTotalXp * retryPct) / 100));
 
   const xpSupportNames = (activeUpgradeIds || [])
     .filter((id) => SUPPORT_EFFECT_TABLE[id]?.xpMult)
@@ -1092,7 +1099,7 @@ export function calculateRunXpBreakdown({
         key: 'retry',
         label: 'リトライ',
         valueText: `×${formatXpMultiplier(retryMult)}`,
-        note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * 30)}%)` : 'ペナルティなし',
+        note: safeRetryCount > 0 ? `${safeRetryCount}回リトライ (-${Math.min(100, safeRetryCount * RETRY_XP_PENALTY_PCT)}%)` : 'ペナルティなし',
         highlight: false,
       },
     ],
@@ -1122,14 +1129,14 @@ export function applyRunConfigToGameState(config = {}, profile = null) {
   }
 
   const effects = evalRes.effects;
-  const maxHp = Math.max(1, 10 + (effects.maxHpBonus || 0));
+  const maxHp = Math.max(1, INITIAL_HP + (effects.maxHpBonus || 0));
   const bonusCr = isPractice ? 0 : Math.max(0, Math.floor(Number(config.bonusCr) || 0));
   const carryoverBonusCr = isPractice
     ? 0
     : Math.max(0, Math.floor(Number(config.carryoverBonusCr ?? profile?.pendingBonusCr) || 0));
   const credits = isPractice ? 0 : Math.max(0, 50 + (effects.creditBonus || 0) + bonusCr + carryoverBonusCr);
-  const maxUndo = 3 + (effects.maxUndoBonus || 0);
-  const mulligan = 3 + (effects.mulliganBonus || 0);
+  const maxUndo = INITIAL_UNDO_COUNT + (effects.maxUndoBonus || 0);
+  const mulligan = INITIAL_MULLIGAN_COUNT + (effects.mulliganBonus || 0);
   const initialSkills = (diffCfg?.initialSkillIds || [])
     .map((sid) => getSkillById(sid))
     .filter(Boolean)
@@ -1322,8 +1329,8 @@ export function applyRunResultToProfile(
       deckCardIds: safeDeckCardIds,
       activeUpgradeIds: safeActiveUpgradeIds,
     });
-    if (base.runHistory.length > 20) {
-      base.runHistory = base.runHistory.slice(0, 20);
+    if (base.runHistory.length > RUN_HISTORY_MAX) {
+      base.runHistory = base.runHistory.slice(0, RUN_HISTORY_MAX);
     }
   }
 
@@ -1613,7 +1620,7 @@ export function normalizeProfileSave(raw) {
       : def.seVolume,
     stats,
     runHistory: Array.isArray(raw.runHistory)
-      ? raw.runHistory.slice(0, 20).map((h) => ({
+      ? raw.runHistory.slice(0, RUN_HISTORY_MAX).map((h) => ({
         timestamp: typeof h?.timestamp === 'string' ? h.timestamp : '',
         difficulty: Math.max(0, Math.min(10, Math.floor(Number(h?.difficulty) || 1))),
         isCleared: Boolean(h?.isCleared),

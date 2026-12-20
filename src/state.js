@@ -1,7 +1,13 @@
 // src/state.js
+import {
+  MAX_HAND_IN_TURN,
+  MAX_SKILLS,
+  INITIAL_HP,
+  INITIAL_UNDO_COUNT,
+  INITIAL_MULLIGAN_COUNT,
+} from './masters.js';
 
-export const MAX_HAND_IN_TURN = 10;
-export const MAX_SKILLS = 4;
+export { MAX_HAND_IN_TURN, MAX_SKILLS };
 
 export const PHASE = {
   TITLE: 'TITLE',
@@ -53,9 +59,9 @@ export const defaultState = {
   clock: 0,
 
   // プレイヤー・ランリソース
-  maxHP: 10,
-  currentHP: 10,
-  stageStartHP: 10,
+  maxHP: INITIAL_HP,
+  currentHP: INITIAL_HP,
+  stageStartHP: INITIAL_HP,
   playerCredits: 0,
   stageStartCredits: 0,
   persistentDeck: [],
@@ -68,12 +74,12 @@ export const defaultState = {
   stageStartDestroyCounter: 0,
 
   // UNDO・引き直し・履歴
-  maxUndoCount: 3,
-  totalUndoCount: 3,
-  totalMulliganCount: 3,
-  stageStartMaxUndoCount: 3,
-  stageStartUndoCount: 3,
-  stageStartMulliganCount: 3,
+  maxUndoCount: INITIAL_UNDO_COUNT,
+  totalUndoCount: INITIAL_UNDO_COUNT,
+  totalMulliganCount: INITIAL_MULLIGAN_COUNT,
+  stageStartMaxUndoCount: INITIAL_UNDO_COUNT,
+  stageStartUndoCount: INITIAL_UNDO_COUNT,
+  stageStartMulliganCount: INITIAL_MULLIGAN_COUNT,
   undoStack: [],
   hasUsedUndoInStage: false,
   hasUsedCardInStage: false,

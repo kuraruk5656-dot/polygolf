@@ -23,12 +23,12 @@ Vite + Three.js + Vanilla JS（単一HTMLビルド構成）。
 - `src/styles/08-debug.css` : 開発用デバッグパネル（配布ビルド時に `@import` 削除で完全除外可能）
 
 ### Layer 1: Independent Leaves (6 files)
-- `src/masters.js` : 全マスターデータ定義および軽量境界ヘルパー（外部依存ゼロ）
+- `src/masters.js` : 共通ゲームルール定数・全マスターデータ定義および軽量境界ヘルパー（外部依存ゼロ）
 - `src/prng.js` : シード付き乱数・シャッフル（シード変更はアクセサ経由）
 - `src/audio.js` : Web Audio API によるSE制御（`masters.js` のみ依存）
 - `src/map-core.js` : マップ生成・ルート計算の純粋ロジック（外部依存ゼロ）
 - `src/geometry.js` : 平面図形の移動・衝突・スナップ幾何計算（`three` のみ依存）
-- `src/state.js` : `gameState`・定数・UNDOスナップショット管理（外部依存ゼロ）
+- `src/state.js` : `gameState`・`PHASE`・UNDOスナップショット管理（`masters.js` のみ依存／`MAX_HAND_IN_TURN`・`MAX_SKILLS` は再export）
 
 ### Layer 2: Domain Logic (2 files / DOM & Three.js 非依存)
 - `src/save-profile.js` : セーブ／プロフィール・中断データ・ランク・実績判定・JSON入出力

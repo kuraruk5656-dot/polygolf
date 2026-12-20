@@ -8,6 +8,7 @@ import {
   PLAY_GUIDE_CATEGORIES,
   PLAY_GUIDE_ARTICLES,
   GUIDE_SVGS,
+  SHOP_LINEUP_TARGETS,
   DANGER_RANK_CONFIG,
   getDifficultyConfig,
   getContractFlavorById,
@@ -606,16 +607,7 @@ export function drawShopLineup() {
     const picked = [];
     const usedIds = new Set();
     let rareCount = 0;
-    const targets = [
-      'common',
-      'common',
-      'common',
-      'common',
-      'strange',
-      'strange',
-      'strange',
-      'rare'
-    ].slice(0, totalCount);
+    const targets = SHOP_LINEUP_TARGETS.slice(0, totalCount);
     for (const rawRar of targets) {
       const targetRar = (rawRar === 'rare' && rareCount >= maxRare) ? 'strange' : rawRar;
       let rarPool = pool.filter(it => it['レアリティ'] === targetRar && !usedIds.has(it.id));

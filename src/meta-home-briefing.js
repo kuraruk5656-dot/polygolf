@@ -1797,9 +1797,9 @@ function generateContractCandidates() {
     const slotRng = createLocalRng(mapSeed ^ (idx * 7919));
 
     let slotDiff = 1;
-    if (idx === 0) {
+    if (slot.role === 'HIGH_RISK') {
       slotDiff = Math.max(1, cap);
-    } else if (idx === 1 || idx === 2) {
+    } else if (slot.role === 'STANDARD') {
       const minD = Math.max(1, cap - 5);
       const maxD = Math.max(1, cap - 1);
       slotDiff = minD + Math.floor(slotRng() * (Math.max(0, maxD - minD) + 1));
