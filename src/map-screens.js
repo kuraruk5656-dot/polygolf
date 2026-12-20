@@ -1141,19 +1141,27 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         return;
       }
       playSE('normal_10');
+      let skillRemoveCommitted = false;
+      const commitSkillRemoveOnce = removedSk => {
+        if (!removedSk || skillRemoveCommitted) return;
+        skillRemoveCommitted = true;
+        const prevCr = gameState.playerCredits;
+        gameState.playerCredits -= SHOP_REMOVE_PRICE;
+        recordShopCrSpent(SHOP_REMOVE_PRICE);
+        setShopStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました（-${SHOP_REMOVE_PRICE} C）`);
+        renderShopScreen({ skipCredits: true });
+        playCreditCountUpSound();
+        animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
+      };
       openSkillRemoveModal(removedSk => {
         if (removedSk) {
-          const prevCr = gameState.playerCredits;
-          gameState.playerCredits -= SHOP_REMOVE_PRICE;
-          recordShopCrSpent(SHOP_REMOVE_PRICE);
-          setShopStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました（-${SHOP_REMOVE_PRICE} C）`);
-          renderShopScreen({ skipCredits: true });
-          playCreditCountUpSound();
-          animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
-        } else {
+          commitSkillRemoveOnce(removedSk);
+        } else if (!skillRemoveCommitted) {
           setShopStatusMessage('スキル削除をキャンセルしました');
           renderShopScreen();
         }
+      }, true, {
+        onCommitted: commitSkillRemoveOnce,
       });
     };
     skService.appendChild(skRemBtn);
@@ -1189,23 +1197,29 @@ export function renderShopScreen({ skipCredits = false, skipSkillHud = false } =
         return;
       }
       playSE('normal_10');
+      let cardRemoveCommitted = false;
+      const commitCardRemoveOnce = cardData => {
+        if (!cardData || cardRemoveCommitted) return;
+        cardRemoveCommitted = true;
+        const prevCr = gameState.playerCredits;
+        gameState.playerCredits -= SHOP_REMOVE_PRICE;
+        recordShopCrSpent(SHOP_REMOVE_PRICE);
+        gameState.activeShopState.cardRemoveSold = true;
+        setShopStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました（-${SHOP_REMOVE_PRICE} C）`);
+        renderShopScreen({ skipCredits: true });
+        playCreditCountUpSound();
+        animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
+      };
       openDeckCardRemoveModal({
         title: `カード削除（${SHOP_REMOVE_PRICE} クレジット）`,
         sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセル可）',
+        onCommitted: commitCardRemoveOnce,
         onCancel: () => {
+          if (cardRemoveCommitted) return;
           setShopStatusMessage('カード削除をキャンセルしました');
           renderShopScreen();
         },
-        onRemoved: cardData => {
-          const prevCr = gameState.playerCredits;
-          gameState.playerCredits -= SHOP_REMOVE_PRICE;
-          recordShopCrSpent(SHOP_REMOVE_PRICE);
-          gameState.activeShopState.cardRemoveSold = true;
-          setShopStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました（-${SHOP_REMOVE_PRICE} C）`);
-          renderShopScreen({ skipCredits: true });
-          playCreditCountUpSound();
-          animateCreditsCountUp(prevCr, gameState.playerCredits, 1000);
-        }
+        onRemoved: commitCardRemoveOnce
       });
     };
     cdService.appendChild(cdRemBtn);
@@ -1395,13 +1409,23 @@ export function renderRestScreen() {
           return;
         }
         playSE('normal_10');
+        let skillRemoveCommitted = false;
+        const commitSkillRemoveOnce = removedSk => {
+          if (!removedSk || skillRemoveCommitted) return;
+          skillRemoveCommitted = true;
+          gameState.activeRestState.used = true;
+          gameState.activeRestState.chosenId = 'skill_remove';
+          setRestStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました。「マップへ戻る」で次へ進めます`);
+          renderRestScreen();
+        };
         openSkillRemoveModal(removedSk => {
           if (removedSk) {
-            gameState.activeRestState.used = true;
-            gameState.activeRestState.chosenId = 'skill_remove';
-            setRestStatusMessage(`スキル「${removedSk['スキル名']}」を削除しました。「マップへ戻る」で次へ進めます`);
+            commitSkillRemoveOnce(removedSk);
+          } else if (!skillRemoveCommitted) {
+            renderRestScreen();
           }
-          renderRestScreen();
+        }, true, {
+          onCommitted: commitSkillRemoveOnce,
         });
       }
     },
@@ -1420,18 +1444,24 @@ export function renderRestScreen() {
           return;
         }
         playSE('normal_10');
+        let cardRemoveCommitted = false;
+        const commitCardRemoveOnce = cardData => {
+          if (!cardData || cardRemoveCommitted) return;
+          cardRemoveCommitted = true;
+          gameState.activeRestState.used = true;
+          gameState.activeRestState.chosenId = 'card_remove';
+          setRestStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました。「マップへ戻る」で次へ進めます`);
+          renderRestScreen();
+        };
         openDeckCardRemoveModal({
           title: `${getIconSVG('remove')}セーフゾーン - カードを1枚削除`,
           sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセル可）',
+          onCommitted: commitCardRemoveOnce,
           onCancel: () => {
+            if (cardRemoveCommitted) return;
             renderRestScreen();
           },
-          onRemoved: cardData => {
-            gameState.activeRestState.used = true;
-            gameState.activeRestState.chosenId = 'card_remove';
-            setRestStatusMessage(`カード「${cardData['カード名']}」をデッキから削除しました。「マップへ戻る」で次へ進めます`);
-            renderRestScreen();
-          }
+          onRemoved: commitCardRemoveOnce
         });
       }
     }

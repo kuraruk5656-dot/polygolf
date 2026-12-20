@@ -2534,6 +2534,7 @@ function disposeBoardObject(obj) {
 export function clearBoardMeshes() {
   resetBossCoreNormalizationEffect();
   clearGeometricMoveHighlight();
+  clearSpecialFloorOverlapVisuals();
   boardGroup.visible = true;
   gameState.panelMeshes.forEach(disposeBoardObject);
   gameState.holeMeshes.forEach(disposeBoardObject);
@@ -2829,9 +2830,375 @@ export function createSpecialFloorMesh(floorSpec) {
 export function syncSpecialFloorsFromState(floors = gameState.specialFloors) {
   (gameState.specialFloorMeshes || []).forEach(disposeBoardObject);
   gameState.specialFloorMeshes = [];
+  clearSpecialFloorOverlapVisuals();
   (floors || []).forEach(spec => {
     if (!spec) return;
     createSpecialFloorMesh(spec);
+  });
+}
+
+// ============================================================================
+// 特殊床 × パネル 重なり領域の半透明ネオン発光・発動時強発光エフェクト
+// ============================================================================
+
+const SF_OVERLAP_COLORS = {
+  damage: {
+    fill: 0xf97316,
+    glow: 0xff7a18,
+    edge: 0xffba66,
+    flashCore: 0xffe9cc,
+    flashGlow: 0xff6a00,
+  },
+  error: {
+    fill: 0xa855f7,
+    glow: 0xc084fc,
+    edge: 0xf0abfc,
+    flashCore: 0xf5e8ff,
+    flashGlow: 0x9333ea,
+  },
+};
+
+const specialFloorOverlapState = {
+  group: null,
+  lastSig: '',
+  entries: [],
+};
+
+function clearSpecialFloorOverlapVisuals() {
+  if (specialFloorOverlapState.group) {
+    disposeBoardObject(specialFloorOverlapState.group);
+    specialFloorOverlapState.group = null;
+  }
+  specialFloorOverlapState.lastSig = '';
+  specialFloorOverlapState.entries = [];
+  (gameState.panelMeshes || []).forEach(p => {
+    if (p?.material && p.material.opacity !== 1.0) {
+      p.material.opacity = 1.0;
+    }
+  });
+}
+
+function polygonSignedArea2D(pts) {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return sum * 0.5;
+}
+
+/**
+ * 凸ポリゴンを軸平行矩形の片側半平面でクリップする（Sutherland–Hodgman 法）
+ */
+function clipPolygonHalfPlane(pts, isInside, intersect) {
+  const out = [];
+  const n = pts.length;
+  if (n === 0) return out;
+  for (let i = 0; i < n; i++) {
+    const cur = pts[i];
+    const prev = pts[(i + n - 1) % n];
+    const curIn = isInside(cur);
+    const prevIn = isInside(prev);
+    if (curIn) {
+      if (!prevIn) out.push(intersect(prev, cur));
+      out.push(cur);
+    } else if (prevIn) {
+      out.push(intersect(prev, cur));
+    }
+  }
+  return out;
+}
+
+function clipConvexPolyToRect(poly, minX, minZ, maxX, maxZ) {
+  let pts = poly;
+  const lerpPt = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  pts = clipPolygonHalfPlane(pts, p => p.x >= minX, (a, b) => lerpPt(a, b, (minX - a.x) / ((b.x - a.x) || 1e-12)));
+  pts = clipPolygonHalfPlane(pts, p => p.x <= maxX, (a, b) => lerpPt(a, b, (maxX - a.x) / ((b.x - a.x) || 1e-12)));
+  pts = clipPolygonHalfPlane(pts, p => p.y >= minZ, (a, b) => lerpPt(a, b, (minZ - a.y) / ((b.y - a.y) || 1e-12)));
+  pts = clipPolygonHalfPlane(pts, p => p.y <= maxZ, (a, b) => lerpPt(a, b, (maxZ - a.y) / ((b.y - a.y) || 1e-12)));
+  return pts;
+}
+
+/**
+ * パネルポリゴン（凸・凹どちらも対応）と特殊床矩形の正確な交差領域を
+ * 三角形配列と外周境界エッジ配列（内部共有辺を相殺）で返す。
+ */
+function computePanelFloorOverlapGeometryData(panelPolyXZ, floorSpec) {
+  if (!panelPolyXZ || panelPolyXZ.length < 3 || !floorSpec) return null;
+  const fx = Number(floorSpec.x);
+  const fz = Number(floorSpec.z);
+  const fw = max(0, Number(floorSpec.w ?? floorSpec.width ?? 1));
+  const fd = max(0, Number(floorSpec.d ?? floorSpec.depth ?? 1));
+  if (!Number.isFinite(fx) || !Number.isFinite(fz) || fw <= 0 || fd <= 0) return null;
+
+  let pMinX = Infinity, pMaxX = -Infinity, pMinZ = Infinity, pMaxZ = -Infinity;
+  for (const v of panelPolyXZ) {
+    if (v.x < pMinX) pMinX = v.x;
+    if (v.x > pMaxX) pMaxX = v.x;
+    if (v.y < pMinZ) pMinZ = v.y;
+    if (v.y > pMaxZ) pMaxZ = v.y;
+  }
+  const fMaxX = fx + fw;
+  const fMaxZ = fz + fd;
+  if (pMaxX <= fx + 1e-5 || fMaxX <= pMinX + 1e-5 || pMaxZ <= fz + 1e-5 || fMaxZ <= pMinZ + 1e-5) {
+    return null;
+  }
+
+  const triIndices = THREE.ShapeUtils.triangulateShape(panelPolyXZ, []);
+  if (!triIndices || triIndices.length === 0) return null;
+
+  const triVerts = [];
+  const edgeMap = new Map();
+  const ptKey = (p) => `${round(p.x * 1000)},${round(p.y * 1000)}`;
+  let totalArea = 0;
+
+  for (const [ia, ib, ic] of triIndices) {
+    const tri = [panelPolyXZ[ia], panelPolyXZ[ib], panelPolyXZ[ic]];
+    const clipped = clipConvexPolyToRect(tri, fx, fz, fMaxX, fMaxZ);
+    if (clipped.length < 3) continue;
+    const area = polygonSignedArea2D(clipped);
+    if (abs(area) <= 1e-5) continue;
+    totalArea += abs(area);
+    const ordered = area < 0 ? [...clipped].reverse() : clipped;
+
+    // ファン分割で三角形頂点を収集
+    for (let i = 1; i < ordered.length - 1; i++) {
+      const a = ordered[0];
+      const b = ordered[i];
+      const c = ordered[i + 1];
+      triVerts.push(a.x, 0, a.y, c.x, 0, c.y, b.x, 0, b.y);
+    }
+
+    // 逆向き共有辺を相殺し、真の外周ボーダーだけを残す
+    for (let i = 0; i < ordered.length; i++) {
+      const a = ordered[i];
+      const b = ordered[(i + 1) % ordered.length];
+      const ka = ptKey(a);
+      const kb = ptKey(b);
+      if (ka === kb) continue;
+      const revKey = `${kb}->${ka}`;
+      if (edgeMap.has(revKey)) {
+        edgeMap.delete(revKey);
+      } else {
+        edgeMap.set(`${ka}->${kb}`, [a, b]);
+      }
+    }
+  }
+
+  if (totalArea <= 1e-5 || triVerts.length < 9) return null;
+  const borderVerts = [];
+  edgeMap.forEach(([a, b]) => {
+    borderVerts.push(a.x, 0, a.y, b.x, 0, b.y);
+  });
+  return { triVerts, borderVerts };
+}
+
+function getPanelTopY(panel) {
+  return max(0, Number(panel?.position?.y || 0)) + 0.092;
+}
+
+function buildOverlapNeonMeshGroup(overlapData, floorType, yPos, options = {}) {
+  const palette = SF_OVERLAP_COLORS[floorType] || SF_OVERLAP_COLORS.damage;
+  const {
+    fillColor = palette.fill,
+    glowColor = palette.glow,
+    edgeColor = palette.edge,
+    fillOpacity = 0.24,
+    glowOpacity = 0.42,
+    edgeOpacity = 0.92,
+    renderOrderBase = 24,
+  } = options;
+
+  const grp = new THREE.Group();
+  grp.position.y = yPos;
+
+  const fillGeo = new THREE.BufferGeometry();
+  fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(overlapData.triVerts, 3));
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: fillColor,
+    transparent: true,
+    opacity: fillOpacity,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+  fillMesh.renderOrder = renderOrderBase;
+
+  const glowGeo = new THREE.BufferGeometry();
+  glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(overlapData.triVerts, 3));
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: glowColor,
+    transparent: true,
+    opacity: glowOpacity,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+  glowMesh.position.y = 0.002;
+  glowMesh.renderOrder = renderOrderBase + 1;
+
+  grp.add(fillMesh, glowMesh);
+
+  let edgeMat = null;
+  if (overlapData.borderVerts.length >= 6) {
+    const edgeGeo = new THREE.BufferGeometry();
+    edgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(overlapData.borderVerts, 3));
+    edgeMat = new THREE.LineBasicMaterial({
+      color: edgeColor,
+      transparent: true,
+      opacity: edgeOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
+    edgeLines.position.y = 0.005;
+    edgeLines.renderOrder = renderOrderBase + 2;
+    grp.add(edgeLines);
+  }
+
+  return { group: grp, fillMat, glowMat, edgeMat };
+}
+
+function updateSpecialFloorPanelOverlaps(liteActive = false) {
+  const floors = gameState.specialFloors || [];
+  const panels = (gameState.panelMeshes || []).filter(p => p && p.visible);
+  if (floors.length === 0 || panels.length === 0) {
+    if (specialFloorOverlapState.group) {
+      clearSpecialFloorOverlapVisuals();
+    }
+    return;
+  }
+
+  // 変化時のみメッシュを再構築し、通常フレームはパルスのみ更新する
+  const sigParts = [String(floors.length)];
+  for (const f of floors) {
+    if (!f) continue;
+    sigParts.push(`${f.floorType}:${f.x},${f.z},${f.w ?? f.width ?? 1},${f.d ?? f.depth ?? 1}`);
+  }
+  for (const p of panels) {
+    sigParts.push(`${p.uuid}:${p.position.x.toFixed(3)},${p.position.y.toFixed(2)},${p.position.z.toFixed(3)},${p.rotation.z.toFixed(3)},${p.scale.x.toFixed(2)},${p.scale.y.toFixed(2)},${p.scale.z.toFixed(2)}`);
+  }
+  const sig = sigParts.join('|');
+
+  if (sig !== specialFloorOverlapState.lastSig) {
+    if (specialFloorOverlapState.group) {
+      disposeBoardObject(specialFloorOverlapState.group);
+      specialFloorOverlapState.group = null;
+    }
+    specialFloorOverlapState.entries = [];
+    specialFloorOverlapState.lastSig = sig;
+
+    const overlappingPanels = new Set();
+    const root = new THREE.Group();
+
+    for (const p of panels) {
+      const verts3D = getPanelVertices(p);
+      if (!verts3D || verts3D.length < 3) continue;
+      const polyXZ = verts3D.map(v => V2(v.x, v.z));
+      const baseTopY = getPanelTopY(p);
+
+      for (const f of floors) {
+        if (!f) continue;
+        const floorType = f.floorType === 'error' ? 'error' : 'damage';
+        const data = computePanelFloorOverlapGeometryData(polyXZ, f);
+        if (!data) continue;
+        overlappingPanels.add(p);
+        const yOffset = floorType === 'error' ? 0.004 : 0;
+        const built = buildOverlapNeonMeshGroup(data, floorType, baseTopY + yOffset, {
+          fillOpacity: 0.24,
+          glowOpacity: 0.42,
+          edgeOpacity: 0.9,
+          renderOrderBase: floorType === 'error' ? 27 : 24,
+        });
+        built.phaseOffset = (Number(f.x) + Number(f.z)) * 0.4;
+        root.add(built.group);
+        specialFloorOverlapState.entries.push(built);
+      }
+    }
+
+    (gameState.panelMeshes || []).forEach(p => {
+      if (!p?.material) return;
+      p.material.opacity = overlappingPanels.has(p) ? 0.72 : 1.0;
+    });
+
+    if (specialFloorOverlapState.entries.length > 0) {
+      scene.add(root);
+      specialFloorOverlapState.group = root;
+    } else {
+      disposeBoardObject(root);
+    }
+  }
+
+  // パルスアニメーション（軽量モード時は控えめに固定）
+  if (specialFloorOverlapState.entries.length > 0) {
+    for (const entry of specialFloorOverlapState.entries) {
+      if (liteActive) {
+        entry.fillMat.opacity = 0.26;
+        entry.glowMat.opacity = 0.42;
+        if (entry.edgeMat) entry.edgeMat.opacity = 0.92;
+      } else {
+        const pulse = 0.5 + 0.5 * M.sin(gameState.clock * 4.2 + (entry.phaseOffset || 0));
+        entry.fillMat.opacity = 0.2 + pulse * 0.14;
+        entry.glowMat.opacity = 0.34 + pulse * 0.26;
+        if (entry.edgeMat) entry.edgeMat.opacity = 0.76 + pulse * 0.24;
+      }
+    }
+  }
+}
+
+function spawnSpecialFloorOverlapFlash(panel, floorType, fallbackFloor = null) {
+  if (!panel) return;
+  const palette = SF_OVERLAP_COLORS[floorType] || SF_OVERLAP_COLORS.damage;
+  const verts3D = getPanelVertices(panel);
+  if (!verts3D || verts3D.length < 3) return;
+  const polyXZ = verts3D.map(v => V2(v.x, v.z));
+  const baseTopY = getPanelTopY(panel) + 0.026 + (floorType === 'error' ? 0.008 : 0);
+
+  const floors = (gameState.specialFloors || []).filter(f => f && f.floorType === floorType);
+  if (fallbackFloor && !floors.includes(fallbackFloor)) {
+    floors.push(fallbackFloor);
+  }
+
+  const builtList = [];
+  for (const f of floors) {
+    const data = computePanelFloorOverlapGeometryData(polyXZ, f);
+    if (!data) continue;
+    builtList.push(buildOverlapNeonMeshGroup(data, floorType, baseTopY, {
+      fillColor: palette.flashGlow,
+      glowColor: palette.flashCore,
+      edgeColor: palette.edge,
+      fillOpacity: 0.72,
+      glowOpacity: 0.95,
+      edgeOpacity: 1.0,
+      renderOrderBase: floorType === 'error' ? 35 : 32,
+    }));
+  }
+  if (builtList.length === 0) return;
+
+  const flashRoot = new THREE.Group();
+  builtList.forEach(b => flashRoot.add(b.group));
+  scene.add(flashRoot);
+  registerTempEffect(flashRoot, scene, () => disposeBoardObject(flashRoot));
+
+  gameState.animations.push({
+    age: 0,
+    duration: 46,
+    update: (p) => {
+      // 急点灯 → 2回の鋭いパルス → 減衰フェードアウト
+      const wave = 0.72 + 0.28 * M.cos(p * PI * 4);
+      const env = p < 0.14 ? (p / 0.14) : M.pow(max(0, 1 - (p - 0.14) / 0.86), 1.35);
+      const intensity = env * wave;
+      const liftY = p * 0.045;
+      for (const b of builtList) {
+        b.group.position.y = baseTopY + liftY;
+        b.fillMat.opacity = 0.76 * intensity;
+        b.glowMat.opacity = 0.98 * intensity;
+        if (b.edgeMat) b.edgeMat.opacity = 1.0 * min(1, env * 1.15);
+      }
+    },
+    onComplete: () => cleanupTempEffect(flashRoot),
   });
 }
 
@@ -2857,6 +3224,7 @@ export function playSpecialFloorTriggerEffect({ panel, floor, floorType = 'damag
   if (!isDamage) {
     playErrorSound();
   }
+  spawnSpecialFloorOverlapFlash(panel, isDamage ? 'damage' : 'error', floor);
   const pos = V3(cx, 0.25, cz);
   spawnSupplyShockwaveRing(V3(cx, 0.04, cz), colorHex, {
     innerR: 0.24,
@@ -9323,6 +9691,7 @@ export function renderBattleFrame() {
         if (u.edgeMat) u.edgeMat.opacity = 0.76 + pulse * 0.2;
       });
     }
+    updateSpecialFloorPanelOverlaps(liteActive);
     (gameState.supplyCapsuleMeshes || []).forEach(cap => {
       updateSupplyCapsuleIdleAnimation(cap, gameState.clock);
     });

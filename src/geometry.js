@@ -106,7 +106,13 @@ export function computeCardMoveTransform(targetPanel, cardData, params = {}) {
     testPanel.quaternion.copy(endQuat);
     if (endScale) testPanel.scale.copy(endScale);
     testPanel.updateMatrixWorld();
-    outOfBounds = getPanelVertices(testPanel).some(
+    const arcOutOfBounds = !cardData.hasPierce
+      && cardData.type === 'rotate'
+      && cardData.angle === 180
+      && rotCenter
+      && selectedRotDir
+      && doesRotationArcExitBoard(targetPanel, rotCenter, rotAngle, 10);
+    outOfBounds = arcOutOfBounds || getPanelVertices(testPanel).some(
       v => round(v.x) < -10 || round(v.x) > 10 || round(v.z) < -10 || round(v.z) > 10
     );
     isSamePlacement = isSamePolygonPlacement(targetPanel, endPos, endQuat, endScale);
@@ -803,6 +809,45 @@ export function checkReflectCollision(movingPanel, pivotPt, axisType, otherPanel
 }
 
 /**
+ * 回転移動（Y軸まわり）の円弧軌道が盤面外壁 [-limit, limit] を越えて外を経由するか厳密判定する。
+ * 各頂点の X(t), Z(t) の極値角（±X / ±Z 軸方向通過時）のみを検査するため、
+ * サンプリング誤差・トンネリングは発生しない。壁への接点（1点接触のみ）は許可する。
+ */
+export function doesRotationArcExitBoard(targetPanel, center, angleRad, limit = 10) {
+  if (!targetPanel || !center || !Number.isFinite(angleRad) || abs(angleRad) <= 1e-9) return false;
+  const cx = Number(center.x) || 0;
+  const cz = Number(center.z) || 0;
+  const eps = 1e-6;
+  const twoPi = PI * 2;
+  const isAngleInSweep = (candRad) => {
+    if (angleRad > 0) {
+      let t = candRad % twoPi;
+      if (t < 0) t += twoPi;
+      return t > 1e-9 && t < angleRad - 1e-9;
+    }
+    let t = candRad % twoPi;
+    if (t > 0) t -= twoPi;
+    return t < -1e-9 && t > angleRad + 1e-9;
+  };
+  const verts = getPanelVertices(targetPanel);
+  for (const v of verts) {
+    const dx = v.x - cx;
+    const dz = v.z - cz;
+    const r = hypot2D(dx, dz);
+    if (r <= 1e-9) continue;
+    // X(t) = cx + dx cos(t) + dz sin(t) の極値: t = atan2(dz, dx) (+r), +π (-r)
+    const txMax = M.atan2(dz, dx);
+    if (isAngleInSweep(txMax) && cx + r > limit + eps) return true;
+    if (isAngleInSweep(txMax + PI) && cx - r < -limit - eps) return true;
+    // Z(t) = cz - dx sin(t) + dz cos(t) の極値: t = atan2(-dx, dz) (+r), +π (-r)
+    const tzMax = M.atan2(-dx, dz);
+    if (isAngleInSweep(tzMax) && cz + r > limit + eps) return true;
+    if (isAngleInSweep(tzMax + PI) && cz - r < -limit - eps) return true;
+  }
+  return false;
+}
+
+/**
  * 指定回転方向の経路および盤面内収まりが有効か事前判定する
  */
 export function checkRotateDirectionValid(targetPanel, center, angleRad, hasPierce, otherPanels) {
@@ -821,6 +866,11 @@ export function checkRotateDirectionValid(targetPanel, center, angleRad, hasPier
     v => round(v.x) < -10 || round(v.x) > 10 || round(v.z) < -10 || round(v.z) > 10
   );
   if (outOfBounds) return false;
+
+  // 180°回転移動は【貫通】がない場合、盤面外壁を衝突判定とし盤面外を経由する軌道を禁止する
+  if (!hasPierce && abs(angleRad) >= PI - 1e-6 && doesRotationArcExitBoard(targetPanel, center, angleRad, 10)) {
+    return false;
+  }
 
   if (hasPierce) {
     return !checkFinalOverlap(targetPanel, endPos, endQuat, otherPanels, false);

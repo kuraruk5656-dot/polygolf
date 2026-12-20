@@ -3,6 +3,7 @@ import {
   polygonsIntersect,
   triangulatePolygon,
   checkRotateDirectionValid,
+  doesRotationArcExitBoard,
   computeCardMoveTransform,
   checkFinalOverlap,
   checkReflectCollision,
@@ -180,6 +181,54 @@ const lAsymPts = [[0, 0], [3, 0], [3, 1], [1, 1], [1, 2], [0, 2]];
     ['6-3. 対称移動(-)後に他パネルと一部重なる配置を拒否 (computeCardMoveTransform)', refPartial.isValid, false],
     ['6-3. 対称移動(-)後に他パネルと完全に重なる配置を拒否 (checkReflectCollision)', checkReflectCollision(lMover, V3(0, 0, 2), '-', [lMover, lExactTarget]), true],
     ['6-3. 対称移動(-)後に他パネルと完全に重なる配置を拒否 (computeCardMoveTransform)', refExact.isValid, false],
+  );
+}
+
+// 7. 180°回転移動の盤面外壁衝突判定（盤面外を経由する軌道を禁止・片側のみ有効／貫通無効／壁接点は許可）
+{
+  // 7-1. 2x2 [7,9]x[8,10] を (7,8) まわりに 180°回転 → 終点 [5,7]x[6,8] は盤面内
+  // CW(-π): (9,10) が +Z を経由して z=8+2√2≈10.828 > 10 で禁止
+  // CCW(+π): 最大 x=7+2√2≈9.828 <= 10, 最小 z=8-2√2≈5.172 >= -10 で許可
+  const nearEdge = makePanel(sqPts(2, 2), 7, 8);
+  const oneSideCw = checkRotateDirectionValid(nearEdge, V3(7, 0, 8), -PI, false, [nearEdge]);
+  const oneSideCcw = checkRotateDirectionValid(nearEdge, V3(7, 0, 8), PI, false, [nearEdge]);
+  const oneSideTransformCw = computeCardMoveTransform(
+    nearEdge,
+    { type: 'rotate', angle: 180, hasPierce: false },
+    { rotCenter: V3(7, 0, 8), selectedRotDir: 'cw', blockers: [nearEdge] }
+  );
+  const oneSideTransformCcw = computeCardMoveTransform(
+    nearEdge,
+    { type: 'rotate', angle: 180, hasPierce: false },
+    { rotCenter: V3(7, 0, 8), selectedRotDir: 'ccw', blockers: [nearEdge] }
+  );
+  // 7-2. 隅 2x2 [8,10]x[8,10] を (8,8) まわりに 180°回転 → 終点 [6,8]x[6,8] は盤面内
+  //   貫通なし: 両方向とも盤面外経由のため拒否
+  //   貫通あり: 盤面外経由を許可
+  const cornerPanel = makePanel(sqPts(2, 2), 8, 8);
+  const cornerPierceCw = computeCardMoveTransform(
+    cornerPanel,
+    { type: 'rotate', angle: 180, hasPierce: true },
+    { rotCenter: V3(8, 0, 8), selectedRotDir: 'cw', blockers: [cornerPanel] }
+  );
+  // 7-3. 壁際 2x1 [8,10]x[0,1] を (8,0) まわりに 180°回転：
+  //   CW(-π): (10,1) は +Z 通過のみ (x<=10) → 許可
+  //   CCW(+π): (10,1) が +X 通過で x=8+√5≈10.236 > 10 → 拒否
+  const wallEdgeRect = makePanel(sqPts(2, 1), 8, 0);
+  // 7-4. 右壁 x=10 ちょうどに接するだけの三角形（外へ出ない）→ 許可
+  const wallGrazeTri = makePanel([V2(0, 0), V2(2, 0), V2(0, -1)], 8, 0);
+  cases.push(
+    ['7-1. 180°回転で盤面外を経由する CW 方向を拒否 (checkRotateDirectionValid)', oneSideCw, false],
+    ['7-1. 180°回転で盤面内に収まる CCW 方向を許可 (checkRotateDirectionValid)', oneSideCcw, true],
+    ['7-1. 180°回転で盤面外を経由する CW を outOfBounds で拒否 (computeCardMoveTransform)', oneSideTransformCw.outOfBounds && !oneSideTransformCw.isValid, true],
+    ['7-1. 180°回転で盤面内に収まる CCW を許可 (computeCardMoveTransform)', oneSideTransformCcw.isValid, true],
+    ['7-2. 隅パネルの180°回転 CW を拒否（貫通なし）', checkRotateDirectionValid(cornerPanel, V3(8, 0, 8), -PI, false, [cornerPanel]), false],
+    ['7-2. 隅パネルの180°回転 CCW を拒否（貫通なし）', checkRotateDirectionValid(cornerPanel, V3(8, 0, 8), PI, false, [cornerPanel]), false],
+    ['7-2. 隅パネルの180°回転 CW を貫通ありで許可 (checkRotateDirectionValid)', checkRotateDirectionValid(cornerPanel, V3(8, 0, 8), -PI, true, [cornerPanel]), true],
+    ['7-2. 隅パネルの180°回転 CW を貫通ありで許可 (computeCardMoveTransform)', !cornerPierceCw.outOfBounds && cornerPierceCw.isValid, true],
+    ['7-3. 壁際2x1の180°回転 CW（盤面内経由）を許可', doesRotationArcExitBoard(wallEdgeRect, V3(8, 0, 0), -PI, 10), false],
+    ['7-3. 壁際2x1の180°回転 CCW（+Xはみ出し x≈10.236）を拒否', doesRotationArcExitBoard(wallEdgeRect, V3(8, 0, 0), PI, 10), true],
+    ['7-4. 右壁に接するのみの180°回転（外へ出ない）を許可', doesRotationArcExitBoard(wallGrazeTri, V3(8, 0, 0), PI, 10), false],
   );
 }
 

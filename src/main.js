@@ -580,7 +580,7 @@ function resumeSavedRun() {
   return true;
 }
 
-function acquireSkill(skill, onDone = null) {
+function acquireSkill(skill, onDone = null, options = null) {
   if (getSkillCount(skill.id)) {
     showMessage(`スキル『${skill['スキル名']}』は既に所持しています（重複不可）`, true);
     onDone?.(false, null);
@@ -591,12 +591,13 @@ function acquireSkill(skill, onDone = null) {
     gameState.ownedSkills.push(skCopy);
     recordEncounter({ skillIds: [skCopy.id] });
     applySkillImmediateOnGain(skCopy);
+    options?.onCommitted?.(skCopy);
     flashSkillHUD(skCopy.id);
     playSkillAcquireSound();
     onDone?.(true, skCopy);
   } else {
     recordEncounter({ skillIds: [skCopy.id] });
-    openSkillReplaceModal(skCopy, onDone);
+    openSkillReplaceModal(skCopy, onDone, { onCommitted: options?.onCommitted });
     triggerPlayGuideEvents('on_skill_full');
   }
 }
@@ -693,13 +694,14 @@ function createCardMesh(rawData) {
 }
 
 function updateCardPositions() {
-  const count = gameState.handCards.length;
+  const layoutCards = gameState.handCards.filter(c => !c.userData?.isErosionPending);
+  const count = layoutCards.length;
   if (!count) return;
   const availableWidth = max(CARD_WIDTH, frustumSize * (window.innerWidth / window.innerHeight) - 12.6);
   const idealSpacing = CARD_WIDTH + 0.38;
   const spacing = count > 1 && (count - 1) * idealSpacing + CARD_WIDTH > availableWidth ? max(2.0, (availableWidth - CARD_WIDTH) / (count - 1)) : idealSpacing;
   const startX = - ((count - 1) * spacing) / 2;
-  gameState.handCards.forEach((c, i) => {
+  layoutCards.forEach((c, i) => {
     const zOrder = count - 1 - i;
     c.userData.basePos.set(startX + i * spacing, -frustumSize / 2 + 2.35, zOrder * 0.35);
     c.userData.baseRenderOrder = zOrder * 10;
@@ -789,6 +791,7 @@ function drawCard(logs = null) {
         const newInst = createCardInstance(picked.id, 'erode', entry);
         newCardData = extractCardData(newInst);
         recordEncounter({ cardIds: [newInst.id] });
+        const nextErodeSeq = (targetMesh.userData.erodeSeq || 0) + 1;
         targetMesh.userData = {
           ...newInst,
           basePos: targetMesh.userData.basePos,
@@ -797,6 +800,8 @@ function drawCard(logs = null) {
           innerGlow: targetMesh.userData.innerGlow,
           cardMat: targetMesh.userData.cardMat,
           isDrawing: true,
+          isErosionPending: true,
+          erodeSeq: nextErodeSeq,
           _lastRenderedEffCost: null,
           isTempGenerated: true,
         };
@@ -822,24 +827,44 @@ function drawCard(logs = null) {
     }
     updateDeckUI();
 
-    const finishTransformTarget = () => {
+    const erodeGen = gameState.stageGeneration;
+    const erodeUndoEpoch = undoEpoch;
+    const myErodeSeq = targetMesh?.userData?.erodeSeq || 0;
+    const finishTransformTarget = (wasCanceled = false) => {
+      if (erodeGen !== gameState.stageGeneration || erodeUndoEpoch !== undoEpoch) return;
       if (!targetMesh || !gameState.handCards.includes(targetMesh)) return;
+      if (targetMesh.userData.erodeSeq !== myErodeSeq) return;
+      targetMesh.userData.isErosionPending = false;
       targetMesh.userData.isDrawing = false;
       targetMesh.visible = true;
+      targetMesh.scale.set(1, 1, 1);
+      // 追加ドロー（リサイクル等）で位置がずれていた場合は右端へ揃えて隙間なく再配置
+      const curIdx = gameState.handCards.indexOf(targetMesh);
+      if (curIdx >= 0 && curIdx < gameState.handCards.length - 1) {
+        gameState.handCards.splice(curIdx, 1);
+        gameState.handCards.push(targetMesh);
+      }
+      updateCardPositions();
       const bp = targetMesh.userData.basePos;
       if (bp) {
-        targetMesh.position.set(bp.x + 8.5, bp.y + 0.3, bp.z);
-        targetMesh.rotation.set(0.08, -0.22, -0.06);
+        if (wasCanceled) {
+          targetMesh.position.copy(bp);
+          targetMesh.rotation.set(0, 0, 0);
+        } else {
+          targetMesh.position.set(bp.x + 8.5, bp.y + 0.3, bp.z);
+          targetMesh.rotation.set(0.08, -0.22, -0.06);
+        }
       }
       targetMesh.userData._lastVisualMode = null;
-      playSound();
+      if (!wasCanceled) playSound();
     };
     const erodeDisplayData = extractCardData(cardData);
     void playDataErosionEffect({
       erodeCard: erodeDisplayData,
       oldCard: oldCardData,
       newCard: newCardData,
-      onDone: finishTransformTarget,
+      onDone: () => finishTransformTarget(false),
+      onCancel: () => finishTransformTarget(true),
     });
     return null;
   }
@@ -1376,12 +1401,21 @@ function showStageClear() {
           color: '#c084fc',
           claimed: false,
           action: markClaimed => {
+            let removeClaimed = false;
+            const markRemovedOnce = () => {
+              if (removeClaimed) return;
+              removeClaimed = true;
+              markClaimed();
+            };
             openDeckCardRemoveModal({
               title: `${getIconSVG('remove')}メモリリリース - デッキからカードを1枚削除`,
               sub: 'デッキから永続的に削除するカードを1枚選んでください（キャンセルでリストへ戻ります）',
+              onCommitted: () => {
+                markRemovedOnce();
+              },
               onRemoved: cardData => {
                 showMessage(`【メモリリリース】「${cardData['カード名']}」をデッキから削除しました`);
-                markClaimed();
+                markRemovedOnce();
               }
             });
           }
@@ -3934,9 +3968,13 @@ function saveUndoState() {
   updateUndoUI();
 }
 
+let undoEpoch = 0;
+
 $('undo-btn').onclick = () => {
   if (gameState.totalUndoCount <= 0 || !gameState.undoStack.length || [PHASE.ANIMATING, PHASE.CLEARED].includes(gameState.currentPhase)) return;
+  undoEpoch += 1;
   playSelectSound();
+  dismissCenterAcquireOverlays();
   clearAllTempEffects();
   resetTargetingUI();
   closeCardSelectModal();

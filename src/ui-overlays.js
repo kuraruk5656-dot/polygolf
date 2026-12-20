@@ -1601,7 +1601,7 @@ export function openSkillDraftModal({
   syncSelectModalHeaderState();
 }
 
-export function openSkillReplaceModal(newSkill, onDone = null) {
+export function openSkillReplaceModal(newSkill, onDone = null, options = {}) {
   hideKwTooltip();
   closeSystemMenu();
   skillSelectTitle.innerHTML = `${getIconSVG('replace')}スキル入れ替え（最大${MAX_SKILLS}個まで）`;
@@ -1620,7 +1620,14 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
       overlayHooks.revertSkillOnLoss(oldSk);
       gameState.ownedSkills.push({ ...newSkill });
       overlayHooks.applySkillImmediateOnGain(newSkill);
+      options?.onCommitted?.(newSkill);
       overlayHooks.showMessage(`スキル『${oldSk['スキル名']}』を『${newSkill['スキル名']}』に入れ替えました`);
+      let doneNotified = false;
+      const notifyDoneOnce = () => {
+        if (doneNotified) return;
+        doneNotified = true;
+        onDone?.(true, newSkill);
+      };
       playCenterDestroySkillEffect(oldSk, {
         title: `${getIconSVG('remove')}スキル破棄`,
         holdMs: 280,
@@ -1632,9 +1639,13 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
             onDone: () => {
               flashSkillHUD(newSkill.id);
               playSkillAcquireSound();
-              onDone?.(true, newSkill);
+              notifyDoneOnce();
             },
           });
+        },
+        onCancel: () => {
+          flashSkillHUD(newSkill.id);
+          notifyDoneOnce();
         },
       });
     }, false));
@@ -1643,7 +1654,7 @@ export function openSkillReplaceModal(newSkill, onDone = null) {
   syncSelectModalHeaderState();
 }
 
-export function openSkillRemoveModal(onDone = null, isCancellable = true) {
+export function openSkillRemoveModal(onDone = null, isCancellable = true, options = null) {
   if (!gameState.ownedSkills.length) {
     overlayHooks.showMessage('削除できる所持スキルがありません', true);
     onDone?.(null);
@@ -1665,9 +1676,17 @@ export function openSkillRemoveModal(onDone = null, isCancellable = true) {
       closeSkillSelectModal();
       gameState.ownedSkills.splice(idx, 1);
       overlayHooks.revertSkillOnLoss(sk);
+      options?.onCommitted?.(sk);
       overlayHooks.showMessage(`スキル『${sk['スキル名']}』を削除しました`);
+      let doneNotified = false;
+      const notifyDoneOnce = () => {
+        if (doneNotified) return;
+        doneNotified = true;
+        onDone?.(sk);
+      };
       playCenterDestroySkillEffect(sk, {
-        onDone: () => onDone?.(sk),
+        onDone: notifyDoneOnce,
+        onCancel: notifyDoneOnce,
       });
     }));
   });
@@ -2096,6 +2115,7 @@ export function openCardRewardSequence(remainingRewards, onAllDone, options = {}
 export function openDeckCardRemoveModal({
   title = null,
   sub = 'デッキから永続的に削除するカードを1枚選んでください（スキップ可）',
+  onCommitted = null,
   onRemoved = null,
   onCancel = null,
   isCancellable = true
@@ -2137,8 +2157,10 @@ export function openDeckCardRemoveModal({
       const resolvedIdx = gameState.persistentDeck.findIndex(e => e.uid === targetUid);
       if (resolvedIdx !== -1) {
         gameState.persistentDeck.splice(resolvedIdx, 1);
+        onCommitted?.(cardData);
         playCenterDestroyCardEffect(cardData, {
           onDone: () => finishOnce(cardData),
+          onCancel: () => finishOnce(cardData),
         });
       } else {
         finishOnce(null);
@@ -2331,15 +2353,23 @@ export function openClearSkillDraftDirect(preRolledSkills, onChosen) {
   preRolledSkills.forEach(sk => {
     skillSelectGrid.appendChild(createSkillCardElement(sk, '', chosen => {
       closeSkillSelectModal();
-      overlayHooks.acquireSkill(chosen, (gained, got) => {
-        if (gained) {
-          const acquired = got || chosen;
-          if (acquired?.id !== undefined && acquired?.id !== null) {
-            overlayHooks.onPick?.({ skillIds: [acquired.id] });
-          }
-          onChosen?.(acquired);
+      let claimedNotified = false;
+      const notifyClaimedOnce = got => {
+        if (claimedNotified) return;
+        claimedNotified = true;
+        const acquired = got || chosen;
+        if (acquired?.id !== undefined && acquired?.id !== null) {
+          overlayHooks.onPick?.({ skillIds: [acquired.id] });
         }
-      });
+        onChosen?.(acquired);
+      };
+      overlayHooks.acquireSkill(
+        chosen,
+        (gained, got) => {
+          if (gained) notifyClaimedOnce(got);
+        },
+        { onCommitted: got => notifyClaimedOnce(got) }
+      );
     }, true));
   });
   skillSelectModal.style.display = 'flex';
@@ -2812,14 +2842,15 @@ export function updateEuclidCommState(isError = false, isGood = false) {
 
 const activeCenterAcquireCleanups = new Set();
 const centerDestroyQueue = [];
-let centerDestroyQueueRunning = false;
+let activeCenterDestroyDrainToken = 0;
 let centerDestroyQueueGen = 0;
 
 async function drainCenterDestroyQueue() {
-  if (centerDestroyQueueRunning) return;
-  centerDestroyQueueRunning = true;
+  if (activeCenterDestroyDrainToken !== 0) return;
+  const myToken = centerDestroyQueueGen + 1;
+  activeCenterDestroyDrainToken = myToken;
   try {
-    while (centerDestroyQueue.length > 0) {
+    while (centerDestroyQueue.length > 0 && activeCenterDestroyDrainToken === myToken) {
       const item = centerDestroyQueue.shift();
       try {
         await item.run();
@@ -2830,7 +2861,12 @@ async function drainCenterDestroyQueue() {
       }
     }
   } finally {
-    centerDestroyQueueRunning = false;
+    if (activeCenterDestroyDrainToken === myToken) {
+      activeCenterDestroyDrainToken = 0;
+      if (centerDestroyQueue.length > 0) {
+        void drainCenterDestroyQueue();
+      }
+    }
   }
 }
 
@@ -2855,6 +2891,7 @@ function enqueueCenterDestroyEffect(runFn, onCancel = null) {
 
 export function dismissCenterAcquireOverlays() {
   centerDestroyQueueGen += 1;
+  activeCenterDestroyDrainToken = 0;
   const pending = centerDestroyQueue.splice(0, centerDestroyQueue.length);
   for (const item of pending) {
     try {
@@ -2866,7 +2903,7 @@ export function dismissCenterAcquireOverlays() {
   }
   for (const cleanup of Array.from(activeCenterAcquireCleanups)) {
     try {
-      cleanup();
+      cleanup(true);
     } catch {
       // ignore cleanup errors
     }
@@ -3233,6 +3270,7 @@ function playCenterDestroyCanvasEffect({
   holdMs = 320,
   durationMs = 700,
   onDone = null,
+  onCancel = null,
 }) {
   if (typeof document === 'undefined' || !document.body) {
     onDone?.();
@@ -3281,7 +3319,7 @@ function playCenterDestroyCanvasEffect({
     let rafId = null;
     const timers = [];
     let finished = false;
-    const cleanup = () => {
+    const cleanup = (isCanceled = false) => {
       if (finished) return;
       finished = true;
       if (rafId != null && typeof cancelAnimationFrame === 'function') {
@@ -3290,11 +3328,33 @@ function playCenterDestroyCanvasEffect({
       timers.forEach(t => clearTimeout(t));
       activeCenterAcquireCleanups.delete(cleanup);
       overlay.classList.remove('is-visible');
-      onDone?.();
-      setTimeout(() => {
-        overlay.remove();
-        resolve();
-      }, 180);
+      if (!isCanceled) {
+        try {
+          onDone?.();
+        } catch (err) {
+          console.error('[playCenterDestroyCanvasEffect] onDone failed:', err);
+        } finally {
+          setTimeout(() => {
+            try {
+              overlay.remove();
+            } finally {
+              resolve();
+            }
+          }, 180);
+        }
+      } else {
+        try {
+          onCancel?.();
+        } catch (err) {
+          console.error('[playCenterDestroyCanvasEffect] onCancel failed:', err);
+        } finally {
+          try {
+            overlay.remove();
+          } finally {
+            resolve();
+          }
+        }
+      }
     };
     activeCenterAcquireCleanups.add(cleanup);
 
@@ -3440,6 +3500,7 @@ export function playDataErosionEffect({
   oldCard = null,
   newCard = null,
   onDone = null,
+  onCancel = null,
 } = {}) {
   const erodeNorm = normalizeDisplayCard(erodeCard);
   const oldNorm = oldCard ? normalizeDisplayCard(oldCard) : null;
@@ -3456,6 +3517,7 @@ export function playDataErosionEffect({
       holdMs: 320,
       durationMs: 680,
       onDone,
+      onCancel,
     });
   }
 
@@ -3569,21 +3631,27 @@ export function playDataErosionEffect({
     let rafId = null;
     const timers = [];
 
-    const cleanup = () => {
+    const cleanup = (isCanceled = false) => {
       if (finished) return;
       finished = true;
       timers.forEach(id => clearTimeout(id));
       timers.length = 0;
       if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = null;
-      createdTextures.forEach((tex) => {
-        try { tex?.dispose?.(); } catch { /* ignore */ }
-      });
-      createdTextures.length = 0;
-      overlay.remove();
-      activeCenterAcquireCleanups.delete(cleanup);
-      onDone?.();
-      resolve();
+      try {
+        createdTextures.forEach((tex) => {
+          try { tex?.dispose?.(); } catch { /* ignore */ }
+        });
+        createdTextures.length = 0;
+        overlay.remove();
+        activeCenterAcquireCleanups.delete(cleanup);
+        if (!isCanceled) onDone?.();
+        else onCancel?.();
+      } catch (err) {
+        console.error('[playDataErosionEffect] cleanup failed:', err);
+      } finally {
+        resolve();
+      }
     };
     activeCenterAcquireCleanups.add(cleanup);
 
@@ -3716,9 +3784,9 @@ export function playDataErosionEffect({
       overlay.classList.add('is-fading');
     }, exitStartMs));
 
-    timers.push(setTimeout(cleanup, exitStartMs + exitDurMs));
-    timers.push(setTimeout(cleanup, exitStartMs + exitDurMs + 500));
-  }), onDone);
+    timers.push(setTimeout(() => cleanup(false), exitStartMs + exitDurMs));
+    timers.push(setTimeout(() => cleanup(false), exitStartMs + exitDurMs + 500));
+  }), onCancel);
 }
 
 /**
@@ -3732,6 +3800,7 @@ export function playCenterDestroyCardEffect(cardOrId, {
   holdMs = 320,
   durationMs = 700,
   onDone = null,
+  onCancel = null,
 } = {}) {
   const card = normalizeDisplayCard(cardOrId);
   if (!card || typeof document === 'undefined' || !document.body) {
@@ -3757,8 +3826,9 @@ export function playCenterDestroyCardEffect(cardOrId, {
       holdMs,
       durationMs,
       onDone,
+      onCancel,
     });
-  }, onDone);
+  }, onCancel);
 }
 
 /**
@@ -3772,6 +3842,7 @@ export function playCenterDestroySkillEffect(skill, {
   holdMs = 320,
   durationMs = 700,
   onDone = null,
+  onCancel = null,
 } = {}) {
   if (!skill || typeof document === 'undefined' || !document.body) {
     onDone?.();
@@ -3792,8 +3863,9 @@ export function playCenterDestroySkillEffect(skill, {
       holdMs,
       durationMs,
       onDone,
+      onCancel,
     });
-  }, onDone);
+  }, onCancel);
 }
 
 // ============================================================================

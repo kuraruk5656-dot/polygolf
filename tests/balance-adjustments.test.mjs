@@ -887,6 +887,58 @@ test('スキルバランス調整回帰: ID 26/59 strange化・ID 55 rare維持�
   assert.doesNotMatch(mainSrc, /【デッドライン】エナジー\+1/);
 });
 
+test('データ侵食 UNDO 回帰: 演出キャンセル・onDone抑止・状態スナップショット復元', () => {
+  const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const uiSrc = fs.readFileSync(new URL('../src/ui-overlays.js', import.meta.url), 'utf8');
+
+  // UNDO ボタン押下時に dismissCenterAcquireOverlays() と undoEpoch 加算が呼ばれる
+  const undoMatch = mainSrc.match(/\$\('undo-btn'\)\.onclick\s*=\s*\(\)\s*=>\s*\{[\s\S]{0,400}/);
+  assert.ok(undoMatch, 'undo-btn.onclick が存在する');
+  assert.match(undoMatch[0], /undoEpoch\s*\+=\s*1;/);
+  assert.match(undoMatch[0], /dismissCenterAcquireOverlays\(\);/);
+
+  // finishTransformTarget が stageGeneration / undoEpoch / erodeSeq ガードを持ち、中断時に不可視カードを残さない
+  const finishMatch = mainSrc.match(/const finishTransformTarget\s*=\s*\(wasCanceled\s*=\s*false\)\s*=>\s*\{[\s\S]{0,650}/);
+  assert.ok(finishMatch, 'finishTransformTarget が存在する');
+  assert.match(finishMatch[0], /erodeGen !== gameState\.stageGeneration \|\| erodeUndoEpoch !== undoEpoch/);
+  assert.match(finishMatch[0], /targetMesh\.userData\.erodeSeq !== myErodeSeq/);
+  assert.match(finishMatch[0], /targetMesh\.userData\.isErosionPending = false;/);
+  assert.match(finishMatch[0], /targetMesh\.visible = true;/);
+
+  // updateCardPositions が isErosionPending 中のカードをレイアウト間隔から除外する
+  assert.match(mainSrc, /const layoutCards = gameState\.handCards\.filter\(c => !c\.userData\?\.isErosionPending\);/);
+
+  // playDataErosionEffect がキャンセル時に onDone を呼ばず、onCancel を呼ぶ
+  assert.match(uiSrc, /cleanup\(true\);/);
+  assert.match(uiSrc, /if \(!isCanceled\) onDone\?\.\(\);/);
+  assert.match(uiSrc, /else onCancel\?\.\(\);/);
+  assert.match(uiSrc, /\}\), onCancel\);/);
+  assert.doesNotMatch(uiSrc, /\}\), onDone\);/);
+
+  // データ侵食で変化するカウンタ類が UNDO_SNAPSHOT_KEYS で巻き戻る
+  for (const key of ['destroyCounter', 'destroyInBattle', 'statusDrawnInBattle', 'runTotalStatusDrawn', 'currentEnergy']) {
+    assert.ok(UNDO_SNAPSHOT_KEYS.includes(key), `UNDO_SNAPSHOT_KEYS に ${key} が含まれる`);
+  }
+  resetTestBattleState();
+  gameState.destroyCounter = 1;
+  gameState.destroyInBattle = 1;
+  gameState.statusDrawnInBattle = 0;
+  gameState.runTotalStatusDrawn = 2;
+  gameState.currentEnergy = 3;
+  const snap = captureGameStateSnapshot();
+  gameState.destroyCounter = 2;
+  gameState.destroyInBattle = 2;
+  gameState.statusDrawnInBattle = 1;
+  gameState.runTotalStatusDrawn = 3;
+  gameState.currentEnergy = 4;
+  restoreGameStateSnapshot(snap);
+  assert.equal(gameState.destroyCounter, 1);
+  assert.equal(gameState.destroyInBattle, 1);
+  assert.equal(gameState.statusDrawnInBattle, 0);
+  assert.equal(gameState.runTotalStatusDrawn, 2);
+  assert.equal(gameState.currentEnergy, 3);
+});
+
 test('カードバランス調整・削除・追加回帰: ID 26変更・ID 16削除・ID 78追加と既存セーブ／中断互換', () => {
   // 1. ID 26: 連携平行移動≦5（効果の距離5・その他プロパティ不変）
   const c26 = getCardById(26);
@@ -1317,4 +1369,76 @@ test('特殊ルールバッジのターン経過進捗表示: getStageRuleProgre
   }
   gameState.isTutorialMode = true;
   assert.equal(getStageRuleProgressInfo('rule_04'), null);
+});
+
+test('スキル報酬クリアリスト残留バグ回帰テスト: 入れ替え確定時の即時コミットと破棄演出キャンセル時の onCancel 伝播', () => {
+  const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const overlaysSrc = fs.readFileSync(new URL('../src/ui-overlays.js', import.meta.url), 'utf8');
+
+  // acquireSkill が通常獲得時に onCommitted を即時呼び出し、入れ替え時も転送すること
+  const acquireMatch = mainSrc.match(/function acquireSkill\(skill, onDone = null, options = null\) \{[\s\S]*?\n\}/);
+  assert.ok(acquireMatch, 'acquireSkill が存在する');
+  assert.match(acquireMatch[0], /options\?\.onCommitted\?\.\(skCopy\);/);
+  assert.match(acquireMatch[0], /openSkillReplaceModal\(skCopy, onDone, \{ onCommitted: options\?\.onCommitted \}\);/);
+
+  // openSkillReplaceModal が ownedSkills 更新直後に onCommitted を呼び、onCancel でも onDone を1回通知すること
+  const replaceMatch = overlaysSrc.match(/export function openSkillReplaceModal\(newSkill, onDone = null, options = \{\}\) \{[\s\S]*?\n\}/);
+  assert.ok(replaceMatch, 'openSkillReplaceModal が存在する');
+  const commitIdx = replaceMatch[0].indexOf('options?.onCommitted?.(newSkill);');
+  const applyIdx = replaceMatch[0].indexOf('overlayHooks.applySkillImmediateOnGain(newSkill);');
+  const destroyIdx = replaceMatch[0].indexOf('playCenterDestroySkillEffect(oldSk,');
+  assert.ok(applyIdx > 0 && commitIdx > applyIdx && destroyIdx > commitIdx, 'applySkillImmediateOnGain 直後かつ破壊演出前に onCommitted を呼び出す');
+  assert.match(replaceMatch[0], /let doneNotified = false;/);
+  assert.match(replaceMatch[0], /onCancel:\s*\(\) => \{[\s\S]*?notifyDoneOnce\(\);[\s\S]*?\}/);
+
+  // openClearSkillDraftDirect が notifyClaimedOnce と onCommitted で二重通知・取りこぼしを防ぐこと
+  const draftMatch = overlaysSrc.match(/export function openClearSkillDraftDirect\(preRolledSkills, onChosen\) \{[\s\S]*?\n\}/);
+  assert.ok(draftMatch, 'openClearSkillDraftDirect が存在する');
+  assert.match(draftMatch[0], /let claimedNotified = false;/);
+  assert.match(draftMatch[0], /\{\s*onCommitted:\s*got => notifyClaimedOnce\(got\)\s*\}/);
+
+  // playCenterDestroySkillEffect / playCenterDestroyCanvasEffect が onCancel を伝播すること
+  const destroySkillMatch = overlaysSrc.match(/export function playCenterDestroySkillEffect\(skill, \{[\s\S]*?\n\}\s*\n\n/);
+  assert.ok(destroySkillMatch, 'playCenterDestroySkillEffect が存在する');
+  assert.match(destroySkillMatch[0], /onCancel = null/);
+  assert.match(destroySkillMatch[0], /\}, onCancel\);/);
+
+  const destroyCanvasMatch = overlaysSrc.match(/function playCenterDestroyCanvasEffect\(\{[\s\S]*?\n\}\s*\n\n/);
+  assert.ok(destroyCanvasMatch, 'playCenterDestroyCanvasEffect が存在する');
+  assert.match(destroyCanvasMatch[0], /onCancel = null/);
+  assert.match(destroyCanvasMatch[0], /\} else \{\s*try \{\s*onCancel\?\.\(\);[\s\S]*?finally \{\s*try \{\s*overlay\.remove\(\);\s*\} finally \{\s*resolve\(\);\s*\}\s*\}/);
+
+  // playCenterDestroyCardEffect / openDeckCardRemoveModal / openSkillRemoveModal も onCommitted / onCancel に対応すること
+  const destroyCardMatch = overlaysSrc.match(/export function playCenterDestroyCardEffect\(cardOrId, \{[\s\S]*?\n\}\s*\n\n/);
+  assert.ok(destroyCardMatch, 'playCenterDestroyCardEffect が存在する');
+  assert.match(destroyCardMatch[0], /onCancel = null/);
+  assert.match(destroyCardMatch[0], /\}, onCancel\);/);
+
+  const deckRemoveMatch = overlaysSrc.match(/export function openDeckCardRemoveModal\(\{[\s\S]*?\n\}\s*\n\n/);
+  assert.ok(deckRemoveMatch, 'openDeckCardRemoveModal が存在する');
+  assert.match(deckRemoveMatch[0], /onCommitted = null/);
+  assert.match(deckRemoveMatch[0], /onCommitted\?\.\(cardData\);/);
+  assert.match(deckRemoveMatch[0], /onCancel:\s*\(\) => finishOnce\(cardData\)/);
+
+  const skillRemoveMatch = overlaysSrc.match(/export function openSkillRemoveModal\(onDone = null, isCancellable = true, options = null\) \{[\s\S]*?\n\}\s*\n\n/);
+  assert.ok(skillRemoveMatch, 'openSkillRemoveModal が存在する');
+  assert.match(skillRemoveMatch[0], /options\?\.onCommitted\?\.\(sk\);/);
+  assert.match(skillRemoveMatch[0], /let doneNotified = false;/);
+  assert.match(skillRemoveMatch[0], /onCancel:\s*notifyDoneOnce/);
+
+  // 中央破壊キューのデッドロック防止（トークン管理 + finally resolve）
+  assert.match(overlaysSrc, /let activeCenterDestroyDrainToken = 0;/);
+  assert.match(overlaysSrc, /export function dismissCenterAcquireOverlays\(\) \{[\s\S]*?activeCenterDestroyDrainToken = 0;/);
+  assert.match(destroyCanvasMatch[0], /finally\s*\{\s*setTimeout\(\(\) => \{\s*try \{\s*overlay\.remove\(\);\s*\} finally \{\s*resolve\(\);\s*\}\s*\}, 180\);\s*\}/);
+  const erosionMatch = overlaysSrc.match(/export function playDataErosionEffect\(\{[\s\S]*?\n\}\s*\n\n/);
+  assert.ok(erosionMatch, 'playDataErosionEffect が存在する');
+  assert.match(erosionMatch[0], /catch \(err\) \{[\s\S]*?\} finally \{\s*resolve\(\);\s*\}/);
+
+  // ショップ／セーフゾーンの削除が onCommitted で即時確定すること
+  const mapScreensSrc = fs.readFileSync(new URL('../src/map-screens.js', import.meta.url), 'utf8');
+  assert.equal((mapScreensSrc.match(/onCommitted:\s*commitSkillRemoveOnce/g) || []).length, 2);
+  assert.equal((mapScreensSrc.match(/onCommitted:\s*commitCardRemoveOnce/g) || []).length, 2);
+
+  // クリア報酬の【メモリリリース】も onCommitted で即時受取済化すること
+  assert.match(mainSrc, /let removeClaimed = false;[\s\S]*?openDeckCardRemoveModal\(\{[\s\S]*?onCommitted:\s*\(\) => \{[\s\S]*?markRemovedOnce\(\);/);
 });
