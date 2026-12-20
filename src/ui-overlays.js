@@ -610,9 +610,22 @@ export function closeSystemMenu() {
   menuToggleBtn?.setAttribute('aria-expanded', 'false');
 }
 
+/**
+ * ステージクリア報酬選択モーダル（またはそこから開いたカード／スキル選択モーダル）が展開中か判定する
+ */
+export function isClearRewardModalFlowOpen() {
+  if (gameState.isBossStage) return false;
+  return (
+    $('clear-reward-modal')?.style.display === 'flex' ||
+    $('card-select-modal')?.style.display === 'flex' ||
+    $('skill-select-modal')?.style.display === 'flex'
+  );
+}
+
 export function canShowHeaderMapPeek() {
   if (gameState.isTutorialMode) return false;
-  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return false;
+  if (gameState.currentPhase === PHASE.TITLE) return false;
+  if (gameState.currentPhase === PHASE.CLEARED && !isClearRewardModalFlowOpen()) return false;
   const isNormalMapScreen =
     Boolean(gameState.isMapMode) &&
     !gameState.activeShopState &&
@@ -792,7 +805,8 @@ export function buildActiveRunContractDetailData() {
 
 export function canShowHeaderContractPeek() {
   if (gameState.isTutorialMode) return false;
-  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return false;
+  if (gameState.currentPhase === PHASE.TITLE) return false;
+  if (gameState.currentPhase === PHASE.CLEARED && !isClearRewardModalFlowOpen()) return false;
   if (Number(gameState.runDifficulty ?? 1) === 0) return false;
   return true;
 }
@@ -1508,6 +1522,7 @@ function syncSelectModalHeaderState() {
       : 0;
     document.documentElement?.style?.setProperty?.('--select-modal-header-offset', `${h > 0 ? h : 57}px`);
   }
+  syncHeaderMapPeekButton();
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window.__selectModalHeaderResizeBound) {
@@ -2222,6 +2237,8 @@ export function closeClearRewardModal() {
     item?.commitRarityRate?.();
   });
   hideKwTooltip();
+  closeContractPeekPopover();
+  overlayHooks.onCloseMapPeek?.({ silent: true });
   if (clearRewardModal) {
     clearRewardModal.classList?.remove('is-open');
     clearRewardModal.style.display = 'none';
@@ -2794,8 +2811,59 @@ export function updateEuclidCommState(isError = false, isGood = false) {
 // ============================================================================
 
 const activeCenterAcquireCleanups = new Set();
+const centerDestroyQueue = [];
+let centerDestroyQueueRunning = false;
+let centerDestroyQueueGen = 0;
+
+async function drainCenterDestroyQueue() {
+  if (centerDestroyQueueRunning) return;
+  centerDestroyQueueRunning = true;
+  try {
+    while (centerDestroyQueue.length > 0) {
+      const item = centerDestroyQueue.shift();
+      try {
+        await item.run();
+      } catch {
+        // 1件のエラーで後続キューを止めない
+      } finally {
+        item.resolve();
+      }
+    }
+  } finally {
+    centerDestroyQueueRunning = false;
+  }
+}
+
+function enqueueCenterDestroyEffect(runFn, onCancel = null) {
+  const myGen = centerDestroyQueueGen;
+  return new Promise(resolve => {
+    centerDestroyQueue.push({
+      gen: myGen,
+      run: () => {
+        if (myGen !== centerDestroyQueueGen) {
+          onCancel?.();
+          return Promise.resolve();
+        }
+        return Promise.resolve(runFn());
+      },
+      onCancel,
+      resolve,
+    });
+    void drainCenterDestroyQueue();
+  });
+}
 
 export function dismissCenterAcquireOverlays() {
+  centerDestroyQueueGen += 1;
+  const pending = centerDestroyQueue.splice(0, centerDestroyQueue.length);
+  for (const item of pending) {
+    try {
+      item.onCancel?.();
+    } catch {
+      // ignore cancel errors
+    }
+    item.resolve();
+  }
   for (const cleanup of Array.from(activeCenterAcquireCleanups)) {
     try {
       cleanup();
@@ -3222,11 +3290,11 @@ function playCenterDestroyCanvasEffect({
       timers.forEach(t => clearTimeout(t));
       activeCenterAcquireCleanups.delete(cleanup);
       overlay.classList.remove('is-visible');
+      onDone?.();
       setTimeout(() => {
         overlay.remove();
+        resolve();
       }, 180);
-      onDone?.();
-      resolve();
     };
     activeCenterAcquireCleanups.add(cleanup);
 
@@ -3361,6 +3429,299 @@ function playCenterDestroyCanvasEffect({
 }
 
 /**
+ * 状態異常カード「データ侵食」（ID 105）ドロー時の演出を画面中央で再生する。
+ * - 変化対象がある場合：データ侵食と変化対象カードを中央に並べて表示 → データ侵食を侵食破壊 → 変化対象カードが赤く光って変化後のカードに変化 → 右方向へ飛び出して手札右端へ入る
+ * - 変化対象がない場合（不発時）：データ侵食のみ中央に表示して侵食破壊
+ * @param {{ erodeCard: object|number, oldCard?: object|number|null, newCard?: object|number|null, onDone?: () => void }} params
+ * @returns {Promise<void>}
+ */
+export function playDataErosionEffect({
+  erodeCard,
+  oldCard = null,
+  newCard = null,
+  onDone = null,
+} = {}) {
+  const erodeNorm = normalizeDisplayCard(erodeCard);
+  const oldNorm = oldCard ? normalizeDisplayCard(oldCard) : null;
+  const newNorm = newCard ? normalizeDisplayCard(newCard) : null;
+
+  if (!erodeNorm || typeof document === 'undefined' || !document.body) {
+    onDone?.();
+    return Promise.resolve();
+  }
+
+  if (!oldNorm || !newNorm) {
+    return playCenterDestroyCardEffect(erodeNorm, {
+      title: `${getIconSVG('warning')}データ侵食（不発・破壊）`,
+      holdMs: 320,
+      durationMs: 680,
+      onDone,
+    });
+  }
+
+  return enqueueCenterDestroyEffect(() => new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'center-destroy-overlay data-erosion-overlay';
+
+    const panel = document.createElement('div');
+    panel.className = 'center-destroy-panel';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'center-destroy-title';
+    titleEl.innerHTML = `${getIconSVG('warning')}データ侵食`;
+
+    const stage = document.createElement('div');
+    stage.className = 'data-erosion-stage';
+
+    const cardWidthCss = 'clamp(160px, 21vw, 240px)';
+    const erodeW = 180;
+    const erodeH = 270;
+
+    const createdTextures = [];
+    const makeCardCanvas = (card) => {
+      if (typeof overlayHooks.createCyberCardTexture === 'function') {
+        const { tex } = overlayHooks.createCyberCardTexture(card, { useEffectiveCost: false });
+        if (tex) createdTextures.push(tex);
+        return tex?.image || null;
+      }
+      return null;
+    };
+
+    const erodeSrcCanvas = makeCardCanvas(erodeNorm);
+    const oldSrcCanvas = makeCardCanvas(oldNorm);
+    const newSrcCanvas = makeCardCanvas(newNorm);
+
+    // 左：データ侵食カード（侵食破壊対象）
+    const erodeSlot = document.createElement('div');
+    erodeSlot.className = 'data-erosion-slot is-erode-source';
+    erodeSlot.style.width = cardWidthCss;
+    const erodeCanvas = document.createElement('canvas');
+    erodeCanvas.className = 'center-destroy-canvas';
+    erodeCanvas.width = erodeW;
+    erodeCanvas.height = erodeH;
+    erodeCanvas.style.width = '100%';
+    erodeCanvas.style.aspectRatio = '2 / 3';
+    erodeCanvas.style.setProperty('--destroy-glow', 'rgba(255, 42, 133, 0.8)');
+    const eCtx = erodeCanvas.getContext('2d', { willReadFrequently: true });
+    if (eCtx) {
+      if (erodeSrcCanvas) {
+        eCtx.drawImage(erodeSrcCanvas, 0, 0, erodeW, erodeH);
+      } else {
+        eCtx.fillStyle = '#fb7185';
+        eCtx.fillRect(0, 0, erodeW, erodeH);
+      }
+    }
+    erodeSlot.appendChild(erodeCanvas);
+
+    // 中央矢印
+    const arrowEl = document.createElement('div');
+    arrowEl.className = 'data-erosion-arrow';
+    arrowEl.textContent = '▶';
+
+    // 右：変化対象カード（赤く光って変化後カードに切り替わり右へスライドアウト）
+    const targetSlot = document.createElement('div');
+    targetSlot.className = 'data-erosion-slot is-transform-target';
+    targetSlot.style.width = cardWidthCss;
+    const targetCardWrap = document.createElement('div');
+    targetCardWrap.className = 'data-erosion-target-card';
+    const targetCanvas = document.createElement('canvas');
+    targetCanvas.className = 'data-erosion-target-canvas';
+    targetCanvas.width = 400;
+    targetCanvas.height = 600;
+    const tCtx = targetCanvas.getContext('2d');
+    const drawTarget = (src) => {
+      if (!tCtx) return;
+      tCtx.clearRect(0, 0, 400, 600);
+      if (src) {
+        tCtx.drawImage(src, 0, 0, 400, 600);
+      } else {
+        tCtx.fillStyle = '#38bdf8';
+        tCtx.fillRect(0, 0, 400, 600);
+      }
+    };
+    drawTarget(oldSrcCanvas);
+    const flashEl = document.createElement('div');
+    flashEl.className = 'data-erosion-red-flash';
+    targetCardWrap.appendChild(targetCanvas);
+    targetCardWrap.appendChild(flashEl);
+    targetSlot.appendChild(targetCardWrap);
+
+    stage.appendChild(erodeSlot);
+    stage.appendChild(arrowEl);
+    stage.appendChild(targetSlot);
+    panel.appendChild(titleEl);
+    panel.appendChild(stage);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    const particleCanvas = document.createElement('canvas');
+    particleCanvas.className = 'center-destroy-particles';
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    particleCanvas.width = Math.round(vw * dpr);
+    particleCanvas.height = Math.round(vh * dpr);
+    const pCtx = particleCanvas.getContext('2d');
+    if (pCtx) pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    overlay.appendChild(particleCanvas);
+
+    let finished = false;
+    let rafId = null;
+    const timers = [];
+
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach(id => clearTimeout(id));
+      timers.length = 0;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
+      createdTextures.forEach((tex) => {
+        try { tex?.dispose?.(); } catch { /* ignore */ }
+      });
+      createdTextures.length = 0;
+      overlay.remove();
+      activeCenterAcquireCleanups.delete(cleanup);
+      onDone?.();
+      resolve();
+    };
+    activeCenterAcquireCleanups.add(cleanup);
+
+    requestAnimationFrame(() => {
+      if (!finished) overlay.classList.add('is-visible');
+    });
+
+    const destroyStartMs = 340;
+    const destroyDurMs = 640;
+    const glowStartMs = destroyStartMs + destroyDurMs; // 980ms
+    const swapAtMs = glowStartMs + 300;                // 1280ms
+    const exitStartMs = glowStartMs + 660;             // 1640ms
+    const exitDurMs = 360;                             // 2000ms
+
+    // Phase 2: データ侵食カードの侵食ディゾルブ＋パーティクル
+    timers.push(setTimeout(() => {
+      if (finished) return;
+      playDestroySound();
+      if (!eCtx) return;
+
+      const imgData = eCtx.getImageData(0, 0, erodeW, erodeH);
+      const pixels = imgData.data;
+      const origAlpha = new Uint8ClampedArray(erodeW * erodeH);
+      const thresholds = new Float32Array(erodeW * erodeH);
+      for (let y = 0; y < erodeH; y++) {
+        const ny = y / erodeH;
+        for (let x = 0; x < erodeW; x++) {
+          const i = y * erodeW + x;
+          const nx = Math.abs(x / erodeW - 0.5) * 2;
+          thresholds[i] = ny * 0.65 + (1 - nx) * 0.1 + Math.random() * 0.25;
+          origAlpha[i] = pixels[i * 4 + 3];
+        }
+      }
+
+      const rect = erodeCanvas.getBoundingClientRect();
+      const cols = 18;
+      const rows = 26;
+      const particles = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const u = (c + 0.5) / cols;
+          const v = (r + 0.5) / rows;
+          const px = Math.floor(u * (erodeW - 1));
+          const py = Math.floor(v * (erodeH - 1));
+          const pIdx = (py * erodeW + px) * 4;
+          const cr = Math.min(255, Math.round(pixels[pIdx] * 0.7 + 90));
+          const cg = Math.min(255, Math.round(pixels[pIdx + 1] * 0.55 + 32));
+          const cb = Math.min(255, Math.round(pixels[pIdx + 2] * 0.65 + 48));
+          particles.push({
+            x: rect.left + u * rect.width,
+            y: rect.top + v * rect.height,
+            vx: (Math.random() - 0.45) * 78,
+            vy: -36 - Math.random() * 88,
+            delay: thresholds[py * erodeW + px] * 0.65,
+            size: 3 + Math.random() * 3.2,
+            color: `rgb(${cr},${cg},${cb})`,
+            phase: (r * cols + c) * 0.7,
+          });
+        }
+      }
+
+      targetSlot.classList.add('is-danger-pulse');
+      const dStart = performance.now();
+      const stepDestroy = (now) => {
+        if (finished) return;
+        const p = Math.min(1, (now - dStart) / destroyDurMs);
+        const erodeProgress = p * 1.35;
+        for (let i = 0; i < erodeW * erodeH; i++) {
+          const delta = erodeProgress - thresholds[i];
+          if (delta > 0) {
+            const fade = Math.max(0, 1 - delta * 5.2);
+            pixels[i * 4 + 3] = Math.round(origAlpha[i] * fade);
+          }
+        }
+        eCtx.putImageData(imgData, 0, 0);
+        const jitterX = p < 0.78 ? Math.sin(p * 64) * 2.8 * (1 - p) : 0;
+        const driftY = -p * 12;
+        erodeCanvas.style.transform = `translate(${jitterX.toFixed(1)}px, ${driftY.toFixed(1)}px)`;
+        erodeCanvas.style.boxShadow = p < 0.75
+          ? `0 16px 46px rgba(0,0,0,${(0.8 * (1 - p)).toFixed(2)}), 0 0 ${(34 * (1 - p)).toFixed(1)}px rgba(255,42,133,0.75)`
+          : 'none';
+
+        if (pCtx) {
+          pCtx.clearRect(0, 0, vw, vh);
+          particles.forEach(pt => {
+            if (p < pt.delay) return;
+            const localT = (p - pt.delay) / Math.max(0.08, 1 - pt.delay);
+            if (localT >= 1) return;
+            const curX = pt.x + pt.vx * localT + Math.sin(localT * 10 + pt.phase) * 7;
+            const curY = pt.y + pt.vy * localT + 14 * localT * localT;
+            pCtx.globalAlpha = Math.max(0, 1 - localT * 1.15);
+            pCtx.fillStyle = pt.color;
+            pCtx.fillRect(curX, curY, pt.size, pt.size);
+          });
+          pCtx.globalAlpha = 1;
+        }
+
+        if (p < 1) {
+          rafId = requestAnimationFrame(stepDestroy);
+        } else {
+          rafId = null;
+          if (pCtx) pCtx.clearRect(0, 0, vw, vh);
+        }
+      };
+      rafId = requestAnimationFrame(stepDestroy);
+    }, destroyStartMs));
+
+    // Phase 3a: データ侵食消滅後、変化対象カードが中央へ寄りつつ赤く発光
+    timers.push(setTimeout(() => {
+      if (finished) return;
+      erodeSlot.classList.add('is-gone');
+      arrowEl.classList.add('is-gone');
+      targetSlot.classList.remove('is-danger-pulse');
+      targetSlot.classList.add('is-red-glowing');
+      stage.classList.add('is-focused-target');
+    }, glowStartMs));
+
+    // Phase 3b: 赤発光のピークで変化後のカードへ差し替え
+    timers.push(setTimeout(() => {
+      if (finished) return;
+      drawTarget(newSrcCanvas);
+      targetSlot.classList.add('is-transformed');
+      playSelectSound();
+    }, swapAtMs));
+
+    // Phase 4: 右へ飛び出して手札右端スライドインへバトンタッチ
+    timers.push(setTimeout(() => {
+      if (finished) return;
+      targetSlot.classList.add('is-exiting-right');
+      overlay.classList.add('is-fading');
+    }, exitStartMs));
+
+    timers.push(setTimeout(cleanup, exitStartMs + exitDurMs));
+    timers.push(setTimeout(cleanup, exitStartMs + exitDurMs + 500));
+  }), onDone);
+}
+
+/**
  * 削除したカードを画面中央に大きく表示し、【破壊】と同様の侵食＆粒子消滅演出を再生する
  * @param {object|number} cardOrId
  * @param {{ title?: string, holdMs?: number, durationMs?: number, onDone?: () => void }} [options]
@@ -3373,29 +3734,31 @@ export function playCenterDestroyCardEffect(cardOrId, {
   onDone = null,
 } = {}) {
   const card = normalizeDisplayCard(cardOrId);
-  if (!card) {
+  if (!card || typeof document === 'undefined' || !document.body) {
     onDone?.();
     return Promise.resolve();
   }
-  let srcCanvas = null;
-  let glowColor = 'rgba(248, 113, 113, 0.72)';
-  if (typeof overlayHooks.createCyberCardTexture === 'function') {
-    const { tex, themeColor } = overlayHooks.createCyberCardTexture(card, { useEffectiveCost: false });
-    srcCanvas = tex?.image || null;
-    if (themeColor) glowColor = `${themeColor}aa`;
-  }
-  return playCenterDestroyCanvasEffect({
-    srcCanvas,
-    erodeW: 180,
-    erodeH: 270,
-    displayCssWidth: 'clamp(205px, 24vw, 275px)',
-    aspectRatio: '2 / 3',
-    title,
-    glowColor,
-    holdMs,
-    durationMs,
-    onDone,
-  });
+  return enqueueCenterDestroyEffect(() => {
+    let srcCanvas = null;
+    let glowColor = 'rgba(248, 113, 113, 0.72)';
+    if (typeof overlayHooks.createCyberCardTexture === 'function') {
+      const { tex, themeColor } = overlayHooks.createCyberCardTexture(card, { useEffectiveCost: false });
+      srcCanvas = tex?.image || null;
+      if (themeColor) glowColor = `${themeColor}aa`;
+    }
+    return playCenterDestroyCanvasEffect({
+      srcCanvas,
+      erodeW: 180,
+      erodeH: 270,
+      displayCssWidth: 'clamp(205px, 24vw, 275px)',
+      aspectRatio: '2 / 3',
+      title,
+      glowColor,
+      holdMs,
+      durationMs,
+      onDone,
+    });
+  }, onDone);
 }
 
 /**
@@ -3410,25 +3773,27 @@ export function playCenterDestroySkillEffect(skill, {
   durationMs = 700,
   onDone = null,
 } = {}) {
-  if (!skill) {
+  if (!skill || typeof document === 'undefined' || !document.body) {
     onDone?.();
     return Promise.resolve();
   }
-  const rar = skill['レアリティ'] || 'common';
-  const rarColor = rar === 'rare' ? '#f1c40f' : rar === 'strange' ? '#c084fc' : '#74b9ff';
-  const srcCanvas = renderSkillCardToCanvas(skill, 240, 300);
-  return playCenterDestroyCanvasEffect({
-    srcCanvas,
-    erodeW: 216,
-    erodeH: 270,
-    displayCssWidth: 'clamp(250px, 28vw, 325px)',
-    aspectRatio: '4 / 5',
-    title,
-    glowColor: `${rarColor}aa`,
-    holdMs,
-    durationMs,
-    onDone,
-  });
+  return enqueueCenterDestroyEffect(() => {
+    const rar = skill['レアリティ'] || 'common';
+    const rarColor = rar === 'rare' ? '#f1c40f' : rar === 'strange' ? '#c084fc' : '#74b9ff';
+    const srcCanvas = renderSkillCardToCanvas(skill, 240, 300);
+    return playCenterDestroyCanvasEffect({
+      srcCanvas,
+      erodeW: 216,
+      erodeH: 270,
+      displayCssWidth: 'clamp(250px, 28vw, 325px)',
+      aspectRatio: '4 / 5',
+      title,
+      glowColor: `${rarColor}aa`,
+      holdMs,
+      durationMs,
+      onDone,
+    });
+  }, onDone);
 }
 
 // ============================================================================

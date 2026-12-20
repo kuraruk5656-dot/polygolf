@@ -461,6 +461,7 @@ export function resetTurnSkillFlags() {
   gameState.rule12TriggeredThisTurn = false;
   gameState.specialFloorProcessedThisTurn = false;
   ruleHooks.updateSkillHUD();
+  if (hasActiveStageRule('rule_12')) ruleHooks.updateBossHUD();
 }
 
 export function resetStageSkillFlags(options = {}) {
@@ -667,6 +668,91 @@ export function hasActiveStageRule(id) {
 }
 
 export const hasBossRule = hasActiveStageRule;
+
+const OBSTACLE_WARP_RULE_IDS = new Set([
+  'rule_22', 'rule_23', 'rule_24', 'rule_25', 'rule_26', 'rule_27', 'rule_28',
+  'rule_33', 'rule_34', 'rule_35',
+]);
+
+/**
+ * 戦闘中バッジ表示用：ターン経過を伴う特殊ルールの進捗ラベルを返す
+ * 対象外ルールやチュートリアル中は null を返す
+ * @param {string|{id?:string}} ruleOrId
+ * @returns {{ text: string, isActive: boolean } | null}
+ */
+export function getStageRuleProgressInfo(ruleOrId) {
+  if (gameState.isTutorialMode) return null;
+  const id = typeof ruleOrId === 'string' ? ruleOrId : ruleOrId?.id;
+  if (!id) return null;
+
+  const turn = max(1, Number(gameState.currentTurn) || 1);
+
+  if (id === 'rule_01' || id === 'rule_02') {
+    const threshold = id === 'rule_02' ? 3 : 4;
+    if ((gameState.bossGoalsThisTurn || 0) > 0) {
+      return { text: `(0/${threshold})`, isActive: false };
+    }
+    const streak = max(0, Number(gameState.bossNoGoalStreak) || 0);
+    if (streak >= threshold) {
+      return { text: '(発動中!)', isActive: true };
+    }
+    return { text: `(${streak}/${threshold})`, isActive: streak === threshold - 1 };
+  }
+
+  if (id === 'rule_04' || id === 'rule_11' || id === 'rule_13') {
+    const mod = turn % 4;
+    return { text: `(${mod}/4)`, isActive: mod === 3 };
+  }
+
+  if (id === 'rule_06' || id === 'rule_09' || id === 'rule_30') {
+    const mod = turn % 3;
+    return { text: `(${mod}/3)`, isActive: mod === 2 };
+  }
+
+  if (id === 'rule_08') {
+    const mod = max(0, Number(gameState.stageCardsPlayedCount) || 0) % 6;
+    return { text: `(${mod}/6)`, isActive: mod === 5 };
+  }
+
+  if (id === 'rule_12') {
+    if (gameState.rule12TriggeredThisTurn) {
+      return { text: '(済)', isActive: false };
+    }
+    const spent = max(0, Number(gameState.energySpentThisTurn) || 0);
+    if (spent >= 4) {
+      return { text: '(発動中!)', isActive: true };
+    }
+    return { text: `(${spent}/4)`, isActive: spent === 3 };
+  }
+
+  if (id === 'rule_16' || id === 'rule_17') {
+    const maxTurns = max(1, Number(getEffectiveMaxTurns(getCurrentStageData().maxTurns)) || 1);
+    if (turn > maxTurns) {
+      return { text: '(発動中!)', isActive: true };
+    }
+    return { text: `(${turn}/${maxTurns})`, isActive: turn === maxTurns };
+  }
+
+  if (id === 'rule_18' || id === 'rule_19') {
+    const interval = id === 'rule_19' ? 1 : 2;
+    const rawCd = Number(gameState.bossSpawnCountdown);
+    const cd = Number.isFinite(rawCd) ? max(0, rawCd) : interval;
+    const elapsed = max(0, min(interval, interval - cd));
+    return { text: `(${elapsed}/${interval})`, isActive: cd <= 1 };
+  }
+
+  if (OBSTACLE_WARP_RULE_IDS.has(id)) {
+    const specs = Array.isArray(gameState.activeObstacleSpecs) ? gameState.activeObstacleSpecs : [];
+    const remValues = specs
+      .map(sp => Number(sp?.remainingTurns))
+      .filter(v => Number.isFinite(v));
+    const rem = remValues.length > 0 ? max(0, min(5, min(...remValues))) : 5;
+    const elapsed = max(0, min(5, 5 - rem));
+    return { text: `(${elapsed}/5)`, isActive: rem <= 1 };
+  }
+
+  return null;
+}
 
 /**
  * 現在のステージID（gameState.currentStageIdx）を STAGE_DATA から ID 検索で取得する（[P1-10]）。
@@ -1102,6 +1188,7 @@ export function applyCardPlayedSkillTriggers(usedCardData, actualEnergySpent, ex
 
   ruleHooks.refreshAllHandCardVisuals();
   ruleHooks.updateSkillHUD();
+  if (hasActiveStageRule('rule_08') || hasActiveStageRule('rule_12')) ruleHooks.updateBossHUD();
 }
 
 export function processTurnStartStatusCards() {

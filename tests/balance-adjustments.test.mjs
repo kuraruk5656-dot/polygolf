@@ -55,6 +55,7 @@ import {
   getEndTurnHandLimit,
   pickBossSpecialRules,
   getCurrentStageData,
+  getStageRuleProgressInfo,
 } from '../src/battle-rules.js';
 import {
   createDefaultProfileSave,
@@ -1218,4 +1219,102 @@ test('ボス特殊条件バランス調整回帰: rule_01 / rule_02 / rule_08 / 
       assert.equal(rectsOverlap(flRect, ob), false, '特殊床と妨害フィールドは重複しない');
     }
   }
+});
+
+test('特殊ルールバッジのターン経過進捗表示: getStageRuleProgressInfo', () => {
+  resetTestBattleState();
+  gameState.isTutorialMode = false;
+  gameState.currentStageIdx = 101;
+  gameState.bossActiveRules = [];
+
+  // rule_01 (4T連続未ゴール) / rule_02 (3T連続未ゴール)
+  gameState.bossGoalsThisTurn = 0;
+  gameState.bossNoGoalStreak = 0;
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(0/4)', isActive: false });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(0/3)', isActive: false });
+  gameState.bossNoGoalStreak = 2;
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(2/3)', isActive: true });
+  gameState.bossNoGoalStreak = 3;
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(3/4)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(発動中!)', isActive: true });
+  gameState.bossNoGoalStreak = 4;
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(発動中!)', isActive: true });
+  gameState.bossGoalsThisTurn = 1;
+  assert.deepEqual(getStageRuleProgressInfo('rule_01'), { text: '(0/4)', isActive: false });
+  assert.deepEqual(getStageRuleProgressInfo('rule_02'), { text: '(0/3)', isActive: false });
+
+  // 4T周期ルール (rule_04 / rule_11 / rule_13) & 3T周期ルール (rule_06 / rule_09 / rule_30)
+  for (const id of ['rule_04', 'rule_11', 'rule_13']) {
+    gameState.currentTurn = 1;
+    assert.deepEqual(getStageRuleProgressInfo(id), { text: '(1/4)', isActive: false });
+    gameState.currentTurn = 3;
+    assert.deepEqual(getStageRuleProgressInfo(id), { text: '(3/4)', isActive: true });
+    gameState.currentTurn = 4;
+    assert.deepEqual(getStageRuleProgressInfo(id), { text: '(0/4)', isActive: false });
+  }
+  for (const id of ['rule_06', 'rule_09', 'rule_30']) {
+    gameState.currentTurn = 1;
+    assert.deepEqual(getStageRuleProgressInfo(id), { text: '(1/3)', isActive: false });
+    gameState.currentTurn = 2;
+    assert.deepEqual(getStageRuleProgressInfo(id), { text: '(2/3)', isActive: true });
+    gameState.currentTurn = 3;
+    assert.deepEqual(getStageRuleProgressInfo(id), { text: '(0/3)', isActive: false });
+  }
+
+  // 規定ターン超過後ルール (rule_16 / rule_17)
+  const baseMax = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
+  gameState.currentTurn = 1;
+  assert.deepEqual(getStageRuleProgressInfo('rule_17'), { text: `(1/${baseMax})`, isActive: false });
+  gameState.currentTurn = baseMax;
+  assert.deepEqual(getStageRuleProgressInfo('rule_17'), { text: `(${baseMax}/${baseMax})`, isActive: true });
+  gameState.currentTurn = baseMax + 1;
+  assert.deepEqual(getStageRuleProgressInfo('rule_17'), { text: '(発動中!)', isActive: true });
+
+  gameState.bossActiveRules = [{ id: 'rule_16' }];
+  const r16Max = getEffectiveMaxTurns(getCurrentStageData().maxTurns);
+  assert.equal(r16Max, Math.max(1, baseMax - 1));
+  gameState.currentTurn = r16Max;
+  assert.deepEqual(getStageRuleProgressInfo('rule_16'), { text: `(${r16Max}/${r16Max})`, isActive: true });
+  gameState.currentTurn = r16Max + 1;
+  assert.deepEqual(getStageRuleProgressInfo('rule_16'), { text: '(発動中!)', isActive: true });
+
+  // 急速展開 (rule_18 / rule_19)
+  gameState.bossSpawnCountdown = 2;
+  assert.deepEqual(getStageRuleProgressInfo('rule_18'), { text: '(0/2)', isActive: false });
+  gameState.bossSpawnCountdown = 1;
+  assert.deepEqual(getStageRuleProgressInfo('rule_18'), { text: '(1/2)', isActive: true });
+  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(0/1)', isActive: true });
+  gameState.bossSpawnCountdown = 0;
+  assert.deepEqual(getStageRuleProgressInfo('rule_19'), { text: '(1/1)', isActive: true });
+
+  // 妨害フィールド (5Tワープ)
+  gameState.activeObstacleSpecs = [{ w: 3, h: 3, x: 0, z: 0, remainingTurns: 5 }];
+  assert.deepEqual(getStageRuleProgressInfo('rule_35'), { text: '(0/5)', isActive: false });
+  gameState.activeObstacleSpecs = [{ w: 3, h: 3, x: 0, z: 0, remainingTurns: 1 }];
+  assert.deepEqual(getStageRuleProgressInfo('rule_35'), { text: '(4/5)', isActive: true });
+
+  // カード使用数 / ターン内消費エナジー (rule_08 / rule_12)
+  gameState.stageCardsPlayedCount = 0;
+  assert.deepEqual(getStageRuleProgressInfo('rule_08'), { text: '(0/6)', isActive: false });
+  gameState.stageCardsPlayedCount = 5;
+  assert.deepEqual(getStageRuleProgressInfo('rule_08'), { text: '(5/6)', isActive: true });
+  gameState.stageCardsPlayedCount = 6;
+  assert.deepEqual(getStageRuleProgressInfo('rule_08'), { text: '(0/6)', isActive: false });
+
+  gameState.rule12TriggeredThisTurn = false;
+  gameState.energySpentThisTurn = 0;
+  assert.deepEqual(getStageRuleProgressInfo('rule_12'), { text: '(0/4)', isActive: false });
+  gameState.energySpentThisTurn = 3;
+  assert.deepEqual(getStageRuleProgressInfo('rule_12'), { text: '(3/4)', isActive: true });
+  gameState.energySpentThisTurn = 4;
+  assert.deepEqual(getStageRuleProgressInfo('rule_12'), { text: '(発動中!)', isActive: true });
+  gameState.rule12TriggeredThisTurn = true;
+  assert.deepEqual(getStageRuleProgressInfo('rule_12'), { text: '(済)', isActive: false });
+
+  // 非対象ルール・チュートリアル中は null
+  for (const id of ['rule_03', 'rule_05', 'rule_07', 'rule_10', 'rule_14', 'rule_15', 'rule_20', 'rule_21', 'rule_31', 'rule_32', 'rule_36']) {
+    assert.equal(getStageRuleProgressInfo(id), null, `${id} はターン経過表示の対象外`);
+  }
+  gameState.isTutorialMode = true;
+  assert.equal(getStageRuleProgressInfo('rule_04'), null);
 });

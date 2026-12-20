@@ -164,6 +164,7 @@ function createDefaultStats() {
     totalUnderPar: 0,
     totalNoTranslateClears: 0,
     totalRunClears: 0,
+    retryUsedClears: 0,
     totalEvents: 0,
     totalShopCr: 0,
     totalStatusDrawn: 0,
@@ -1181,6 +1182,7 @@ export function applyRunResultToProfile(
     stagesClearedDelta = 0,
     noUndoClearsDelta = 0,
     cardsPlayedDelta = 0,
+    retryCount = 0,
     ownedSkillIds = [],
     deckCardIds = [],
     activeUpgradeIds = [],
@@ -1244,10 +1246,15 @@ export function applyRunResultToProfile(
     base.stats.runsByDifficulty[diffKey] = (base.stats.runsByDifficulty[diffKey] || 0) + 1;
   }
 
+  const safeRetryCount = Math.max(0, Math.floor(Number(retryCount) || 0));
+
   if (isCleared) {
     if (numericDiff === null || numericDiff >= 1) {
       base.clearCount += 1;
       base.stats.totalRunClears += 1;
+      if (safeRetryCount > 0) {
+        base.stats.retryUsedClears = (base.stats.retryUsedClears || 0) + 1;
+      }
       if (numericDiff !== null) {
         base.stats.maxClearedDifficulty = Math.max(base.stats.maxClearedDifficulty, Math.floor(numericDiff));
         const clearDiffCfg = getDifficultyConfig(Math.floor(numericDiff));

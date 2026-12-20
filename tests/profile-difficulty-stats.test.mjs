@@ -106,6 +106,32 @@ test('旧セーブ互換: runsByDifficulty 未定義またはクリア数未満�
   assert.equal(normalized2.stats.runsByDifficulty['2'], 5);
 });
 
+test('retryUsedClears: リトライありクリア時のみ加算され、リトライなし・敗北・SIM-00では加算されない', () => {
+  let profile = createDefaultProfileSave();
+  assert.equal(profile.stats.retryUsedClears, 0);
+
+  // リトライなしクリア → 加算なし
+  profile = applyRunResultToProfile(profile, { isVictory: true, difficulty: 1, retryCount: 0 }).profile;
+  assert.equal(profile.stats.retryUsedClears, 0);
+
+  // リトライありクリア → +1
+  profile = applyRunResultToProfile(profile, { isVictory: true, difficulty: 1, retryCount: 2 }).profile;
+  assert.equal(profile.stats.retryUsedClears, 1);
+
+  // リトライあり敗北 → 加算なし
+  profile = applyRunResultToProfile(profile, { isVictory: false, difficulty: 1, retryCount: 1 }).profile;
+  assert.equal(profile.stats.retryUsedClears, 1);
+
+  // SIM-00 リトライありクリア → 加算なし
+  profile = applyRunResultToProfile(profile, { isVictory: true, difficulty: 0, retryCount: 3 }).profile;
+  assert.equal(profile.stats.retryUsedClears, 1);
+
+  // 旧セーブ互換（未定義 → 0）
+  const legacy = createDefaultProfileSave();
+  delete legacy.stats.retryUsedClears;
+  assert.equal(normalizeProfileSave(legacy).stats.retryUsedClears, 0);
+});
+
 test('SIM-00 (difficulty=0) のクリア・敗北および difficulty 未指定デバッグ加算では難易度別連続クリアは変動しない', () => {
   let profile = createDefaultProfileSave();
   profile = applyRunResultToProfile(profile, {

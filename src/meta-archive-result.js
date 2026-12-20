@@ -1190,7 +1190,11 @@ export function openProfileScreen(profileOverride = null) {
 
   const totalRuns = Math.max(0, Number(st.totalRuns) || 0);
   const clearCount = Math.max(0, Number(profile?.clearCount) || 0);
+  const retryUsedClears = Math.max(0, Number(st.retryUsedClears) || 0);
   const totalGoals = Math.max(0, Number(st.totalGoals) || 0);
+  const totalStagesCleared = Math.max(0, Number(st.totalStagesCleared) || 0);
+  const noUndoStageClears = Math.max(0, Number(st.noUndoStageClears) || 0);
+  const totalUnderPar = Math.max(0, Number(st.totalUnderPar) || 0);
   const totalCardsPlayed = Math.max(0, Number(st.totalCardsPlayed) || 0);
   const totalDamageTaken = Math.max(0, Number(st.totalDamageTaken) || 0);
 
@@ -1199,6 +1203,15 @@ export function openProfileScreen(profileOverride = null) {
     : '0.00';
   const clearRateText = totalRuns > 0
     ? `${Math.min(100, (clearCount / totalRuns) * 100).toFixed(1)}%`
+    : '0.0%';
+  const retryClearRateText = clearCount > 0
+    ? `${Math.min(100, (retryUsedClears / clearCount) * 100).toFixed(1)}%`
+    : '0.0%';
+  const noUndoRateText = totalStagesCleared > 0
+    ? `${Math.min(100, (noUndoStageClears / totalStagesCleared) * 100).toFixed(1)}%`
+    : '0.0%';
+  const underParRateText = totalStagesCleared > 0
+    ? `${Math.min(100, (totalUnderPar / totalStagesCleared) * 100).toFixed(1)}%`
     : '0.0%';
   const avgDamagePerRunText = totalRuns > 0
     ? (totalDamageTaken / totalRuns).toFixed(1)
@@ -1223,15 +1236,15 @@ export function openProfileScreen(profileOverride = null) {
       <div class="profile-stats-grid">
         <div class="home-stat-chip"><span class="profile-stat-label">総出撃回数</span><strong>${totalRuns}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア数</span><strong>${clearCount}</strong></div>
-        <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア率</span><strong>${clearRateText}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア率（リトライクリア率）</span><strong>${clearRateText}（${retryClearRateText}）</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">最高クリア難易度</span><strong>${st.maxClearedDifficulty ? `SEC-${String(st.maxClearedDifficulty).padStart(2, '0')}` : '未達成'}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">最高到達階層</span><strong>${profile?.bestFloor || 1} F</strong></div>
-        <div class="home-stat-chip"><span class="profile-stat-label">総ステージ突破</span><strong>${st.totalStagesCleared || 0}</strong></div>
-        <div class="home-stat-chip"><span class="profile-stat-label">ノーUNDO突破</span><strong>${st.noUndoStageClears || 0}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">総ステージ突破</span><strong>${totalStagesCleared}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">ノーUNDO突破（率）</span><strong>${noUndoStageClears}（${noUndoRateText}）</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">累計ゴール数</span><strong>${totalGoals}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">累計カード使用</span><strong>${totalCardsPlayed}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">使用カード枚数/ゴール数</span><strong>${cardsPerGoalText}</strong></div>
-        <div class="home-stat-chip"><span class="profile-stat-label">規定未満クリア</span><strong>${st.totalUnderPar || 0}</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">規定未満クリア（率）</span><strong>${totalUnderPar}（${underParRateText}）</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">平均被ダメージ（依頼毎）</span><strong>${avgDamagePerRunText}</strong></div>
       </div>
     `;

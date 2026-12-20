@@ -945,6 +945,123 @@
   z-index: 3
 }
 
+.data-erosion-overlay {
+  z-index: 492;
+  transition: opacity .26s ease;
+}
+
+.data-erosion-overlay.is-fading {
+  opacity: 0;
+}
+
+.data-erosion-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(14px, 3vw, 28px);
+  transform: scale(.86);
+  transition: transform .24s cubic-bezier(.16, 1, .3, 1);
+}
+
+.data-erosion-overlay.is-visible .data-erosion-stage {
+  transform: scale(1);
+}
+
+.data-erosion-slot {
+  position: relative;
+  flex: 0 0 auto;
+  transition: opacity .28s ease, transform .38s cubic-bezier(.2, .9, .3, 1);
+}
+
+.data-erosion-slot.is-gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.data-erosion-stage.is-focused-target .data-erosion-slot.is-transform-target {
+  transform: translateX(calc(-50% - clamp(14px, 3vw, 28px) / 2)) scale(1.06);
+}
+
+.data-erosion-arrow {
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  font-weight: 900;
+  color: #fb7185;
+  text-shadow: 0 0 14px rgba(251, 113, 133, .85);
+  transition: opacity .22s ease;
+}
+
+.data-erosion-arrow.is-gone {
+  opacity: 0;
+}
+
+.data-erosion-target-card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 16px 46px rgba(0, 0, 0, .82), 0 0 24px rgba(56, 189, 248, .42);
+  transition: box-shadow .22s ease, transform .24s cubic-bezier(.175, .885, .32, 1.275);
+}
+
+.data-erosion-target-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.data-erosion-red-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 210, 210, .92) 0%, rgba(239, 68, 68, .85) 55%, rgba(185, 28, 28, .92) 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.data-erosion-slot.is-danger-pulse .data-erosion-target-card {
+  box-shadow: 0 16px 46px rgba(0, 0, 0, .82), 0 0 32px rgba(239, 68, 68, .75);
+}
+
+.data-erosion-slot.is-red-glowing .data-erosion-target-card {
+  box-shadow: 0 0 44px rgba(239, 68, 68, .98), 0 0 90px rgba(255, 42, 133, .65);
+  animation: dataErosionShake .12s infinite steps(2, end);
+}
+
+.data-erosion-slot.is-red-glowing .data-erosion-red-flash {
+  animation: dataErosionRedFlash .64s ease-in-out forwards;
+}
+
+.data-erosion-slot.is-transformed .data-erosion-target-card {
+  animation: dataErosionPop .28s cubic-bezier(.175, .885, .32, 1.35) forwards;
+}
+
+.data-erosion-slot.is-exiting-right {
+  transform: translateX(68vw) scale(.76) rotate(8deg) !important;
+  opacity: 0;
+  transition: transform .34s cubic-bezier(.4, 0, .9, 1), opacity .3s ease !important;
+}
+
+@keyframes dataErosionRedFlash {
+  0%   { opacity: 0; }
+  45%  { opacity: .94; }
+  58%  { opacity: .72; }
+  100% { opacity: 0; }
+}
+
+@keyframes dataErosionShake {
+  0%   { transform: translateX(-2px); }
+  50%  { transform: translateX(2px); }
+  100% { transform: translateX(-1px); }
+}
+
+@keyframes dataErosionPop {
+  0%   { transform: scale(.92); }
+  55%  { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
 @keyframes rewardCardToOrb {
   0% {
     transform: scale(1.04);

@@ -991,6 +991,17 @@ body.clear-reward-open #discard-view-btn {
   box-shadow: 0 0 6px currentColor
 }
 
+.hard-rule-progress {
+  font-variant-numeric: tabular-nums;
+  opacity: .92
+}
+
+.hard-rule-progress.is-active {
+  color: #fff;
+  opacity: 1;
+  text-shadow: 0 0 8px currentColor
+}
+
 #side-buttons {
   position: absolute;
   left: 24px;

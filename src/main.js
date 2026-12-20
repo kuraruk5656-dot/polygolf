@@ -91,6 +91,8 @@ import {
   hideEuclidCommBox,
   setEuclidAvatarLiteMode,
   playCenterAcquireCardsEffect,
+  playCenterDestroyCardEffect,
+  playDataErosionEffect,
   dismissCenterAcquireOverlays,
   getIconSVG,
   syncHeaderMapPeekButton,
@@ -204,6 +206,7 @@ import {
   selectStageIdForNode,
   hasActiveStageRule,
   hasBossRule,
+  getStageRuleProgressInfo,
   pickBossSpecialRules,
   assignStageSpecialRules,
   getTurnStartDrawCount,
@@ -510,6 +513,7 @@ function finalizeRunAndRecordResult(isVictory) {
     stagesClearedDelta: history.length,
     noUndoClearsDelta,
     cardsPlayedDelta,
+    retryCount: gameState.retryCount ?? 0,
     ownedSkillIds: (gameState.ownedSkills || []).map((s) => s.id),
     deckCardIds: (gameState.persistentDeck || []).map((e) => (e !== null && typeof e === 'object' ? e.cardId : e)),
     activeUpgradeIds: Array.isArray(gameState.activeUpgradeIds) ? [...gameState.activeUpgradeIds] : [],
@@ -752,7 +756,6 @@ function drawCard(logs = null) {
   }
   cardData.costDiscount = 0;
   if (getSkillCount(49) && cardData['種類'] === '状態異常' && sRnd() < 0.5) {
-    playDestroySound();
     flashSkillHUD(49);
     const destroyLogs = onCardDestroyed(cardData);
     if (logs) {
@@ -760,20 +763,31 @@ function drawCard(logs = null) {
       logs.push(...destroyLogs);
     }
     updateDeckUI();
+    const destroyedCardData = extractCardData(cardData);
+    void playCenterDestroyCardEffect(destroyedCardData, {
+      title: `${getIconSVG('remove')}ファイアウォール（破壊）`,
+      holdMs: 320,
+      durationMs: 680,
+    });
     return null;
   }
   if (cardData.id === 105) {
     const moveTargets = gameState.handCards.filter(c => ['平行移動', '回転移動', '対称移動'].includes(c.userData['種類']));
     let erodeMsg = '【データ侵食】手札に移動カードがないため不発（データ侵食を破壊）';
+    let targetMesh = null;
+    let oldCardData = null;
+    let newCardData = null;
     if (moveTargets.length > 0) {
-      const targetMesh = moveTargets[M.floor(sRnd() * moveTargets.length)];
+      targetMesh = moveTargets[M.floor(sRnd() * moveTargets.length)];
       const oldName = targetMesh.userData['カード名'];
       const oldId = targetMesh.userData.id;
       const activeMovePool = getDataErosionReplacementCandidates(oldId);
       if (activeMovePool.length > 0) {
+        oldCardData = extractCardData(targetMesh.userData);
         const picked = activeMovePool[M.floor(sRnd() * activeMovePool.length)];
         const entry = createDeckEntry(picked.id, true);
         const newInst = createCardInstance(picked.id, 'erode', entry);
+        newCardData = extractCardData(newInst);
         recordEncounter({ cardIds: [newInst.id] });
         targetMesh.userData = {
           ...newInst,
@@ -782,23 +796,51 @@ function drawCard(logs = null) {
           highlight: targetMesh.userData.highlight,
           innerGlow: targetMesh.userData.innerGlow,
           cardMat: targetMesh.userData.cardMat,
-          isDrawing: targetMesh.userData.isDrawing,
+          isDrawing: true,
           _lastRenderedEffCost: null,
           isTempGenerated: true,
         };
         refreshCardVisual(targetMesh);
+        // 変化後のカードは手札の右端へ移動し、演出完了時に右からスライドインさせる
+        const tIdx = gameState.handCards.indexOf(targetMesh);
+        if (tIdx >= 0 && tIdx < gameState.handCards.length - 1) {
+          gameState.handCards.splice(tIdx, 1);
+          gameState.handCards.push(targetMesh);
+        }
+        targetMesh.visible = false;
         refreshAllHandCardVisuals();
+        updateCardPositions();
         erodeMsg = `【データ侵食】「${oldName}」が「${newInst['カード名']}」に変化（データ侵食を破壊）`;
       } else {
+        targetMesh = null;
         erodeMsg = '【データ侵食】変化先候補がないため不発（データ侵食を破壊）';
       }
     }
-    playDestroySound();
     const destroyLogs = onCardDestroyed(cardData);
     if (logs) {
       logs.push(erodeMsg, ...destroyLogs);
     }
     updateDeckUI();
+
+    const finishTransformTarget = () => {
+      if (!targetMesh || !gameState.handCards.includes(targetMesh)) return;
+      targetMesh.userData.isDrawing = false;
+      targetMesh.visible = true;
+      const bp = targetMesh.userData.basePos;
+      if (bp) {
+        targetMesh.position.set(bp.x + 8.5, bp.y + 0.3, bp.z);
+        targetMesh.rotation.set(0.08, -0.22, -0.06);
+      }
+      targetMesh.userData._lastVisualMode = null;
+      playSound();
+    };
+    const erodeDisplayData = extractCardData(cardData);
+    void playDataErosionEffect({
+      erodeCard: erodeDisplayData,
+      oldCard: oldCardData,
+      newCard: newCardData,
+      onDone: finishTransformTarget,
+    });
     return null;
   }
   if (cardData.id === 106) {
@@ -5241,9 +5283,9 @@ function executeNextTurn(initialLogs = []) {
         gameState.bossSpawnCountdown = 0;
       }
     }
-    updateBossHUD();
   }
   applyTurnStartStageRules(newTurn, turnEndLogs);
+  updateBossHUD();
   let carry = 0;
   if (!gameState.isTutorialMode && getSkillCount(40) && gameState.currentEnergy > 0) {
     carry = min(3, gameState.currentEnergy);
@@ -5333,9 +5375,13 @@ function updateBossHUD() {
           const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
           const hex = dc?.badgeHex || '#fbbf24';
           const multText = dc ? `ハードXP倍率 ×${formatXpMultiplier(dc.hardMultiplier)}` : '';
+          const prog = getStageRuleProgressInfo(r);
+          const progHtml = prog
+            ? ` <span class="hard-rule-progress${prog.isActive ? ' is-active' : ''}">${prog.text}</span>`
+            : '';
           const tipTitle = `${ruleName}（危険度：${rankStr}）`;
-          const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
-          return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
+          const tipDesc = `${ruleDesc}${prog ? `\n[経過状況: ${prog.text}]` : ''}${multText ? `\n[${multText}]` : ''}`;
+          return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})${progHtml}</span></button>`;
         }).join('');
       } else {
         hardHud.style.display = 'none';
@@ -5373,9 +5419,13 @@ function updateBossHUD() {
       const dc = DANGER_RANK_CONFIG.find(d => d.rank === rankStr);
       const hex = dc?.badgeHex || '#c084fc';
       const multText = dc ? `XP倍率 ×${formatXpMultiplier(dc.bossMultiplier)}` : '';
+      const prog = getStageRuleProgressInfo(r);
+      const progHtml = prog
+        ? ` <span class="hard-rule-progress${prog.isActive ? ' is-active' : ''}">${prog.text}</span>`
+        : '';
       const tipTitle = `${ruleName}（危険度：${rankStr}）`;
-      const tipDesc = `${ruleDesc}${multText ? `\n[${multText}]` : ''}`;
-      return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})</span></button>`;
+      const tipDesc = `${ruleDesc}${prog ? `\n[経過状況: ${prog.text}]` : ''}${multText ? `\n[${multText}]` : ''}`;
+      return `<button type="button" class="hard-rule-badge boss-rule-chip" data-tip-title="${tipTitle.replace(/"/g, '&quot;')}" data-tip-desc="${tipDesc.replace(/"/g, '&quot;')}" style="border-color:${hex};color:${hex}"><span class="hard-rule-dot" style="background:${hex}"></span><span>${ruleName} (${rankStr})${progHtml}</span></button>`;
     }).join('');
   }
   debugBridge?.notifyHudSync?.('boss');
@@ -5623,7 +5673,12 @@ bindBattleRuleHooks({
   updateTurnUI,
   updateDeckUI,
   updateCreditsUI,
-  updateBossHUD,
+  updateBossHUD: () => {
+    if (gameState.isBossStage) {
+      bossDisplayHP = gameState.bossCurrentHP;
+    }
+    updateBossHUD();
+  },
   updateObstacleTurnVisuals: () => {
     (gameState.activeObstacleSpecs || []).forEach((sp, i) => {
       const mesh = gameState.obstacleMeshes?.[i];

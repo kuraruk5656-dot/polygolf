@@ -69,6 +69,7 @@ import {
   triggerCardAcquireOrb,
   triggerSkillAcquireOrb,
   getIconSVG,
+  isClearRewardModalFlowOpen,
   syncHeaderMapPeekButton,
   hideKwTooltip,
   suspendEuclidForMapPeek,
@@ -2348,7 +2349,8 @@ export function scrollToMapCurrentLocation(instant = true) {
 
 export function openMapPeekOverlay() {
   if (gameState.isTutorialMode) return;
-  if (gameState.currentPhase === PHASE.TITLE || gameState.currentPhase === PHASE.CLEARED) return;
+  if (gameState.currentPhase === PHASE.TITLE) return;
+  if (gameState.currentPhase === PHASE.CLEARED && !isClearRewardModalFlowOpen()) return;
   const isNormalMapScreen =
     Boolean(gameState.isMapMode) &&
     !gameState.activeShopState &&

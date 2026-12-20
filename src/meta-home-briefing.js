@@ -1696,7 +1696,12 @@ function renderHomeScreen() {
   syncHomeAudioControls(profile);
 
   const themeSel = $('home-theme-select');
-  if (themeSel) {
+  const themeCorner = themeSel?.closest?.('.home-theme-corner') || null;
+  const showThemeSelector = rankInfo.rank >= 31;
+  if (themeCorner) {
+    themeCorner.style.display = showThemeSelector ? '' : 'none';
+  }
+  if (themeSel && showThemeSelector) {
     themeSel.innerHTML = '';
     const activeThemeId = profile.selectedThemeId || 'theme_00';
     UI_THEME_MASTER.themes.forEach((th) => {
@@ -2428,9 +2433,10 @@ function bindHomeListeners() {
   }
 
   $('home-theme-select')?.addEventListener('change', (e) => {
+    const cur = metaHooks.getProfile() || loadProfileFromStorage();
+    if (getProfileRankInfo(cur).rank < 31) return;
     const themeId = e.target.value;
     playClickSound();
-    const cur = metaHooks.getProfile() || loadProfileFromStorage();
     const updated = saveProfileToStorage({ ...cur, selectedThemeId: themeId });
     metaHooks.setProfile(updated);
     applyProfileUiTheme(updated);
