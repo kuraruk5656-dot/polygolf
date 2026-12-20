@@ -20,6 +20,7 @@ import {
   getAvatarMeta,
   getAvatarSvg,
   getDialogueById,
+  compareCardsBySortOrder,
 } from './masters.js';
 import {
   loadProfileFromStorage,
@@ -1775,6 +1776,11 @@ export function createModalCardElement(card, selectable = false, onSelect = null
 }
 
 const pileModal = $('pile-modal'), pileModalTitle = $('pile-modal-title'), pileModalSub = $('pile-modal-sub'), pileModalGrid = $('pile-modal-grid');
+const cmpUid = (a, b) => {
+  const ua = String(a?.uid ?? '');
+  const ub = String(b?.uid ?? '');
+  return ua < ub ? -1 : ua > ub ? 1 : 0;
+};
 
 export function openPileModal(type) {
   if (type === 'discard' && clearRewardModal?.style.display === 'flex') return;
@@ -1785,10 +1791,10 @@ export function openPileModal(type) {
   pileModalGrid.innerHTML = '';
   const isDraw = type === 'draw';
   const showOwnedDeck = gameState.isMapMode || clearRewardModal?.style.display === 'flex';
-  const list = isDraw ? (showOwnedDeck ? normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) => createCardInstance(entry.cardId, idx + 1, entry)).sort((a, b) => a.id - b.id) : [...gameState.drawPile].sort((a, b) => a.id - b.id || (a.uid || '').localeCompare(b.uid || ''))) : [...gameState.discardPile].reverse();
+  const list = isDraw ? (showOwnedDeck ? normalizeDeckEntries(gameState.persistentDeck).map((entry, idx) => createCardInstance(entry.cardId, idx + 1, entry)).sort(compareCardsBySortOrder) : [...gameState.drawPile].sort((a, b) => compareCardsBySortOrder(a, b) || cmpUid(a, b))) : [...gameState.discardPile].reverse();
   pileModalTitle.innerHTML = isDraw ? (showOwnedDeck ? `${getIconSVG('deck')} 現在のデッキ一覧（全 ${gameState.persistentDeck.length}枚）` : `${getIconSVG('deck')} 山札の内容（残り ${gameState.drawPile.length}枚）`) : `${getIconSVG('remove')} 捨て札の内容（${gameState.discardPile.length}枚）`;
   pileModalTitle.style.color = isDraw ? '#00ffff' : '#ff9ff3';
-  pileModalSub.innerText = isDraw ? (showOwnedDeck ? '※現在の所持デッキをカードNo順で表示しています' : '※ドロー順が分からないようカードNo順で表示しています（実際の山札はシャッフルされています）') : '※最近捨てられたカードから順に表示しています（山札が尽きるとシャッフルして山札に戻ります）';
+  pileModalSub.innerText = isDraw ? (showOwnedDeck ? '※現在の所持デッキを種類・系統順で表示しています' : '※ドロー順が分からないよう種類・系統順で表示しています（実際の山札はシャッフルされています）') : '※最近捨てられたカードから順に表示しています（山札が尽きるとシャッフルして山札に戻ります）';
   if (list.length === 0) {
     pileModalGrid.innerHTML = `<div class="pile-empty">${isDraw ? '山札にカードがありません' : '捨て札にカードがありません'}</div>`;
   } else {
@@ -2162,7 +2168,7 @@ export function openDeckCardRemoveModal({
   const deckItems = deckEntries.map(entry => ({
     cardData: parseCardAttributes(CARD_MASTER.find(c => c.id === entry.cardId) || CARD_MASTER[0]),
     ref: entry.uid
-  })).sort((a, b) => a.cardData.id - b.cardData.id);
+  })).sort((a, b) => compareCardsBySortOrder(a.cardData, b.cardData));
   // 規約R6：デッキが1枚以下の場合は削除不可（カード選択を無効化し警告を表示）
   const canRemove = gameState.persistentDeck.length > 1;
   let finished = false;

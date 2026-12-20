@@ -60,6 +60,84 @@ export const KEYWORD_MASTER = [
   '処理方式': processType,
 }));
 
+export const SORT_ORDER_FALLBACK = 999999;
+
+// 表示順定義（IDは不変のまま同系統でグルーピング・各系統末尾に10以上の欠番余白を確保）
+export const CARD_SORT_ORDER = {
+  // 100台：平行移動（方向固定 101〜 / 距離指定 121〜 / 距離以下 141〜 / キーワード付 161〜）
+  1: 101, 2: 102, 3: 103, 4: 104, 5: 105, 6: 106,
+  7: 121, 8: 122, 9: 123, 10: 124, 11: 125, 12: 126, 13: 127, 14: 128,
+  15: 141, 17: 142, 18: 143, 23: 144,
+  19: 161, 20: 162, 21: 163, 22: 164, 24: 165, 25: 166, 26: 167, 27: 168,
+  // 200台：回転移動（基本 201〜 / キーワード付 221〜）
+  28: 201, 29: 202, 72: 203,
+  30: 221, 31: 222, 79: 223, 32: 224, 33: 225, 34: 226, 78: 227, 35: 228,
+  // 300台：対称移動（基本 301〜 / 回復付 321〜 / 補充付 341〜 / 連携付 361〜）
+  36: 301, 37: 302, 38: 303, 39: 304, 73: 305, 74: 306,
+  40: 321, 41: 322, 42: 323, 43: 324,
+  44: 341, 45: 342, 46: 343, 47: 344,
+  76: 361, 77: 362, 48: 363, 49: 364,
+  // 400台：特殊（ドロー・操作 401〜 / エナジー・回復・UNDO 421〜 / 生成・パッケージ 441〜 / 盤面干渉・複製・置換 461〜）
+  51: 401, 52: 402, 67: 403, 68: 404, 63: 405, 64: 406, 66: 407,
+  53: 421, 54: 422, 65: 423, 61: 424, 75: 425, 56: 426,
+  57: 441, 58: 442, 59: 443, 62: 444,
+  60: 461, 55: 462, 69: 463, 70: 464, 71: 465,
+  // 900台：状態異常
+  100: 901, 101: 902, 102: 903, 103: 904, 104: 905, 105: 906, 106: 907, 107: 908, 108: 909,
+};
+
+export const SKILL_SORT_ORDER = {
+  // 100台：ドロー・手札保持・枠（101〜）/ 1Tストック（121〜）/ HP・回復・シールド（141〜）/ エナジー・トレードオフ（161〜）/ コスト軽減・マスタリー（181〜）
+  1: 101, 2: 102, 3: 103, 4: 104, 52: 105, 54: 106,
+  6: 121, 7: 122, 8: 123, 9: 124, 45: 125,
+  11: 141, 12: 142, 53: 143, 13: 144, 14: 145, 15: 146,
+  17: 161, 18: 162, 19: 163, 20: 164, 21: 165, 22: 166, 23: 167, 40: 168, 41: 169, 60: 170,
+  33: 181, 34: 182, 36: 183, 42: 184, 43: 185, 44: 186,
+  // 200台：移動種別・コンボ・トリガー（201〜）/ 状態異常対策（221〜）/ ターン・UNDO・引き直し（241〜）/ 報酬・クリア・経済（261〜）
+  37: 201, 39: 202, 38: 203, 47: 204, 24: 205, 61: 206, 62: 207, 5: 208,
+  49: 221, 50: 222, 51: 223,
+  30: 241, 31: 242, 27: 243, 28: 244, 25: 245, 26: 246,
+  55: 261, 56: 262, 57: 263, 58: 264, 59: 265,
+};
+
+export const ACHIEVEMENT_SORT_ORDER = {
+  // 100台：進行・難易度達成
+  ach_01: 101, ach_02: 102, ach_03: 103, ach_04: 104, ach_05: 105,
+  ach_06: 106, ach_07: 107, ach_08: 108, ach_09: 109, ach_10: 110,
+  // 200台：バトル技巧・学習達成
+  ach_11: 201, ach_12: 202, ach_13: 203,
+  ach_15: 204, ach_16: 205, ach_17: 206, ach_18: 207, ach_19: 208,
+  ach_20: 209, ach_21: 210, ach_22: 211, ach_24: 212, ach_25: 213,
+  ach_26: 214, ach_27: 215, ach_28: 216, ach_29: 217, ach_30: 218,
+  ach_31: 219, ach_32: 220, ach_33: 221, ach_34: 222, ach_35: 223,
+  ach_52: 224,
+  // 300台：累計・プレイ統計
+  ach_14: 301,
+  ach_36: 302, ach_37: 303, ach_38: 304, ach_39: 305, ach_40: 306,
+  ach_41: 307, ach_42: 308, ach_43: 309, ach_44: 310, ach_51: 311,
+  ach_53: 312,
+  // 400台：ハッカーランク到達
+  ach_45: 401, ach_46: 402, ach_47: 403, ach_48: 404, ach_49: 405, ach_50: 406,
+};
+
+export const BOSS_RULE_SORT_ORDER = {
+  // 100台：grp_buff
+  rule_01: 101, rule_02: 102, rule_31: 103, rule_32: 104,
+  // 200台：grp_status
+  rule_03: 201, rule_04: 202, rule_05: 203, rule_06: 204, rule_07: 205,
+  rule_08: 206, rule_09: 207, rule_10: 208, rule_11: 209, rule_12: 210,
+  rule_29: 211, rule_30: 212, rule_13: 213,
+  // 300台：grp_overtime
+  rule_14: 301, rule_15: 302, rule_16: 303, rule_17: 304,
+  // 400台：grp_spawn
+  rule_18: 401, rule_19: 402, rule_20: 403, rule_21: 404,
+  // 500台：grp_defense
+  rule_22: 501, rule_23: 502, rule_24: 503, rule_33: 504, rule_25: 505,
+  rule_26: 506, rule_34: 507, rule_27: 508, rule_28: 509, rule_35: 510,
+  // 600台：grp_floor
+  rule_36: 601, rule_37: 602, rule_38: 603, rule_39: 604, rule_40: 605, rule_41: 606,
+};
+
 // [id, カード名, 効果(圧縮), コスト(圧縮), 種類idx, レアリティidx, isDefault(0/1), extra?]
 export const CARD_MASTER = [
   [1, '平行移動←→1', '横1マスちょうど@p', '0', 0, 0, 0],
@@ -150,6 +228,7 @@ export const CARD_MASTER = [
   [108, 'ノイズ', '使用不可', '-', 4, 3, 0, { unplayable: true }],
 ].map(([id, n, e, c, k, r, def, extra]) => ({
   id,
+  sortOrder: CARD_SORT_ORDER[id] ?? SORT_ORDER_FALLBACK,
   'カード名': n,
   '効果': _t(e),
   'コスト': _t(c),
@@ -218,6 +297,7 @@ export const SKILL_MASTER = [
   [62, 'エナジーハーベスト', 'パネルがゴールするたび、@e+1', 2, 0],
 ].map(([id, n, e, r, def, extra]) => ({
   id,
+  sortOrder: SKILL_SORT_ORDER[id] ?? SORT_ORDER_FALLBACK,
   'スキル名': n,
   'スキル効果': _t(e),
   'レアリティ': RARITIES[r],
@@ -565,7 +645,10 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_39', 'ルール名': 'エラーグリッド', '説明文': '盤面のランダムな位置に1×1サイズのエラーグリッドを12個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
   { id: 'rule_40', 'ルール名': 'エラーグリッド+', '説明文': '盤面のランダムな位置に2×2サイズのエラーグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
   { id: 'rule_41', 'ルール名': '複合グリッド展開', '説明文': '盤面のランダムな位置に2×2サイズのダメージグリッドとエラーグリッドを3個ずつ計6個設置する（パネルを乗せた状態でターンを終了すると、それぞれパネル1枚につきダメージを1受ける/ランダムな状態異常カードを1枚山札に混入する）', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
-];
+].map((rule) => ({
+  ...rule,
+  sortOrder: BOSS_RULE_SORT_ORDER[rule.id] ?? SORT_ORDER_FALLBACK,
+}));
 
 export const SPECIAL_FLOOR_CONFIGS = {
   rule_36: { floorType: 'damage', width: 1, depth: 1, count: 8 },
@@ -780,7 +863,10 @@ export const ACHIEVEMENT_MASTER = [
   { id: 'ach_51', category: '累計・プレイ統計', name: '状態異常観測者', conditionText: '全ての状態異常を発見した', conditionType: 'cumulative', conditionParam: 'discovered_all_status>=9', systemUnlock: null, rewards: [{ type: 'card', id: 75, name: '緊急修復' }, { type: 'skill', id: 50, name: 'アンチウイルス' }] },
   { id: 'ach_52', category: 'バトル技巧・学習達成', name: 'クアッド・シンクロゴール', conditionText: '難易度4以上で、1ターン中にパネルを4枚以上ゴールさせる', conditionType: 'battle_trick', conditionParam: 'goals_in_turn>=4', minDiff: 4, systemUnlock: null, rewards: [{ type: 'skill', id: 24, name: 'チェインサージ' }] },
   { id: 'ach_53', category: '累計・プレイ統計', name: 'コンボマスター', conditionText: '累計でコンボボーナスを50回発生させる', conditionType: 'cumulative', conditionParam: 'total_combo_bonuses>=50', systemUnlock: null, rewards: [{ type: 'skill', id: 61, name: 'マルチタスク' }, { type: 'skill', id: 62, name: 'エナジーハーベスト' }] },
-];
+].map((ach) => ({
+  ...ach,
+  sortOrder: ACHIEVEMENT_SORT_ORDER[ach.id] ?? SORT_ORDER_FALLBACK,
+}));
 
 export const UI_THEME_MASTER = {
   unlockRequirementAchievementId: 'ach_10',
@@ -1094,6 +1180,61 @@ export const getBossRuleById = id => _bossRuleByIdMap.get(id) || null;
 export const getEventById = id => _eventByIdMap.get(id) || null;
 export const getSupportUpgradeById = id => _supportByIdMap.get(id) || null;
 export const getAchievementById = id => _achievementByIdMap.get(id) || null;
+
+const _resolveNumericId = x => (typeof x === 'object' && x !== null ? Number(x.id ?? x.cardId) : Number(x));
+const _resolveStringId = x => (typeof x === 'object' && x !== null ? String(x.id ?? '') : String(x ?? ''));
+
+export function getCardSortOrder(cardOrId) {
+  if (typeof cardOrId === 'object' && cardOrId !== null && Number.isFinite(cardOrId.sortOrder)) {
+    return cardOrId.sortOrder;
+  }
+  const id = _resolveNumericId(cardOrId);
+  return CARD_SORT_ORDER[id] ?? SORT_ORDER_FALLBACK;
+}
+export function compareCardsBySortOrder(a, b) {
+  const diff = getCardSortOrder(a) - getCardSortOrder(b);
+  if (diff !== 0) return diff;
+  return _resolveNumericId(a) - _resolveNumericId(b);
+}
+
+export function getSkillSortOrder(skillOrId) {
+  if (typeof skillOrId === 'object' && skillOrId !== null && Number.isFinite(skillOrId.sortOrder)) {
+    return skillOrId.sortOrder;
+  }
+  const id = _resolveNumericId(skillOrId);
+  return SKILL_SORT_ORDER[id] ?? SORT_ORDER_FALLBACK;
+}
+export function compareSkillsBySortOrder(a, b) {
+  const diff = getSkillSortOrder(a) - getSkillSortOrder(b);
+  if (diff !== 0) return diff;
+  return _resolveNumericId(a) - _resolveNumericId(b);
+}
+
+export function getAchievementSortOrder(achOrId) {
+  if (typeof achOrId === 'object' && achOrId !== null && Number.isFinite(achOrId.sortOrder)) {
+    return achOrId.sortOrder;
+  }
+  const id = _resolveStringId(achOrId);
+  return ACHIEVEMENT_SORT_ORDER[id] ?? SORT_ORDER_FALLBACK;
+}
+export function compareAchievementsBySortOrder(a, b) {
+  const diff = getAchievementSortOrder(a) - getAchievementSortOrder(b);
+  if (diff !== 0) return diff;
+  return _resolveStringId(a).localeCompare(_resolveStringId(b));
+}
+
+export function getBossRuleSortOrder(ruleOrId) {
+  if (typeof ruleOrId === 'object' && ruleOrId !== null && Number.isFinite(ruleOrId.sortOrder)) {
+    return ruleOrId.sortOrder;
+  }
+  const id = _resolveStringId(ruleOrId);
+  return BOSS_RULE_SORT_ORDER[id] ?? SORT_ORDER_FALLBACK;
+}
+export function compareBossRulesBySortOrder(a, b) {
+  const diff = getBossRuleSortOrder(a) - getBossRuleSortOrder(b);
+  if (diff !== 0) return diff;
+  return _resolveStringId(a).localeCompare(_resolveStringId(b));
+}
 export const getUiThemeById = id => _themeByIdMap.get(id) || _themeByIdMap.get('theme_00');
 export const getContractFlavorById = id => _contractByIdMap.get(id) || null;
 export const getHomeMailById = id => _homeMailByIdMap.get(id) || null;
@@ -1713,7 +1854,7 @@ const _escGuide = (s) => String(s ?? '')
 const _gAchCount = ACHIEVEMENT_MASTER.length;
 const _gCardKindCount = CARD_KINDS.length;
 const _gKeywordCount = KEYWORD_MASTER.length;
-const _gStatusCards = CARD_MASTER.filter(isStatusCard);
+const _gStatusCards = CARD_MASTER.filter(isStatusCard).sort(compareCardsBySortOrder);
 const _gStatusCount = _gStatusCards.length;
 const _gThemeCount = UI_THEME_MASTER.themes.length;
 const _gMinFloors = Math.min(...DIFFICULTY_MASTER.map((d) => d.totalFloors));
@@ -2715,7 +2856,7 @@ export const PLAY_GUIDE_ARTICLES = [
         ]
       }
     ],
-    euclidTip: '山札や捨て札のアイコンを押すと中身を確認できます。次に何が来るかわからないよう、山札はカード番号順に並んで表示されます。'
+    euclidTip: '山札や捨て札のアイコンを押すと中身を確認できます。次に何が来るかわからないよう、山札はカードの種類・系統順に並んで表示されます。'
   },
   {
     id: 'guide_undo_mulligan',

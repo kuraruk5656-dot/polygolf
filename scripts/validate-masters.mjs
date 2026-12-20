@@ -31,6 +31,11 @@ import {
   PLAY_GUIDE_ARTICLES,
   GUIDE_SVGS,
   isStatusCard,
+  SORT_ORDER_FALLBACK,
+  CARD_SORT_ORDER,
+  SKILL_SORT_ORDER,
+  ACHIEVEMENT_SORT_ORDER,
+  BOSS_RULE_SORT_ORDER,
 } from '../src/masters.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -491,6 +496,36 @@ const guidePayloadText = JSON.stringify({ PLAY_GUIDE_CATEGORIES, PLAY_GUIDE_ARTI
 if (emojiRegex.test(guidePayloadText)) {
   err('[PLAY_GUIDE] 絵文字の使用が検出されました（絵文字使用禁止規約違反）');
 }
+
+// 8.5 sortOrder 検証（欠損・重複・フォールバック値・マップキー整合性）
+function assertUniqueSortOrders(list, mapObj, label) {
+  const seen = new Map();
+  const validIdKeys = new Set(list.map(item => String(item.id)));
+  for (const item of list) {
+    const so = item.sortOrder;
+    if (!Number.isFinite(so) || so === SORT_ORDER_FALLBACK) {
+      err(`[${label}] id=${item.id} の sortOrder が未定義または不正です (${so})`);
+      continue;
+    }
+    if (seen.has(so)) {
+      err(`[${label}] sortOrder=${so} が重複しています (id=${seen.get(so)} / id=${item.id})`);
+    } else {
+      seen.set(so, item.id);
+    }
+    if (!(String(item.id) in mapObj)) {
+      err(`[${label}] sortOrder マップに id=${item.id} の定義が不足しています`);
+    }
+  }
+  for (const key of Object.keys(mapObj)) {
+    if (!validIdKeys.has(key)) {
+      err(`[${label}] sortOrder マップに存在しない id=${key} の定義が残っています`);
+    }
+  }
+}
+assertUniqueSortOrders(CARD_MASTER, CARD_SORT_ORDER, 'CARD_MASTER');
+assertUniqueSortOrders(SKILL_MASTER, SKILL_SORT_ORDER, 'SKILL_MASTER');
+assertUniqueSortOrders(ACHIEVEMENT_MASTER, ACHIEVEMENT_SORT_ORDER, 'ACHIEVEMENT_MASTER');
+assertUniqueSortOrders(BOSS_SPECIAL_RULES_POOL, BOSS_RULE_SORT_ORDER, 'BOSS_SPECIAL_RULES_POOL');
 
 // 9. 表記・文体規約チェック（マスター本体）
 const mastersRaw = JSON.stringify({

@@ -37,6 +37,7 @@ import {
   getCardById,
   isStatusCard,
   formatXpMultiplier,
+  compareCardsBySortOrder,
 } from './masters.js';
 import {
   selectStageIdForNode,
@@ -1738,7 +1739,7 @@ function openEventDeckPicker({ title, sub, filter = () => true, onPick }) {
   const items = gameState.persistentDeck
     .filter(e => filter(e))
     .map(e => ({ cardData: createCardInstance(e.cardId, e.uid, e), ref: e.uid }))
-    .sort((a, b) => a.cardData.id - b.cardData.id);
+    .sort((a, b) => compareCardsBySortOrder(a.cardData, b.cardData));
   if (!items.length) {
     onPick(null);
     return;

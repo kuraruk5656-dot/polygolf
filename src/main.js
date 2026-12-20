@@ -13,6 +13,7 @@ import {
   getContractFlavorById,
   formatXpMultiplier,
   formatDisplayNameHtml,
+  compareCardsBySortOrder,
 } from './masters.js';
 import {
   getGameSeed,
@@ -4949,7 +4950,7 @@ function handleCardClick(clicked) {
         return;
       }
       const items = pile.map((c, idx) => ({ cardData: c, ref: idx }));
-      isScavenge ? items.reverse() : items.sort((a, b) => a.cardData.id - b.cardData.id);
+      isScavenge ? items.reverse() : items.sort((a, b) => compareCardsBySortOrder(a.cardData, b.cardData));
       if (isScavenge) {
         openCardSelectModal({
           title: `${getIconSVG('search')}キャッシュ回収 - 捨て札から1枚選択`,

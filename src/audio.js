@@ -153,7 +153,7 @@ export const BGM_PATHS = {
   },
   battle_cult: {
     src: `${BGM_BASE_URL}assets/bgm/battle_cult.ogg`,
-    loopStart: 32.1,
+    loopStart: 32.0,
   },
   battle_g2c2: {
     src: `${BGM_BASE_URL}assets/bgm/battle_g2c2.ogg`,

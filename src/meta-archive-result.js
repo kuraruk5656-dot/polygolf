@@ -17,6 +17,10 @@ import {
   getSkillById,
   getSupportCostPt,
   getSupportUpgradeById,
+  compareAchievementsBySortOrder,
+  compareBossRulesBySortOrder,
+  compareCardsBySortOrder,
+  compareSkillsBySortOrder,
 } from './masters.js';
 import {
   buildUnlockedRewardItems,
@@ -390,9 +394,10 @@ function renderArchiveContent(profile) {
   }
 
   const activeTabDef = ARCHIVE_TABS.find((t) => t.id === activeArchiveTab) || ARCHIVE_TABS[0];
-  const filtered = activeTabDef.category
+  const filtered = (activeTabDef.category
     ? ACHIEVEMENT_MASTER.filter((a) => a.category === activeTabDef.category)
-    : ACHIEVEMENT_MASTER;
+    : [...ACHIEVEMENT_MASTER]
+  ).sort(compareAchievementsBySortOrder);
 
   const listEl = $('archive-ach-list');
   if (listEl) {
@@ -723,7 +728,7 @@ function renderCodexContent(profile) {
       if (activeCodexFilter === 'encountered') return encSkillSet.has(sk.id);
       if (activeCodexFilter === 'all') return true;
       return (sk['レアリティ'] || 'common') === activeCodexFilter;
-    });
+    }).sort(compareSkillsBySortOrder);
     if (list.length === 0) {
       wrap.innerHTML = '<div class="briefing-note" style="padding:24px;text-align:center">該当するスキル記録がありません。</div>';
     } else {
@@ -749,7 +754,7 @@ function renderCodexContent(profile) {
       if (activeCodexFilter === 'encountered') return encCardSet.has(card.id);
       if (activeCodexFilter === 'all') return true;
       return card['種類'] === activeCodexFilter;
-    });
+    }).sort(compareCardsBySortOrder);
     if (list.length === 0) {
       wrap.innerHTML = '<div class="briefing-note" style="padding:24px;text-align:center">該当するカード記録がありません。</div>';
     } else {
@@ -836,7 +841,7 @@ function renderCodexContent(profile) {
       if (activeCodexFilter === 'boss') return r['適用対象'] === 'ボスのみ' || r['適用対象'] === '両方';
       if (['低', '中', '高', '極高'].includes(activeCodexFilter)) return r['危険度ランク'] === activeCodexFilter;
       return true;
-    });
+    }).sort(compareBossRulesBySortOrder);
     if (list.length === 0) {
       wrap.innerHTML = '<div class="briefing-note" style="padding:24px;text-align:center">該当するステージ特殊効果の記録がありません。</div>';
     } else {

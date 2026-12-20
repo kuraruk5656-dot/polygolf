@@ -100,8 +100,8 @@ assert(
 assert(
   BGM_PATHS.battle_cult &&
     BGM_PATHS.battle_cult.src.endsWith('assets/bgm/battle_cult.ogg') &&
-    BGM_PATHS.battle_cult.loopStart === 32.1,
-  'BGM_PATHS.battle_cult が loopStart=32.1 で定義されていること'
+    BGM_PATHS.battle_cult.loopStart === 32.0,
+  'BGM_PATHS.battle_cult が loopStart=32.0 で定義されていること'
 );
 assert(
   BGM_PATHS.battle_g2c2 &&
