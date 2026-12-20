@@ -1236,7 +1236,7 @@ export function openProfileScreen(profileOverride = null) {
       <div class="profile-stats-grid">
         <div class="home-stat-chip"><span class="profile-stat-label">総出撃回数</span><strong>${totalRuns}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア数</span><strong>${clearCount}</strong></div>
-        <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア率（リトライクリア率）</span><strong>${clearRateText}（${retryClearRateText}）</strong></div>
+        <div class="home-stat-chip"><span class="profile-stat-label">依頼クリア率（リトライ）</span><strong>${clearRateText}（${retryClearRateText}）</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">最高クリア難易度</span><strong>${st.maxClearedDifficulty ? `SEC-${String(st.maxClearedDifficulty).padStart(2, '0')}` : '未達成'}</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">最高到達階層</span><strong>${profile?.bestFloor || 1} F</strong></div>
         <div class="home-stat-chip"><span class="profile-stat-label">総ステージ突破</span><strong>${totalStagesCleared}</strong></div>
