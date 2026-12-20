@@ -1590,9 +1590,9 @@ export function evaluateTurnEndRules(options = {}) {
     } else {
       gameState.bossNoGoalStreak = (gameState.bossNoGoalStreak || 0) + 1;
       const regenThreshold = hasActiveStageRule('rule_02')
-        ? 2
+        ? 3
         : hasActiveStageRule('rule_01')
-          ? 3
+          ? 4
           : 0;
       if (
         regenThreshold > 0 &&

@@ -7,6 +7,7 @@ import {
   SKILL_MASTER,
   DIFFICULTY_MASTER,
   BOSS_SPECIAL_RULES_POOL,
+  DANGER_RANK_CONFIG,
   SPECIAL_FLOOR_CONFIGS,
   SUPPORT_UPGRADE_MASTER,
   ACHIEVEMENT_MASTER,
@@ -68,6 +69,7 @@ import {
   buildUnlockedRewardItems,
   applyRunConfigToGameState,
   applyRunSaveToGameState,
+  calculateRunXpBreakdown,
   SUPPORT_EFFECT_TABLE,
 } from '../src/save-profile.js';
 
@@ -126,7 +128,8 @@ test('マスターデータ整合性および保護対象の確認', () => {
     'ステージ開始時に、山札にランダムな状態異常カードを4枚混入する / 4ターンごとに、山札にランダムな状態異常カードを1枚混入する'
   );
   const rule35 = BOSS_SPECIAL_RULES_POOL.find((r) => r.id === 'rule_35');
-  assert.equal(rule35['適用難易度下限'], 10);
+  assert.equal(rule35['適用難易度下限'], 7);
+  assert.equal(rule35['説明文'], '盤面のランダムな位置に3×3サイズを1個と1×1サイズを6個の妨害フィールドを設置する');
 
   const ach22 = ACHIEVEMENT_MASTER.find((a) => a.id === 'ach_22');
   assert.deepEqual(
@@ -254,7 +257,7 @@ test('② スキル41『バックアップパワー』のターン毎リセッ�
   assert.equal(gameState.usedBackupPowerInStage, false);
 });
 
-test('③ rule_13「ダークパッケージ」開始4枚＋4T周期1枚混入、および rule_35 難易度10限定', () => {
+test('③ rule_13「ダークパッケージ」開始4枚＋4T周期1枚混入、および rule_35 難易度7以上限定', () => {
   resetTestBattleState();
   setGameSeed(20261214);
   bindBattleRuleHooks({
@@ -290,26 +293,26 @@ test('③ rule_13「ダークパッケージ」開始4枚＋4T周期1枚混入�
   assert.equal(injectedAll.length, 6);
   assert.ok(injectedAll.every((c) => c.id >= 100 && c.id <= 108));
 
-  // rule_35 は難易度 7〜9 では出現せず、難易度 10 のみ出現可能
-  let seenAt7to9 = false;
-  let seenAt10 = false;
-  for (const diff of [7, 8, 9]) {
+  // rule_35 は難易度 4〜6 では出現せず、難易度 7 以上で出現可能
+  let seenAt4to6 = false;
+  let seenAt7 = false;
+  for (const diff of [4, 5, 6]) {
     gameState.runDifficulty = diff;
     for (let i = 0; i < 200; i++) {
       if (pickBossSpecialRules(undefined, 'boss').some((r) => r.id === 'rule_35')) {
-        seenAt7to9 = true;
+        seenAt4to6 = true;
       }
     }
   }
-  gameState.runDifficulty = 10;
+  gameState.runDifficulty = 7;
   for (let i = 0; i < 300; i++) {
     if (pickBossSpecialRules(undefined, 'boss').some((r) => r.id === 'rule_35')) {
-      seenAt10 = true;
+      seenAt7 = true;
       break;
     }
   }
-  assert.equal(seenAt7to9, false);
-  assert.equal(seenAt10, true);
+  assert.equal(seenAt4to6, false);
+  assert.equal(seenAt7, true);
 });
 
 test('④ 支援アップグレード6種（sup_09/10/11/23/24/25）のコスト・効果集計・バトル反映・上限超過安全処理', () => {
@@ -507,11 +510,13 @@ test('pickBossSpecialRules: 全難易度(0〜10)・ボス/ハードで件数・�
   assert.ok(seenRuleIdsByDiff.get(7).has('hard:rule_33'), 'diff=7 hard で rule_33 が出現可能');
   assert.ok(seenRuleIdsByDiff.get(7).has('boss:rule_34'), 'diff=7 boss で rule_34 が出現可能');
   assert.ok(seenRuleIdsByDiff.get(7).has('hard:rule_34'), 'diff=7 hard で rule_34 が出現可能');
-  for (const d of [7, 8, 9]) {
+  for (const d of [4, 5, 6]) {
     assert.equal(seenRuleIdsByDiff.get(d).has('boss:rule_35'), false, `diff=${d} boss で rule_35 は出現しない`);
   }
-  assert.ok(seenRuleIdsByDiff.get(10).has('boss:rule_35'), 'diff=10 boss で rule_35 が出現可能');
-  assert.equal(seenRuleIdsByDiff.get(10).has('hard:rule_35'), false, 'rule_35 はハードに出現しない');
+  for (const d of [7, 8, 9, 10]) {
+    assert.ok(seenRuleIdsByDiff.get(d).has('boss:rule_35'), `diff=${d} boss で rule_35 が出現可能`);
+    assert.equal(seenRuleIdsByDiff.get(d).has('hard:rule_35'), false, `diff=${d} rule_35 はハードに出現しない`);
+  }
 });
 
 test('SIM-00（接続テスト）バランス設定: 10F・ボスHP5・相対階層マップ生成およびSEC-01〜10の非変更', () => {
@@ -1062,4 +1067,155 @@ test('スキル調整回帰: 『クロックアップ』(ID 18) 残エナジー�
   const resZero = evaluateTurnEndRules();
   assert.equal(gameState.currentHP, 8);
   assert.equal(resZero.turnEndLogs.some((l) => l.includes('クロックアップ')), false);
+});
+
+test('ボス特殊条件バランス調整回帰: rule_01 / rule_02 / rule_08 / rule_35', () => {
+  const byId = (id) => BOSS_SPECIAL_RULES_POOL.find((r) => r.id === id);
+  const r01 = byId('rule_01');
+  const r02 = byId('rule_02');
+  const r08 = byId('rule_08');
+  const r35 = byId('rule_35');
+
+  // マスター正本確認
+  assert.equal(r01['説明文'], '4ターン続けてパネルをゴールさせなかった場合、ターン終了時、ボスHPが1回復する（以降、ゴールするまで毎ターンHPが1回復する）');
+  assert.equal(r01['危険度ランク'], '高');
+  assert.equal(r01['適用難易度下限'], 4);
+  assert.equal(r02['説明文'], '3ターン続けてパネルをゴールさせなかった場合、ターン終了時、ボスHPが1回復する（以降、ゴールするまで毎ターンHPが1回復する）');
+  assert.equal(r02['危険度ランク'], '極高');
+  assert.equal(r02['適用難易度下限'], 10);
+  assert.equal(r08['危険度ランク'], '極高');
+  assert.equal(r08['適用難易度下限'], 7);
+  assert.equal(r35['説明文'], '盤面のランダムな位置に3×3サイズを1個と1×1サイズを6個の妨害フィールドを設置する');
+  assert.equal(r35['危険度ランク'], '極高');
+  assert.equal(r35['適用難易度下限'], 7);
+
+  // rule_01: 3T連続未ゴールでは回復せず、4T目終了時に回復
+  resetTestBattleState();
+  bindBattleRuleHooks({
+    updateBossHUD: () => {},
+    damageHP: () => {},
+    updateHPUI: () => {},
+    updateDeckUI: () => {},
+    flashSkillHUD: () => {},
+  });
+  gameState.isBossStage = true;
+  gameState.currentStageIdx = 901;
+  gameState.bossActiveRules = [r01];
+  gameState.bossMaxHP = 10;
+  gameState.bossCurrentHP = 5;
+  gameState.bossNoGoalStreak = 0;
+  gameState.bossGoalsThisTurn = 0;
+  gameState.specialFloorProcessedThisTurn = true;
+  evaluateTurnEndRules();
+  evaluateTurnEndRules();
+  evaluateTurnEndRules();
+  assert.equal(gameState.bossNoGoalStreak, 3);
+  assert.equal(gameState.bossCurrentHP, 5, 'rule_01: 3T連続未ゴールでは回復しない');
+  evaluateTurnEndRules();
+  assert.equal(gameState.bossNoGoalStreak, 4);
+  assert.equal(gameState.bossCurrentHP, 6, 'rule_01: 4T連続未ゴールでボスHP+1');
+
+  // rule_02: 2T連続未ゴールでは回復せず、3T目終了時に回復
+  gameState.bossActiveRules = [r02];
+  gameState.bossCurrentHP = 5;
+  gameState.bossNoGoalStreak = 0;
+  evaluateTurnEndRules();
+  evaluateTurnEndRules();
+  assert.equal(gameState.bossNoGoalStreak, 2);
+  assert.equal(gameState.bossCurrentHP, 5, 'rule_02: 2T連続未ゴールでは回復しない');
+  evaluateTurnEndRules();
+  assert.equal(gameState.bossNoGoalStreak, 3);
+  assert.equal(gameState.bossCurrentHP, 6, 'rule_02: 3T連続未ゴールでボスHP+1');
+
+  // rule_02 / rule_08 / rule_35 抽選難易度チェック
+  setGameSeed(20261220);
+  for (const diff of [7, 8, 9]) {
+    gameState.runDifficulty = diff;
+    let saw02 = false;
+    let saw08 = false;
+    let saw35 = false;
+    for (let i = 0; i < 400; i++) {
+      const picked = pickBossSpecialRules(undefined, 'boss');
+      if (picked.some((r) => r.id === 'rule_02')) saw02 = true;
+      if (picked.some((r) => r.id === 'rule_08')) saw08 = true;
+      if (picked.some((r) => r.id === 'rule_35')) saw35 = true;
+    }
+    assert.equal(saw02, false, `diff=${diff} で rule_02 は抽選されない`);
+    assert.equal(saw08, true, `diff=${diff} で rule_08 は抽選候補に入る`);
+    assert.equal(saw35, true, `diff=${diff} で rule_35 は抽選候補に入る`);
+  }
+  gameState.runDifficulty = 10;
+  let saw02Diff10 = false;
+  let saw08Diff10 = false;
+  for (let i = 0; i < 400; i++) {
+    const picked = pickBossSpecialRules(undefined, 'boss');
+    if (picked.some((r) => r.id === 'rule_02')) saw02Diff10 = true;
+    if (picked.some((r) => r.id === 'rule_08')) saw08Diff10 = true;
+  }
+  assert.equal(saw02Diff10, true, 'diff=10 で rule_02 は抽選候補に入る');
+  assert.equal(saw08Diff10, true, 'diff=10 で rule_08 は抽選候補に入る');
+
+  // rule_08: 極高ランク・倍率 1.30 として扱われる
+  const extremeCfg = DANGER_RANK_CONFIG.find((d) => d.rank === r08['危険度ランク']);
+  assert.equal(extremeCfg.bossMultiplier, 1.30);
+  const xpRes = calculateRunXpBreakdown({
+    isVictory: true,
+    difficulty: 7,
+    bossRules: [r08],
+  });
+  assert.ok(Math.abs(xpRes.bossMult - 1.30) < 1e-9);
+
+  // rule_35: src/main.js の妨害フィールド定義（3×3×1 + 1×1×6 = 計7個・15マス）および特殊床同時配置の非重複確認
+  const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(
+    mainSrc,
+    /case 'rule_35': specs\.push\(\[3, 3\], \[1, 1\], \[1, 1\], \[1, 1\], \[1, 1\], \[1, 1\], \[1, 1\]\); break;/
+  );
+  const rectPoly = (x, z, w, h) => [
+    new THREE.Vector2(x, z),
+    new THREE.Vector2(x + w, z),
+    new THREE.Vector2(x + w, z + h),
+    new THREE.Vector2(x, z + h),
+  ];
+  const panels = [rectPoly(-2, -2, 3, 2), rectPoly(3, 1, 2, 3)];
+  const holes = [rectPoly(-6, 4, 2, 2), rectPoly(5, -6, 2, 2)];
+  const rectsOverlap = (a, b) =>
+    a.x < b.x + b.width - 1e-6 &&
+    a.x + a.width > b.x + 1e-6 &&
+    a.z < b.z + b.height - 1e-6 &&
+    a.z + a.height > b.z + 1e-6;
+  const r35Specs = [[3, 3], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]];
+  setGameSeed(20261220);
+  const placedObs = [];
+  for (const [w, h] of r35Specs) {
+    const pos = findObstacleWarpPlacement({
+      width: w,
+      height: h,
+      activePanels: panels,
+      activeHoles: holes,
+      otherObstacles: placedObs,
+      rng: sRnd,
+    });
+    assert.ok(pos, `rule_35 obstacle ${w}x${h} should be placed`);
+    const rect = { x: pos.x, z: pos.z, width: w, height: h };
+    for (const prev of placedObs) {
+      assert.equal(rectsOverlap(rect, prev), false, 'rule_35 妨害フィールド同士は重複しない');
+    }
+    placedObs.push(rect);
+  }
+  assert.equal(placedObs.length, 7);
+  const placedFloors = findSpecialFloorPlacements({
+    specs: [SPECIAL_FLOOR_CONFIGS.rule_38],
+    activePanels: panels,
+    activeHoles: holes,
+    defenseFields: placedObs,
+    rng: sRnd,
+  });
+  assert.equal(placedFloors.length, 4, 'rule_35(7個) + rule_38(2x2x4) が破綻なく同時配置できる');
+  for (const fl of placedFloors) {
+    const flRect = { x: fl.x, z: fl.z, width: fl.w, height: fl.d };
+    for (const ob of placedObs) {
+      assert.equal(rectsOverlap(flRect, ob), false, '特殊床と妨害フィールドは重複しない');
+    }
+  }
 });

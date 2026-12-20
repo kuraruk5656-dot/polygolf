@@ -2989,7 +2989,7 @@ function spawnBossObstacles(rules = []) {
       case 'rule_28': specs.push([3, 3], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
       case 'rule_33': specs.push(...Array.from({ length: 12 }, () => [1, 1])); break;
       case 'rule_34': specs.push(sRnd() < 0.5 ? [1, 4] : [4, 1], sRnd() < 0.5 ? [1, 4] : [4, 1], sRnd() < 0.5 ? [1, 4] : [4, 1]); break;
-      case 'rule_35': specs.push([3, 3], [1, 1], [1, 1], [1, 1], [1, 1]); break;
+      case 'rule_35': specs.push([3, 3], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]); break;
       default: break;
     }
   }
