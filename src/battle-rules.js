@@ -1518,13 +1518,17 @@ export function getSpecialFloorConfigsForRules(rules = gameState.bossActiveRules
     if (!r?.id) continue;
     const cfg = SPECIAL_FLOOR_CONFIGS[r.id];
     if (!cfg) continue;
-    specs.push({
-      ruleId: r.id,
-      floorType: cfg.floorType,
-      w: cfg.width,
-      d: cfg.depth,
-      count: cfg.count,
-    });
+    const items = Array.isArray(cfg) ? cfg : [cfg];
+    for (const item of items) {
+      if (!item) continue;
+      specs.push({
+        ruleId: r.id,
+        floorType: item.floorType,
+        w: item.width,
+        d: item.depth,
+        count: item.count,
+      });
+    }
   }
   return specs;
 }
@@ -1544,7 +1548,8 @@ function checkPanelOverlapSpecialFloor(panel, floor) {
 
 /**
  * ターン終了フェーズ開始時の特殊床ペナルティ判定・適用
- * - 盤面に残存する各パネルについて、交差面積 > 0 で重なる特殊床が1つでもあれば最大1回のみ適用
+ * - 盤面に残存する各パネルについて、交差面積 > 0 で重なる特殊床を種別ごとに最大1回のみ適用
+ *   （同一パネルがダメージグリッドとエラーグリッドの両方に同時接触した場合、両方発動する）
  * - ダメージグリッド: HP -1（HP 0以下かつ再起動契約不可で即ゲームオーバー）
  * - エラーグリッド: ID 100〜108 から一様ランダム抽選し山札のランダム位置へ挿入
  */
@@ -1564,26 +1569,29 @@ export function evaluateSpecialFloorTurnEndPenalties(turnEndLogs = [], options =
   const results = [];
   for (const panel of activePanels) {
     if (!panel || (!Array.isArray(panel) && panel.visible === false)) continue;
-    const hitFloor = gameState.specialFloors.find((floor) => floor && checkPanelOverlapSpecialFloor(panel, floor));
-    if (!hitFloor) continue;
+    const hitDamageFloor = gameState.specialFloors.find(
+      (floor) => floor?.floorType === 'damage' && checkPanelOverlapSpecialFloor(panel, floor)
+    );
+    const hitErrorFloor = gameState.specialFloors.find(
+      (floor) => floor?.floorType === 'error' && checkPanelOverlapSpecialFloor(panel, floor)
+    );
 
-    if (hitFloor.floorType === 'damage') {
-      if (!gameState.rebootDamageImmuneUntilNextTurn) {
-        ruleHooks.damageHP(1);
-        ruleHooks.onSpecialFloorTriggered?.({ panel, floor: hitFloor, floorType: 'damage', damage: 1 });
-        turnEndLogs.push('【ダメージグリッド】1ダメージ');
-        triggeredCount += 1;
-        results.push({ panel, floor: hitFloor, floorType: 'damage', damage: 1 });
-        if (gameState.currentHP <= 0 && !tryTriggerRebootContract(turnEndLogs)) {
-          return {
-            isGameOver: true,
-            gameOverReason: 'HP 0（ダメージグリッド）',
-            triggeredCount,
-            results,
-          };
-        }
+    if (hitDamageFloor && !gameState.rebootDamageImmuneUntilNextTurn) {
+      ruleHooks.damageHP(1);
+      ruleHooks.onSpecialFloorTriggered?.({ panel, floor: hitDamageFloor, floorType: 'damage', damage: 1 });
+      turnEndLogs.push('【ダメージグリッド】1ダメージ');
+      triggeredCount += 1;
+      results.push({ panel, floor: hitDamageFloor, floorType: 'damage', damage: 1 });
+      if (gameState.currentHP <= 0 && !tryTriggerRebootContract(turnEndLogs)) {
+        return {
+          isGameOver: true,
+          gameOverReason: 'HP 0（ダメージグリッド）',
+          triggeredCount,
+          results,
+        };
       }
-    } else if (hitFloor.floorType === 'error') {
+    }
+    if (hitErrorFloor) {
       const pickedId = SPECIAL_FLOOR_STATUS_CARD_IDS[
         min(SPECIAL_FLOOR_STATUS_CARD_IDS.length - 1, M.floor(sRnd() * SPECIAL_FLOOR_STATUS_CARD_IDS.length))
       ];
@@ -1592,14 +1600,14 @@ export function evaluateSpecialFloorTurnEndPenalties(turnEndLogs = [], options =
       const cardName = inserted[0]?.['カード名'] || getCardMasterById(pickedId)['カード名'] || '状態異常';
       ruleHooks.onSpecialFloorTriggered?.({
         panel,
-        floor: hitFloor,
+        floor: hitErrorFloor,
         floorType: 'error',
         cardId: pickedId,
         cardName,
       });
       turnEndLogs.push(`【エラーグリッド】山札に「${cardName}」を1枚混入`);
       triggeredCount += 1;
-      results.push({ panel, floor: hitFloor, floorType: 'error', cardId: pickedId, cardName });
+      results.push({ panel, floor: hitErrorFloor, floorType: 'error', cardId: pickedId, cardName });
     }
   }
   return { isGameOver: false, triggeredCount, results };

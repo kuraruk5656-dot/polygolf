@@ -1330,35 +1330,6 @@ export function findSpecialFloorPlacements({
     })
     .filter(Boolean);
 
-  const holePolys = (activeHoles || [])
-    .filter(h => h && (Array.isArray(h) || h.visible !== false))
-    .map(h => normalizePoly2DTarget(h))
-    .filter(poly => poly.length >= 3);
-
-  const cellKey = (cx, cz) => `${cx},${cz}`;
-  const forbiddenHole8 = new Set();
-  for (const hPoly of holePolys) {
-    const hb = polyAABB2D(hPoly);
-    const minCx = max(-gridLimit, M.floor(hb.minX));
-    const maxCx = min(gridLimit - 1, M.ceil(hb.maxX) - 1);
-    const minCz = max(-gridLimit, M.floor(hb.minY));
-    const maxCz = min(gridLimit - 1, M.ceil(hb.maxY) - 1);
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      for (let cz = minCz; cz <= maxCz; cz++) {
-        const cellPoly = [V2(cx, cz), V2(cx + 1, cz), V2(cx + 1, cz + 1), V2(cx, cz + 1)];
-        if (!polygonsIntersect(cellPoly, hPoly)) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          for (let dz = -1; dz <= 1; dz++) {
-            const nx = cx + dx;
-            const nz = cz + dz;
-            if (nx < -gridLimit || nx >= gridLimit || nz < -gridLimit || nz >= gridLimit) continue;
-            forbiddenHole8.add(cellKey(nx, nz));
-          }
-        }
-      }
-    }
-  }
-
   const defenseEntries = normalizeObstaclePolygons2D(defenseFields).map(poly => ({
     poly,
     box: polyAABB2D(poly),
@@ -1374,11 +1345,6 @@ export function findSpecialFloorPlacements({
 
   const isValidCandidate = (x, z, w, d, avoidDefense) => {
     if (x < -gridLimit || x + w > gridLimit || z < -gridLimit || z + d > gridLimit) return false;
-    for (let ix = x; ix < x + w; ix++) {
-      for (let iz = z; iz < z + d; iz++) {
-        if (forbiddenHole8.has(cellKey(ix, iz))) return false;
-      }
-    }
     const candBox = { minX: x, maxX: x + w, minY: z, maxY: z + d };
     const candPoly = [V2(x, z), V2(x + w, z), V2(x + w, z + d), V2(x, z + d)];
     for (const p of panelEntries) {

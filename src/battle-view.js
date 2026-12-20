@@ -3861,8 +3861,10 @@ export function createGoalFrameGroup(points, x, z, rot, isFlipped) {
   const cx = points.reduce((s, v) => s + v.x, 0) / points.length;
   const cy = points.reduce((s, v) => s + v.y, 0) / points.length;
   const outerRibbon = createNeonFrameRibbon(points, 0.11, 0.02, 0x00ffaa, 0.9);
+  outerRibbon.renderOrder = 6;
   const innerPoints = points.map(p => V2(cx + (p.x - cx) * 0.84, cy + (p.y - cy) * 0.84));
   const innerRibbon = createNeonFrameRibbon(innerPoints, 0.045, 0.015, 0x00d2d3, 0.55);
+  innerRibbon.renderOrder = 5;
   const cornerDots = points.map(p => {
     const dot = new THREE.Mesh(sharedDotGeo, new THREE.MeshBasicMaterial({
       color: 0x00ffaa,
@@ -3873,6 +3875,7 @@ export function createGoalFrameGroup(points, x, z, rot, isFlipped) {
       blending: THREE.AdditiveBlending
     }));
     dot.position.set(p.x, p.y, -0.025);
+    dot.renderOrder = 7;
     group.add(dot);
     return dot;
   });

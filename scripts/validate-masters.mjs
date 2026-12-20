@@ -222,8 +222,8 @@ if (LAST_NODE_STAGE.maxSpawnPairs !== 3 || LAST_NODE_STAGE.spawnIntervalTurns !=
 if (DANGER_RANK_CONFIG.length !== 4) {
   err(`[DANGER_RANK_CONFIG] 件数不一致: 期待=4, 実際=${DANGER_RANK_CONFIG.length}`);
 }
-if (BOSS_SPECIAL_RULES_POOL.length !== 40) {
-  err(`[BOSS_SPECIAL_RULES_POOL] 件数不一致: 期待=40, 実際=${BOSS_SPECIAL_RULES_POOL.length}`);
+if (BOSS_SPECIAL_RULES_POOL.length !== 41) {
+  err(`[BOSS_SPECIAL_RULES_POOL] 件数不一致: 期待=41, 実際=${BOSS_SPECIAL_RULES_POOL.length}`);
 }
 assertUniqueIds(BOSS_SPECIAL_RULES_POOL, 'BOSS_SPECIAL_RULES_POOL');
 for (const r of BOSS_SPECIAL_RULES_POOL) {

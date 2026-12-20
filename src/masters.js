@@ -535,6 +535,7 @@ export const BOSS_SPECIAL_RULES_POOL = [
   { id: 'rule_38', 'ルール名': 'ダメージグリッド++', '説明文': '盤面のランダムな位置に2×2サイズのダメージグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきダメージを1受ける）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [] },
   { id: 'rule_39', 'ルール名': 'エラーグリッド', '説明文': '盤面のランダムな位置に1×1サイズのエラーグリッドを12個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '中', '適用難易度下限': 4, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
   { id: 'rule_40', 'ルール名': 'エラーグリッド+', '説明文': '盤面のランダムな位置に2×2サイズのエラーグリッドを4個設置する（パネルを乗せた状態でターンを終了すると、パネル1枚につきランダムな状態異常カードを1枚山札に混入する）', '適用対象': '両方', '危険度ランク': '高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
+  { id: 'rule_41', 'ルール名': '複合グリッド展開', '説明文': '盤面のランダムな位置に2×2サイズのダメージグリッドとエラーグリッドを3個ずつ計6個設置する（パネルを乗せた状態でターンを終了すると、それぞれパネル1枚につきダメージを1受ける/ランダムな状態異常カードを1枚山札に混入する）', '適用対象': 'ボスのみ', '危険度ランク': '極高', '適用難易度下限': 7, '排他グループID': 'grp_floor', '混入状態異常ID': [100, 101, 102, 103, 104, 105, 106, 107, 108] },
 ];
 
 export const SPECIAL_FLOOR_CONFIGS = {
@@ -543,6 +544,14 @@ export const SPECIAL_FLOOR_CONFIGS = {
   rule_38: { floorType: 'damage', width: 2, depth: 2, count: 4 },
   rule_39: { floorType: 'error',  width: 1, depth: 1, count: 12 },
   rule_40: { floorType: 'error',  width: 2, depth: 2, count: 4 },
+  rule_41: [
+    { floorType: 'damage', width: 2, depth: 2, count: 1 },
+    { floorType: 'error',  width: 2, depth: 2, count: 1 },
+    { floorType: 'damage', width: 2, depth: 2, count: 1 },
+    { floorType: 'error',  width: 2, depth: 2, count: 1 },
+    { floorType: 'damage', width: 2, depth: 2, count: 1 },
+    { floorType: 'error',  width: 2, depth: 2, count: 1 },
+  ],
 };
 
 export const DIFFICULTY_MASTER = [

@@ -104,16 +104,24 @@ function makeThreePanel(localPts, x, z, rot = 0) {
   return m;
 }
 
-test('1. マスター定義・排他抽選：rule_36〜40 が grp_floor に属し同一ステージで2個以上同時選出されない', () => {
+test('1. マスター定義・排他抽選：rule_36〜41 が grp_floor に属し同一ステージで2個以上同時選出されない', () => {
   resetTestGameState();
-  assert.equal(BOSS_SPECIAL_RULES_POOL.length, 40);
+  assert.equal(BOSS_SPECIAL_RULES_POOL.length, 41);
 
   const floorRules = BOSS_SPECIAL_RULES_POOL.filter((r) => r['排他グループID'] === 'grp_floor');
   assert.deepEqual(
     floorRules.map((r) => r.id),
-    ['rule_36', 'rule_37', 'rule_38', 'rule_39', 'rule_40']
+    ['rule_36', 'rule_37', 'rule_38', 'rule_39', 'rule_40', 'rule_41']
   );
-  assert.equal(Object.keys(SPECIAL_FLOOR_CONFIGS).length, 5);
+  assert.equal(Object.keys(SPECIAL_FLOOR_CONFIGS).length, 6);
+
+  const rule41 = floorRules.find((r) => r.id === 'rule_41');
+  assert.equal(rule41['ルール名'], '複合グリッド展開');
+  assert.equal(rule41['適用対象'], 'ボスのみ');
+  assert.equal(rule41['危険度ランク'], '極高');
+  assert.equal(rule41['適用難易度下限'], 7);
+  assert.equal(rule41['排他グループID'], 'grp_floor');
+  assert.deepEqual(rule41['混入状態異常ID'], [100, 101, 102, 103, 104, 105, 106, 107, 108]);
 
   const seenByDiff = new Map();
   for (let diff = 0; diff <= 10; diff++) {
@@ -133,16 +141,34 @@ test('1. マスター定義・排他抽選：rule_36〜40 が grp_floor に属�
     seenByDiff.set(diff, seen);
   }
 
-  // rule_36 はハードのみ（難易度1〜）、rule_37/39 は難易度4〜両方、rule_38/40 は難易度7〜両方
+  // rule_36 はハードのみ（難易度1〜）、rule_37/39 は難易度4〜両方、rule_38/40 は難易度7〜両方、rule_41 はボスのみ難易度7〜
   assert.ok(seenByDiff.get(1).has('hard:rule_36'));
   assert.equal(seenByDiff.get(1).has('boss:rule_36'), false);
   assert.ok(seenByDiff.get(4).has('boss:rule_37'));
   assert.ok(seenByDiff.get(4).has('hard:rule_39'));
   assert.ok(seenByDiff.get(7).has('boss:rule_38'));
   assert.ok(seenByDiff.get(7).has('hard:rule_40'));
+  for (let d = 0; d <= 6; d++) {
+    assert.equal(seenByDiff.get(d).has('boss:rule_41'), false, `diff=${d} boss で rule_41 は出現しない`);
+    assert.equal(seenByDiff.get(d).has('hard:rule_41'), false, `diff=${d} hard で rule_41 は出現しない`);
+  }
+  for (let d = 7; d <= 10; d++) {
+    assert.ok(seenByDiff.get(d).has('boss:rule_41'), `diff=${d} boss で rule_41 が選出される`);
+    assert.equal(seenByDiff.get(d).has('hard:rule_41'), false, `diff=${d} hard で rule_41 は選出されない`);
+  }
 
   const specs = getSpecialFloorConfigsForRules([{ id: 'rule_38' }]);
   assert.deepEqual(specs, [{ ruleId: 'rule_38', floorType: 'damage', w: 2, d: 2, count: 4 }]);
+
+  const r41Specs = getSpecialFloorConfigsForRules([{ id: 'rule_41' }]);
+  assert.deepEqual(r41Specs, [
+    { ruleId: 'rule_41', floorType: 'damage', w: 2, d: 2, count: 1 },
+    { ruleId: 'rule_41', floorType: 'error', w: 2, d: 2, count: 1 },
+    { ruleId: 'rule_41', floorType: 'damage', w: 2, d: 2, count: 1 },
+    { ruleId: 'rule_41', floorType: 'error', w: 2, d: 2, count: 1 },
+    { ruleId: 'rule_41', floorType: 'damage', w: 2, d: 2, count: 1 },
+    { ruleId: 'rule_41', floorType: 'error', w: 2, d: 2, count: 1 },
+  ]);
 });
 
 test('2. 幾何接触判定：辺・頂点のみの接触は未接触、面積交差 > 0 のみ接触と判定される', () => {
@@ -204,6 +230,26 @@ test('3. ペナルティ上限：1枚が2つの特殊床に跨っても1回の�
   const res2 = evaluateSpecialFloorTurnEndPenalties([], { panels: [pA, pB] });
   assert.equal(res2.triggeredCount, 2);
   assert.equal(gameState.currentHP, 6);
+
+  // 1枚のパネルがダメージグリッドとエラーグリッドの両方に同時接触した場合、種別ごとに最大1回ずつ計2回発動
+  gameState.currentHP = 10;
+  gameState.drawPile = [];
+  damageEvents = [];
+  gameState.specialFloors = [
+    { uid: 'sf_mix_d1', floorType: 'damage', x: 0, z: 0, w: 2, d: 2 },
+    { uid: 'sf_mix_d2', floorType: 'damage', x: 0, z: 2, w: 2, d: 2 },
+    { uid: 'sf_mix_e1', floorType: 'error', x: 2, z: 0, w: 2, d: 2 },
+    { uid: 'sf_mix_e2', floorType: 'error', x: 2, z: 2, w: 2, d: 2 },
+  ];
+  const crossPanel = makeThreePanel([[0, 0], [4, 0], [4, 4], [0, 4]], 0, 0);
+  const resMix = evaluateSpecialFloorTurnEndPenalties([], { panels: [crossPanel] });
+  assert.equal(resMix.isGameOver, false);
+  assert.equal(resMix.triggeredCount, 2);
+  assert.equal(gameState.currentHP, 9, '同一パネル重複時のダメージは1回のみ');
+  assert.deepEqual(damageEvents, [1]);
+  assert.equal(gameState.drawPile.length, 1, '同一パネル重複時のエラー状態異常混入は1回のみ');
+  assert.equal(gameState.drawPile[0].temporary, true);
+  assert.ok(gameState.drawPile[0].cardId >= 100 && gameState.drawPile[0].cardId <= 108);
 });
 
 test('4. エラーグリッド：ID 100〜108から一様抽選・山札ランダム挿入・既存順維持・図鑑発見・UNDO復元', () => {
@@ -303,10 +349,10 @@ test('5. ターン終了順序：規定ターン超過ターンでも特殊床�
   assert.deepEqual(gameState.specialFloors, []);
 });
 
-test('6. 配置アルゴリズム：パネル・穴8近傍・特殊床同士の非重複、妨害フィールド回避と第2パス緩和、ワープ連携', () => {
+test('6. 配置アルゴリズム：穴範囲許可・初期パネル／他特殊床非重複・妨害フィールド回避と第2パス緩和・rule_41交互配置・ワープ連携', () => {
   setGameSeed(998877);
   const panels = [rectPoly(-5, -5, 2, 2)];
-  const holes = [rectPoly(4, 4, 1, 1)]; // 8近傍: x in [3..5], z in [3..5]
+  const holes = [rectPoly(4, 4, 1, 1)]; // 穴・8近傍も初期配置を許可
   const defenseFields = [{ x: -2, z: -2, width: 3, height: 3 }];
 
   const placed = findSpecialFloorPlacements({
@@ -322,12 +368,44 @@ test('6. 配置アルゴリズム：パネル・穴8近傍・特殊床同士の�
     const sf = placed[i];
     assert.ok(sf.x >= -10 && sf.x + sf.w <= 10 && sf.z >= -10 && sf.z + sf.d <= 10);
     assert.equal(doesPolygonOverlapRect(panels[0], sf), false, 'パネルと非重複');
-    assert.equal(doesPolygonOverlapRect({ x: 3, z: 3, w: 3, d: 3 }, sf) || doesPolygonOverlapRect(rectPoly(3, 3, 3, 3), sf), false, '穴8近傍と非重複');
     assert.equal(doesPolygonOverlapRect(rectPoly(-2, -2, 3, 3), sf), false, 'Pass1で妨害フィールド回避');
     for (let j = i + 1; j < placed.length; j++) {
       assert.equal(doesPolygonOverlapRect(rectPoly(placed[j].x, placed[j].z, placed[j].w, placed[j].d), sf), false, '特殊床同士非重複');
     }
   }
+
+  // rule_41 の交互配置（damage → error → damage → error → damage → error、各2×2）
+  const r41Placed = findSpecialFloorPlacements({
+    specs: getSpecialFloorConfigsForRules([{ id: 'rule_41' }]),
+    activePanels: panels,
+    activeHoles: holes,
+    defenseFields,
+    rng: sRnd,
+  });
+  assert.equal(r41Placed.length, 6);
+  assert.deepEqual(
+    r41Placed.map((sf) => sf.floorType),
+    ['damage', 'error', 'damage', 'error', 'damage', 'error']
+  );
+  for (let i = 0; i < r41Placed.length; i++) {
+    const sf = r41Placed[i];
+    assert.equal(sf.w, 2);
+    assert.equal(sf.d, 2);
+    assert.equal(doesPolygonOverlapRect(panels[0], sf), false, 'rule_41 も初期パネルと非重複');
+    for (let j = i + 1; j < r41Placed.length; j++) {
+      assert.equal(doesPolygonOverlapRect(rectPoly(r41Placed[j].x, r41Placed[j].z, r41Placed[j].w, r41Placed[j].d), sf), false, 'rule_41 同士非重複');
+    }
+  }
+
+  // 穴または穴8近傍にしか空きがない場合でもエラーにならず配置可能
+  const onlyHoleOpen = findSpecialFloorPlacements({
+    specs: [{ floorType: 'error', w: 1, d: 1, count: 1 }],
+    activePanels: [rectPoly(-10, -10, 20, 19), rectPoly(-10, 9, 19, 1)],
+    activeHoles: [rectPoly(9, 9, 1, 1)],
+    rng: sRnd,
+  });
+  assert.equal(onlyHoleOpen.length, 1);
+  assert.deepEqual({ x: onlyHoleOpen[0].x, z: onlyHoleOpen[0].z }, { x: 9, z: 9 });
 
   // 妨害フィールドが空き領域をほぼ覆っている過密状態では第2パス（妨害フィールドとの重複許容）で配置される
   const denseDefense = [{ x: -10, z: -10, width: 20, height: 20 }];
@@ -341,7 +419,6 @@ test('6. 配置アルゴリズム：パネル・穴8近傍・特殊床同士の�
   assert.equal(fallbackPlaced.length, 2);
   for (const sf of fallbackPlaced) {
     assert.equal(doesPolygonOverlapRect(panels[0], sf), false);
-    assert.equal(doesPolygonOverlapRect(rectPoly(3, 3, 3, 3), sf), false);
   }
 
   // 妨害フィールドのワープ先は第1優先として特殊床を回避する
